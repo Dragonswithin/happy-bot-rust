@@ -150,13 +150,112 @@ pub async fn run() -> Result<()> {
     };
     runtime.write("token", session.token.as_bytes())?;
     runtime.write("daemon.json", &serde_json::to_vec_pretty(&session.state)?)?;
-    let session = Arc::new(session);
-    let router = Router::new()
-        .fallback(dispatch)
-        .layer(middleware::from_fn_with_state(session.clone(), authorize))
-        .with_state(session);
+    let router = application(Router::new(), Arc::new(session));
     axum::serve(listener, router)
         .with_graceful_shutdown(stop())
         .await?;
     Ok(())
+}
+
+fn application(routes: Router<Arc<Session>>, session: Arc<Session>) -> Router {
+    routes
+        .fallback(dispatch)
+        .layer(middleware::from_fn_with_state(session.clone(), authorize))
+        .with_state(session)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::routing::{get, post};
+    use futures_util::{StreamExt, stream};
+    use std::{convert::Infallible, io::Read, time::Duration};
+    use tokio::sync::Notify;
+
+    #[tokio::test]
+    async fn control_request_completes_while_first_response_is_streaming() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let gate = Arc::new(Notify::new());
+        let signal = Arc::clone(&gate);
+        let routes = Router::new()
+            .route(
+                "/stream",
+                get(move || async move {
+                    let first = stream::iter([Ok::<_, Infallible>("a")]);
+                    let last = stream::once(async move {
+                        gate.notified().await;
+                        Ok("b")
+                    });
+                    Response::builder()
+                        .header(header::CONTENT_LENGTH, 2)
+                        .header(header::CACHE_CONTROL, "no-store")
+                        .body(Body::from_stream(first.chain(last)))
+                        .unwrap()
+                }),
+            )
+            .route(
+                "/control",
+                post(move || async move {
+                    signal.notify_one();
+                    reply(StatusCode::OK, serde_json::json!({"ok":true}))
+                }),
+            );
+        let home = tempfile::tempdir().unwrap();
+        let session = Session {
+            settings: Settings::load(&home.path().join("config.json"), home.path()),
+            hosts: [addr.to_string(), format!("localhost:{}", addr.port())],
+            token: "test".into(),
+            state: SessionState {
+                schema: SCHEMA.into(),
+                status: "idle".into(),
+                user: "test".into(),
+                uid: 1000,
+                pid: std::process::id(),
+                base_url: format!("http://{addr}"),
+                last_error: String::new(),
+                last_context_kind: String::new(),
+                last_activity_at: String::new(),
+                root_broker: happy_bot_core::Broker {
+                    available: false,
+                    path: String::new(),
+                    group: String::new(),
+                    admin_group: false,
+                },
+            },
+        };
+        let app = application(routes, Arc::new(session));
+        let service = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        tokio::task::spawn_blocking(move || {
+            let agent: ureq::Agent = ureq::Agent::config_builder()
+                .proxy(None)
+                .timeout_global(Some(Duration::from_secs(4)))
+                .build()
+                .into();
+            let mut reply = agent
+                .get(format!("http://{addr}/stream"))
+                .header("Authorization", "Bearer test")
+                .call()
+                .unwrap();
+            assert_eq!(reply.headers()["content-length"], "2");
+            assert!(!reply.headers().contains_key("transfer-encoding"));
+            let mut body = reply.body_mut().as_reader();
+            let mut frame = [0];
+            body.read_exact(&mut frame).unwrap();
+            assert_eq!(&frame, b"a");
+            let control = agent
+                .post(format!("http://{addr}/control"))
+                .header("Authorization", "Bearer test")
+                .send_empty()
+                .unwrap();
+            assert_eq!(control.status().as_u16(), 200);
+            body.read_exact(&mut frame).unwrap();
+            assert_eq!(&frame, b"b");
+        })
+        .await
+        .unwrap();
+        service.abort();
+    }
 }

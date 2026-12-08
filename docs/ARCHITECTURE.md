@@ -93,6 +93,7 @@ After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/ha
 - serde derives the typed settings, ledger and reply formats while permitting arbitrary tool argument payloads.
 - serde_path_to_error identifies the failing nested field for Python-compatible settings diagnostics.
 - nix obtains Linux session identity and group membership and exposes libc localtime_r for the ledger month.
+- futures-util supplies a deterministic two-frame response stream in the concurrency test.
 - axum routes authenticated loopback requests and supports streaming response bodies.
 - tokio drives concurrent HTTP connections, blocking discovery tasks and process shutdown.
 - url normalizes saved website shortcuts, including internationalized hostnames.
