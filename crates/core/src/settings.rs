@@ -12,7 +12,7 @@ fn object(v: &Value) -> Checked<&Map<String, Value>> {
     v.as_object()
         .ok_or_else(|| "settings must be an object".into())
 }
-fn fields<'a>(v: &'a mut Value) -> Checked<&'a mut Map<String, Value>> {
+fn fields(v: &mut Value) -> Checked<&mut Map<String, Value>> {
     v.as_object_mut()
         .ok_or_else(|| "settings must be an object".into())
 }
