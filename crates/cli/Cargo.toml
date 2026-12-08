@@ -1,0 +1,10 @@
+[package]
+name = "happy-bot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+happy-bot-platform.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
