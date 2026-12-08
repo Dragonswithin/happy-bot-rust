@@ -1,0 +1,14 @@
+image: rust:1.99
+stages: [check]
+linux:
+  stage: check
+  script:
+    - rustup component add rustfmt clippy
+    - cargo fmt --check
+    - cargo clippy --workspace --all-targets --locked -- -D warnings
+    - cargo test --workspace --locked
+windows-compile:
+  stage: check
+  script:
+    - rustup target add x86_64-pc-windows-gnu
+    - cargo check --workspace --locked --target x86_64-pc-windows-gnu

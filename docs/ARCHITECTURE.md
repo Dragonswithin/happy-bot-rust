@@ -4,7 +4,13 @@ One desktop-session daemon owns the user's configuration and exposes authenticat
 
 ## Interface
 
-Use Slint for the shared application, wizard and settings because its Rust API supports both desktop targets. Keep a small Plasma QML package for the inline panel field, focus negotiation, anchored popup and Plasma styling. Keep request interpretation, state and tool orchestration in Rust. Elsewhere a tray icon and registered shortcut open the same bar in the application. Use the desktop shortcut portal where supported and Windows RegisterHotKey. Package the UI, daemon and adapters as one product. Carry the selected mascot palette or Native mode through every dialog, loader and control. Gate the UI port on actual focus, keyboard navigation, live theme switching and KDE-native controls on Plasma. The first stage runs the existing QML client.
+The Plasma panel keeps a small QML applet for inline input, focus negotiation, an anchored popup and KDE styling. Other desktops expose the shared application from a tray icon and global shortcut. Package session tools and surfaces together.
+
+### Native mode and the toolkit decision
+
+**Maintainer decision pending.** Slint is a candidate for the shared application. On KDE, genuine desktop widget styling requires its Qt backend and Qt widget style. This adds Qt development libraries at build time, Qt libraries and the desktop style plugin at runtime, and software rendering on this backend. Test a nested dialog against the selected KDE style, palette, focus ring, disabled and checked states, then switch between Native and mascot themes with it open. [Qt backend](https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_qt/) and [widget styles](https://docs.slint.dev/latest/docs/slint/reference/std-widgets/style/).
+
+Happy Bot's own source can retain MIT. Slint's GPLv3 option requires distributing the combined work under GPLv3. The royalty-free desktop license permits distribution with application attribution and its own conditions. Qt and its plugins have separate distribution obligations. Before adopting Slint, choose the applicable distribution terms and verify native appearance. The alternative is a Qt Quick Controls/Kirigami application backed by Rust, retaining the KDE-native controls and reviewing Qt/KDE library terms independently. [Slint licensing options](https://slint.dev/get-started) and [royalty-free license](https://slint.dev/agreements/slint-royalty-free-license.pdf).
 
 ## Platform boundary
 
