@@ -93,13 +93,13 @@ After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/ha
 - http parses HTTP authorities for model locality checks without DNS or networking.
 - chrono resolves the local calendar month for the existing spending ledger without executing a desktop command.
 - nix obtains Linux UID and user/group membership through system APIs.
-- tiny_http provides the loopback HTTP server and request framing.
+- axum routes authenticated loopback requests and supports streaming response bodies.
+- tokio drives concurrent HTTP connections, blocking discovery tasks and process shutdown.
 - url normalizes saved website shortcuts, including internationalized hostnames.
 - base64 encodes the random credential in the existing URL-safe, unpadded token format.
 - getrandom supplies OS entropy for per-instance bearer credentials.
-- subtle compares bearer credentials in constant time for equal-length inputs.
+- subtle supplies an audited constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
 - tempfile publishes private files by atomic rename and isolates test homes.
-- ctrlc handles termination signals so owned discovery files are removed on shutdown.
 - ureq provides an HTTP-only client for the CLI and real-socket contract tests.
 
 The daemon uses both workspace libraries. The CLI reuses platform discovery. Slint and future platform backends enter the manifest when their port begins.

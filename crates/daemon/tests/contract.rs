@@ -438,3 +438,31 @@ fn cleanup_preserves_replaced_and_modified_files() {
         "other state"
     );
 }
+
+#[test]
+fn blocked_health_read_leaves_settings_responsive() {
+    let daemon = Daemon::start(make_root());
+    let ledger = daemon.root.path().join("data/happy-bot/spend.json");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&ledger)
+            .status()
+            .unwrap()
+            .success()
+    );
+    thread::scope(|scope| {
+        let daemon = &daemon;
+        let pending = scope.spawn(|| daemon.get("/health"));
+        // Opening the writer establishes that health reached the blocking read.
+        let mut writer = fs::OpenOptions::new().write(true).open(ledger).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            tx.send(daemon.get("/settings")).unwrap();
+        });
+        let concurrent = rx.recv_timeout(Duration::from_secs(3));
+        writer.write_all(b"{}").unwrap();
+        drop(writer);
+        assert_eq!(pending.join().unwrap()["status"], "idle");
+        assert_eq!(concurrent.unwrap()["ok"], true);
+    });
+}
