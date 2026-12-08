@@ -4,11 +4,9 @@ use happy_bot_core::{SCHEMA, Settings, error};
 use happy_bot_platform::{self as platform, DesktopPlatform, Native};
 use serde_json::{Value, json};
 use std::{
-    env, fs,
-    io::{self, Write},
+    env, io,
     net::{Ipv4Addr, TcpListener},
-    os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -18,46 +16,8 @@ use std::{
 use subtle::ConstantTimeEq;
 use tiny_http::{Header, Method, Request, Response, Server};
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-struct Published {
-    root: PathBuf,
-    _lock: fs::File,
-}
-impl Published {
-    fn open(root: PathBuf) -> Result<Self> {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&root)?;
-        let meta = fs::symlink_metadata(&root)?;
-        if !meta.is_dir() || meta.uid() != platform::uid() {
-            return Err("unsafe runtime directory".into());
-        }
-        let handle = fs::File::open(&root)?;
-        handle
-            .try_lock()
-            .map_err(|_| "runtime directory is already in use")?;
-        handle.set_permissions(fs::Permissions::from_mode(0o700))?;
-        Ok(Self {
-            root,
-            _lock: handle,
-        })
-    }
-    fn write(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        let mut file = tempfile::NamedTempFile::new_in(&self.root)?;
-        file.write_all(bytes)?;
-        file.persist(self.root.join(name))?;
-        Ok(())
-    }
-}
-impl Drop for Published {
-    fn drop(&mut self) {
-        for name in ["daemon.json", "token"] {
-            let _ = fs::remove_file(self.root.join(name));
-        }
-    }
-}
 struct Session {
     settings: Settings,
     state: Value,
@@ -156,7 +116,7 @@ pub fn run() -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
     ctrlc::set_handler(move || flag.store(true, Ordering::Release))?;
-    let runtime = Published::open(platform::runtime_root())?;
+    let mut runtime = crate::runtime::Published::open(platform::runtime_root())?;
     let config = platform::config_root().join(Path::new("happy-bot/config.json"));
     let session = Session {
         settings: Settings::load(&config, &platform::home()),

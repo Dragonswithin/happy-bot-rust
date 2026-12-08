@@ -393,3 +393,48 @@ fn large_settings_keep_content_length() {
         90
     );
 }
+
+#[test]
+fn foreign_live_owner_is_probed_and_preserved() {
+    let root = make_root();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let state=json!({"pid":std::process::id(),"base_url":format!("http://{}",listener.local_addr().unwrap())}).to_string();
+    let dir = root.path().join("runtime/happy-bot");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("token"), "foreign").unwrap();
+    fs::write(dir.join("daemon.json"), &state).unwrap();
+    let responder = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 1024];
+        let n = stream.read(&mut request).unwrap();
+        assert!(request[..n].starts_with(b"GET /health "));
+        stream
+            .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+            .unwrap();
+    });
+    assert!(
+        !command(root.path(), "0")
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
+    responder.join().unwrap();
+    assert_eq!(fs::read_to_string(dir.join("daemon.json")).unwrap(), state);
+    assert_eq!(fs::read_to_string(dir.join("token")).unwrap(), "foreign");
+}
+#[test]
+fn cleanup_preserves_replaced_and_modified_files() {
+    let mut daemon = Daemon::start(make_root());
+    let dir = daemon.root.path().join("runtime/happy-bot");
+    let replacement = dir.join("replacement");
+    fs::write(&replacement, &daemon.token).unwrap();
+    fs::rename(replacement, dir.join("token")).unwrap();
+    fs::write(dir.join("daemon.json"), "other state").unwrap();
+    daemon.stop();
+    assert_eq!(fs::read_to_string(dir.join("token")).unwrap(), daemon.token);
+    assert_eq!(
+        fs::read_to_string(dir.join("daemon.json")).unwrap(),
+        "other state"
+    );
+}

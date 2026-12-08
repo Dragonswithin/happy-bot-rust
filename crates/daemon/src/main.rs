@@ -2,6 +2,8 @@
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
+mod runtime;
+#[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match linux::run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
