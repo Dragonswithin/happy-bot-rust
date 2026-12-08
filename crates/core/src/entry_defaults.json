@@ -1,0 +1,102 @@
+{
+  "models": {
+    "provider": "",
+    "base_url": "",
+    "model": "",
+    "api_key": "",
+    "headers": {},
+    "context_window": 0,
+    "vision": false,
+    "input_price": 0,
+    "output_price": 0,
+    "monthly_cap": 0,
+    "routing_profile": {},
+    "free_to_use": false,
+    "own_server": false,
+    "chat_router": false,
+    "routing_hint": "",
+    "thinking": "",
+    "max_reply_tokens": 0,
+    "hand_over_long": false
+  },
+  "tool_servers": {
+    "command": "",
+    "url": "",
+    "headers": {},
+    "args": [],
+    "env": {},
+    "enabled": true,
+    "read_only": false,
+    "tools": null,
+    "on_demand": false,
+    "approve_each_call": true,
+    "description": ""
+  },
+  "roles": {
+    "server": "",
+    "tool": "",
+    "query_argument": "query",
+    "arguments": {}
+  },
+  "ui_ranges": {
+    "popup_width": [
+      20,
+      70
+    ],
+    "popup_height": [
+      12,
+      50
+    ],
+    "floating_opacity": [
+      15,
+      100
+    ],
+    "floating_size": [
+      50,
+      200
+    ],
+    "panel_popup_x": [
+      -1,
+      100000
+    ],
+    "panel_popup_y": [
+      -1,
+      100000
+    ],
+    "floating_popup_x": [
+      -1,
+      100000
+    ],
+    "floating_popup_y": [
+      -1,
+      100000
+    ],
+    "floating_x": [
+      -1,
+      100000
+    ],
+    "floating_y": [
+      -1,
+      100000
+    ]
+  },
+  "retired_ui": [
+    "instant_delay_ms",
+    "instant_min_chars",
+    "instant_results",
+    "instant_search",
+    "start_screen_sizes"
+  ],
+  "styles": [
+    "pip",
+    "rivet",
+    "orbit",
+    "watt",
+    "pixel",
+    "sprig",
+    "nixie",
+    "sprocket",
+    "sonar",
+    "dotty"
+  ]
+}
