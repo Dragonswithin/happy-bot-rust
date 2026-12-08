@@ -111,6 +111,7 @@ impl Session {
     fn serve(&self, req: Request) -> io::Result<()> {
         let (status, body) = self.answer(&req);
         let response = Response::from_data(serde_json::to_vec(&body)?)
+            .with_chunked_threshold(usize::MAX)
             .with_status_code(status)
             .with_header(
                 Header::from_bytes("Content-Type", "application/json; charset=utf-8").unwrap(),

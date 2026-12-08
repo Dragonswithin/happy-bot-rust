@@ -370,3 +370,26 @@ fn invalid_field_diagnostics() {
         assert_eq!(settings.value, happy_bot_core::defaults());
     }
 }
+
+#[test]
+fn large_settings_keep_content_length() {
+    let root = make_root();
+    let facts: Vec<_> = (0..90)
+        .map(|n| format!("{n} {}", "x".repeat(400)))
+        .collect();
+    let config = json!({"agent":{"remembered_facts":facts}});
+    fs::write(
+        root.path().join("config/happy-bot/config.json"),
+        config.to_string(),
+    )
+    .unwrap();
+    let d = Daemon::start(root);
+    let body = d.get("/settings");
+    assert_eq!(
+        body["settings"]["agent"]["remembered_facts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        90
+    );
+}
