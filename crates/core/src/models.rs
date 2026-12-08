@@ -16,7 +16,7 @@ pub fn private(m: &Value) -> bool {
     if !matches!(uri.scheme_str(), Some("http" | "https"))
         || a.as_str().contains(['@', '%', '\\'])
         || a.as_str().ends_with(':')
-        || a.port().is_some_and(|p| p.as_u16() == 0)
+        || (!a.as_str().eq_ignore_ascii_case(a.host()) && a.port().is_none_or(|p| p.as_u16() == 0))
     {
         return false;
     }
@@ -64,4 +64,28 @@ pub fn ranked(s: &Value) -> Vec<&str> {
         })
     }
     names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn privacy_classification_does_not_resolve_hostnames() {
+        for (url, expected) in [
+            ("http://localhost/v1", true),
+            ("http://[::1]:9000", true),
+            ("https://127.2.3.4", true),
+            ("http://localhost:65536", false),
+            ("http://localhost:invalid", false),
+            ("http://user@localhost", false),
+            ("http://localhost.example", false),
+            ("http://192.168.1.1", false),
+        ] {
+            assert_eq!(private(&json!({"base_url":url})), expected, "{url}");
+        }
+        assert!(private(
+            &json!({"base_url":"https://designated.invalid","own_server":true})
+        ));
+    }
 }

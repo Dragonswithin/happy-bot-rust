@@ -1,4 +1,5 @@
 //! Linux daemon lifecycle and the two read-only HTTP routes.
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use happy_bot_core::{SCHEMA, Settings, error};
 use happy_bot_platform::{self as platform, DesktopPlatform, Native};
 use serde_json::{Value, json};
@@ -121,7 +122,7 @@ impl Session {
 fn make_token() -> Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 fn port() -> Result<u16> {
     let mut host = env::var("HAPPY_BOT_DAEMON_HOST").unwrap_or_else(|_| "127.0.0.1".into());
@@ -158,7 +159,13 @@ pub fn run() -> Result<()> {
     let config = platform::config_root().join(Path::new("happy-bot/config.json"));
     let session = Session {
         settings: Settings::load(&config, &platform::home()),
-        state: json!({"schema":SCHEMA,"status":"idle","user":platform::username(),"uid":platform::uid(),"pid":std::process::id(),"base_url":format!("http://127.0.0.1:{port}"),"last_error":"","last_context_kind":"","last_activity_at":"","root_broker":platform::broker()}),
+        state: json!({
+            "schema": SCHEMA, "status": "idle",
+            "user": platform::username(), "uid": platform::uid(), "pid": std::process::id(),
+            "base_url": format!("http://127.0.0.1:{port}"),
+            "last_error": "", "last_context_kind": "", "last_activity_at": "",
+            "root_broker": platform::broker()
+        }),
         token: make_token()?,
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
     };

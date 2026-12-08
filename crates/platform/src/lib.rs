@@ -38,9 +38,7 @@ impl DesktopPlatform for Windows {
 }
 
 pub fn home() -> PathBuf {
-    env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+    std::env::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 pub fn xdg(name: &str, fallback: &Path) -> PathBuf {
     env::var_os(name)

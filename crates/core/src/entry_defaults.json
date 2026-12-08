@@ -98,5 +98,81 @@
     "sprocket",
     "sonar",
     "dotty"
+  ],
+  "routines": {
+    "request": "",
+    "schedule": "",
+    "watch_folder": "",
+    "drive_label": "",
+    "on_network": "",
+    "battery_below": 0,
+    "on_device": "",
+    "on_battery_power": false,
+    "on_display": "",
+    "at_login": false,
+    "enabled": true
+  },
+  "providers": [
+    "openai_compatible",
+    "openai_responses",
+    "anthropic"
+  ],
+  "tool_groups": [
+    "windows",
+    "apps",
+    "gui",
+    "system",
+    "files",
+    "shell",
+    "phone",
+    "schedule",
+    "notifications",
+    "browser",
+    "home"
+  ],
+  "terminals": [
+    "konsole",
+    "kwi",
+    "kitty",
+    "alacritty",
+    "foot",
+    "wezterm",
+    "kgx",
+    "gnome-terminal",
+    "xterm"
+  ],
+  "office_suites": [
+    "craft",
+    "libreoffice",
+    "collabora",
+    "onlyoffice",
+    "nextcloud",
+    "calligra",
+    "wps"
+  ],
+  "index_models": [
+    "potion-base-2M",
+    "potion-base-8M"
+  ],
+  "picture_services": [
+    "local",
+    "openai",
+    "google",
+    "openrouter",
+    "comfyui",
+    "automatic1111"
+  ],
+  "start_buttons": [
+    "files",
+    "web",
+    "calculate",
+    "help",
+    "calendar",
+    "quick",
+    "system",
+    "tasks",
+    "pictures",
+    "fix",
+    "mascot"
   ]
 }

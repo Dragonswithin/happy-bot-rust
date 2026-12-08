@@ -14,22 +14,46 @@ pub fn error(message: &str) -> Value {
 
 impl Settings {
     pub fn response(&self, folders: Value, terminals: Vec<&str>) -> Value {
-        json!({"ok":true,"settings":self.redacted(),"ranked_models":models::ranked(&self.value),"effective_folders":folders,"terminals":terminals,"suggested_instructions":defaults()["agent"]["instructions"]})
+        json!({
+            "ok": true,
+            "settings": self.redacted(),
+            "ranked_models": models::ranked(&self.value),
+            "effective_folders": folders,
+            "terminals": terminals,
+            "suggested_instructions": defaults()["agent"]["instructions"]
+        })
     }
     pub fn health(&self, mut state: Value, costs: &Value) -> Value {
         let s = &self.value;
         let names = models::ranked(s);
-        let items:Vec<_>=names.iter().map(|name|{
-            let m=&s["models"][name];
-            let online=!models::private(m);
-            let mut item=json!({"name":name,"online":online,"own_server":m["own_server"],"vision":m["vision"],"context_window":m["context_window"]});
-            let cap=m["monthly_cap"].as_f64().unwrap_or_default();
-            let priced=["input_price","output_price"].iter().any(|k|m[k].as_f64().unwrap_or_default()>0.);
-            if (online && s["agent"]["local_only"]==true) || (priced && cap>0. && costs[name]["cost"].as_f64().unwrap_or_default()>=cap) { item["unavailable"]=true.into(); }
-            item
-        }).collect();
+        let mut items = Vec::with_capacity(names.len());
+        for name in &names {
+            let model = &s["models"][name];
+            let online = !models::private(model);
+            let mut item = json!({
+                "name": name,
+                "online": online,
+                "own_server": model["own_server"],
+                "vision": model["vision"],
+                "context_window": model["context_window"]
+            });
+            let cap = model["monthly_cap"].as_f64().unwrap_or_default();
+            let priced = ["input_price", "output_price"]
+                .iter()
+                .any(|key| model[key].as_f64().unwrap_or_default() > 0.0);
+            let cost = costs[name]["cost"].as_f64().unwrap_or_default();
+            let over_cap = priced && cap > 0.0 && (cost * 1e6).round_ties_even() / 1e6 >= cap;
+            if over_cap || (online && s["agent"]["local_only"] == true) {
+                item["unavailable"] = true.into();
+            }
+            items.push(item);
+        }
         state["models"] = items.into();
-        state["setup"] = json!({"file_search":s["roles"].get("file_search").is_some(),"web_search":s["roles"].get("web_search").is_some(),"model":!names.is_empty()});
+        state["setup"] = json!({
+            "file_search": s["roles"].get("file_search").is_some(),
+            "web_search": s["roles"].get("web_search").is_some(),
+            "model": !names.is_empty()
+        });
         state["ui"] = s["ui"].clone();
         let voice = &s["voice"];
         state["voice"] = json!({"enabled":voice["enabled"]==true && (voice["input_engine"]!="service" || voice["base_url"]!=""),"listening":false});

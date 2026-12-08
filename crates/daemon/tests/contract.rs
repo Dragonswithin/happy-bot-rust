@@ -316,6 +316,12 @@ fn runtime_lifecycle() {
         assert_eq!(fs::read_to_string(dir.join("token")).unwrap(), d.token);
     }
     let first = d.token.clone();
+    assert_eq!(first.len(), 43);
+    assert!(
+        first
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    );
     d.stop();
     assert!(!dir.join("token").exists());
     assert!(!dir.join("daemon.json").exists());
@@ -345,4 +351,22 @@ fn unsafe_runtime_and_bind() {
             .unwrap()
             .success()
     );
+}
+
+#[test]
+fn custom_storage_and_appearance() {
+    golden(include_str!("fixtures/custom.json"))
+}
+#[test]
+fn invalid_field_diagnostics() {
+    let root = make_root();
+    let path = root.path().join("config/happy-bot/config.json");
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/invalid_fields.json")).unwrap();
+    for case in cases {
+        fs::write(&path, case["config"].to_string()).unwrap();
+        let settings = happy_bot_core::Settings::load(&path, root.path());
+        assert_eq!(settings.error, case["message"], "{}", case["config"]);
+        assert_eq!(settings.value, happy_bot_core::defaults());
+    }
 }

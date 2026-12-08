@@ -1,0 +1,169 @@
+[
+  {
+    "config": {
+      "agent": {
+        "terminal": "/usr/bin/sh"
+      }
+    },
+    "message": "'agent': 'terminal' must be empty (automatic) or one of konsole, kwi, kitty, alacritty, foot, wezterm, kgx, gnome-terminal, xterm"
+  },
+  {
+    "config": {
+      "agent": {
+        "disabled_tool_groups": [
+          "observe"
+        ]
+      }
+    },
+    "message": "'agent': unknown tool group 'observe' (known: windows, apps, gui, system, files, shell, phone, schedule, notifications, browser, home)"
+  },
+  {
+    "config": {
+      "agent": {
+        "max_steps": 201
+      }
+    },
+    "message": "'agent': 'max_steps' must be a whole number from 5 to 200"
+  },
+  {
+    "config": {
+      "folders": {
+        "Desktop": "relative"
+      }
+    },
+    "message": "'folders': Desktop must be an absolute path or start with ~"
+  },
+  {
+    "config": {
+      "voice": {
+        "input_engine": "unknown"
+      }
+    },
+    "message": "Choose a supported speech input."
+  },
+  {
+    "config": {
+      "ui": {
+        "floating_size": -1
+      }
+    },
+    "message": "'ui': 'floating_size' must be a whole number from 50 to 200"
+  },
+  {
+    "config": {
+      "storage": {
+        "models": "relative"
+      }
+    },
+    "message": "storage.models must be an absolute path"
+  },
+  {
+    "config": {
+      "pictures": {
+        "enabled": true
+      }
+    },
+    "message": "pictures: an address is needed to turn picture making on"
+  },
+  {
+    "config": {
+      "photos": {
+        "enabled": true
+      }
+    },
+    "message": "photos: an address and an API key are needed to turn photo search on"
+  },
+  {
+    "config": {
+      "history_days": 3651
+    },
+    "message": "'history_days' must be a whole number of days from 0 to 3650"
+  },
+  {
+    "config": {
+      "modle": {}
+    },
+    "message": "unknown setting 'modle'"
+  },
+  {
+    "config": {
+      "tool_servers": {
+        "a": {}
+      }
+    },
+    "message": "tool server 'a': 'command' is required (or give 'url' for an HTTP server, but not both)"
+  },
+  {
+    "config": {
+      "tool_servers": {
+        "bad name": {
+          "command": "x"
+        }
+      }
+    },
+    "message": "tool server 'bad name': names use letters, digits, '_', '.' or '-' (max 64)"
+  },
+  {
+    "config": {
+      "tool_servers": {
+        "a": {
+          "command": "x",
+          "cmd": "y"
+        }
+      }
+    },
+    "message": "tool server 'a': unknown setting 'cmd'"
+  },
+  {
+    "config": {
+      "tool_servers": {
+        "a": {
+          "command": "x",
+          "env": {
+            "K": 1
+          }
+        }
+      }
+    },
+    "message": "tool server 'a': 'env' must map names to text values"
+  },
+  {
+    "config": {
+      "tool_servers": {
+        "a": {
+          "command": "x",
+          "enabled": "yes"
+        }
+      }
+    },
+    "message": "tool server 'a': 'enabled' must be true or false"
+  },
+  {
+    "config": {
+      "roles": {
+        "image_search": {
+          "server": "a",
+          "tool": "t"
+        }
+      }
+    },
+    "message": "unknown role 'image_search' (known: file_search, web_search)"
+  },
+  {
+    "config": {
+      "roles": {
+        "file_search": {
+          "server": "ghost",
+          "tool": "t"
+        }
+      }
+    },
+    "message": "role 'file_search': tool server 'ghost' is not set up"
+  },
+  {
+    "config": {
+      "version": 99
+    },
+    "message": "unsupported settings version"
+  }
+]

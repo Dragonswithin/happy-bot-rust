@@ -10,6 +10,7 @@ happy-bot-platform.workspace = true
 serde_json.workspace = true
 tiny_http.workspace = true
 tempfile.workspace = true
+base64 = "0.22"
 getrandom = "0.3"
 subtle = "2"
 ctrlc = { version = "3", features = ["termination"] }

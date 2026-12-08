@@ -1,4 +1,6 @@
 //! Load the legacy config without writing back normalized fields or exposing secrets.
+mod appearance;
+mod validation;
 use crate::defaults;
 use serde_json::{Map, Value, json};
 use std::{fs, io, path::Path};
@@ -38,13 +40,19 @@ fn overlay(base: &mut Value, raw: &Value, group: &str) -> Checked<()> {
             return Ok(());
         }
         for (key, value) in entries {
-            let field = map.get_mut(key).ok_or_else(|| {
-                if group.is_empty() {
-                    format!("unknown setting '{key}'")
-                } else {
-                    format!("'{group}': unknown setting '{key}'")
-                }
-            })?;
+            let scope = if group.is_empty() {
+                String::new()
+            } else if group.contains('\'') {
+                format!("{group}: ")
+            } else {
+                format!("'{group}': ")
+            };
+            let field = map
+                .get_mut(key)
+                .ok_or_else(|| format!("{scope}unknown setting '{key}'"))?;
+            if field.is_boolean() && !value.is_boolean() {
+                return Err(format!("{scope}'{key}' must be true or false"));
+            }
             overlay(field, value, key)?;
         }
     } else {
@@ -72,7 +80,13 @@ fn normalize_map(raw: &mut Value, key: &str, schema: &Value) -> Checked<()> {
                 }
             }
         }
-        overlay(&mut template, entry, key)?;
+        let kind = match key {
+            "models" => "model",
+            "tool_servers" => "tool server",
+            "routines" => "routine",
+            _ => "role",
+        };
+        overlay(&mut template, entry, &format!("{kind} '{name}'"))?;
         if key == "models" {
             valid(
                 !text(&template["provider"]).is_empty(),
@@ -155,18 +169,18 @@ fn normalize(raw: Value, home: &Path) -> Checked<Value> {
         }
         raw_map.insert("library".into(), lib);
     }
-    for key in ["tool_servers", "roles", "models"] {
+    for key in ["tool_servers", "roles", "models", "routines"] {
         normalize_map(&mut raw, key, &schema[key])?
     }
     let mut legacy = json!({});
-    if let Some(agent) = raw["agent"].as_object_mut() {
+    if let Some(agent) = raw.get_mut("agent").and_then(Value::as_object_mut) {
         for k in ["quick_model", "fallback_model", "monthly_spend_cap"] {
             if let Some(v) = agent.remove(k) {
                 legacy[k] = v
             }
         }
     }
-    if let Some(ui) = raw["ui"].as_object_mut() {
+    if let Some(ui) = raw.get_mut("ui").and_then(Value::as_object_mut) {
         for k in schema["retired_ui"]
             .as_array()
             .unwrap()
@@ -177,6 +191,16 @@ fn normalize(raw: Value, home: &Path) -> Checked<Value> {
         }
     }
     let mut s = defaults();
+    for k in ["models", "pictures", "archives"] {
+        if raw["storage"].get(k).is_some() {
+            s["storage"][k] = json!("")
+        }
+    }
+    for group in ["storage", "pictures", "photos"] {
+        if raw.get(group).is_some_and(Value::is_null) {
+            raw[group] = json!({})
+        }
+    }
     overlay(&mut s, &raw, "")?;
     s["version"] = json!(2);
     let active = text(&s["active_model"]).to_owned();
@@ -246,11 +270,26 @@ fn normalize(raw: Value, home: &Path) -> Checked<Value> {
     )?;
     for (role, r) in object(&s["roles"])? {
         valid(
-            matches!(role.as_str(), "file_search" | "web_search")
-                && s["tool_servers"].get(text(&r["server"])).is_some()
-                && !text(&r["tool"]).is_empty(),
-            format!("invalid role '{role}'"),
-        )?
+            matches!(role.as_str(), "file_search" | "web_search"),
+            format!("unknown role '{role}' (known: file_search, web_search)"),
+        )?;
+        for k in ["server", "tool"] {
+            valid(
+                !text(&r[k]).is_empty(),
+                format!("role '{role}': '{k}' is required"),
+            )?
+        }
+        valid(
+            s["tool_servers"].get(text(&r["server"])).is_some(),
+            format!(
+                "role '{role}': tool server '{}' is not set up",
+                text(&r["server"])
+            ),
+        )?;
+        valid(
+            !text(&r["query_argument"]).is_empty(),
+            format!("role '{role}': 'query_argument' must be a name"),
+        )?;
     }
     if s["tool_servers"]
         .get(text(&s["library"]["server"]))
@@ -284,6 +323,30 @@ fn normalize(raw: Value, home: &Path) -> Checked<Value> {
         }
     }
     normalize_groups(&mut s, &raw, &schema)?;
+    validation::check(&mut s, &schema, home)?;
+    appearance::validate(&mut s["ui"], &schema)?;
+    // The old daemon upgrades its own offline reader on startup. Expose the same
+    // effective environment in memory while leaving the saved config intact.
+    let reader = text(&s["library"]["server"]).to_owned();
+    if let Some(server) = s["tool_servers"].get_mut(&reader) {
+        let command = std::iter::once(text(&server["command"]))
+            .chain(
+                server["args"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            )
+            .collect::<Vec<_>>()
+            .join(" ");
+        if command.contains("openzim-mcp") {
+            let env = fields(&mut server["env"])?;
+            env.entry("OPENZIM_MCP_RATE_LIMIT__REQUESTS_PER_SECOND")
+                .or_insert(json!("200"));
+            env.entry("OPENZIM_MCP_RATE_LIMIT__BURST_SIZE")
+                .or_insert(json!("600"));
+        }
+    }
     Ok(s)
 }
 fn normalize_groups(s: &mut Value, raw: &Value, schema: &Value) -> Checked<()> {
@@ -314,6 +377,11 @@ fn normalize_groups(s: &mut Value, raw: &Value, schema: &Value) -> Checked<()> {
         if raw["ui"].get("robot_sounds").is_some() && raw["ui"].get("event_sounds").is_none() {
             sound["enabled"] = json!(event == "open" && raw["ui"]["robot_sounds"] == true)
         }
+    }
+    if raw["ui"]["robot_sounds"] == true
+        && raw["ui"]["event_sounds"]["open"].get("enabled").is_none()
+    {
+        ui["event_sounds"]["open"]["enabled"] = true.into()
     }
     ui["robot_sounds"] = ui["event_sounds"]["open"]["enabled"].clone();
     let agent = &mut s["agent"];

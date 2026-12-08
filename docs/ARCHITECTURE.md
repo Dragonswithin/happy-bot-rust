@@ -50,20 +50,36 @@ Any future schema change first backs up the store, validates a migrated copy, an
 
 Each row names a Rust integration scenario for the owning phase. Use a controlled provider and seeded tool fixtures for deterministic checks. Repeat the real action in an isolated installed desktop for release acceptance.
 
-| Panel request | Rust scenario and independently observed result | Stage |
+| Panel request and Python reference | Rust scenario and independently observed result | Stage |
 |---|---|---|
-| tax return 2025 pdf | instant_file_open: matching index IDs while typing, zero model calls, Down/Enter or click opens selected file, plain Enter submits | 2 |
-| Find the fence quote notes | agent_file_search: configured index invoked and returned file opens | 3 |
-| News today about X | web_answer: configured search invoked and result links retained | 3 |
-| Firefox left, Konsole right | tile_windows: read both window rectangles back | 4 |
-| Volume 30% and dark mode | desktop_settings: read back volume and appearance independently | 4 |
-| Disk usage in Downloads | disk_usage: answer agrees with seeded file sizes | 4 |
-| Join Wi-Fi / external monitor only | wifi_connect and monitor_select: inspect active network and outputs in a disposable environment | 4 |
-| Rename screenshots by date | rename_preview: compare preview, approval, cancellation and resulting filenames | 4 |
-| Summarise clipboard | clipboard_roundtrip: compare resulting clipboard text to the seeded source | 4 |
-| Click Save / type my address | accessible_save and focused_input: verify persisted file and focused field contents | 4 |
+| tax return 2025 pdf (gate.files.instant-results) | instant_file_open: matching index IDs while typing, zero model calls, Down/Enter or click opens selected file, plain Enter submits | 2 |
+| Find the fence quote notes (gate.files.find-notes) | agent_file_search: configured index invoked and returned file opens | 3 |
+| News today about X (gate.web.news) | web_answer: configured search invoked and result links retained | 3 |
+| Firefox left, Konsole right (gate.windows.left-and-right) | tile_windows: read both window rectangles back | 4 |
+| Volume 30% and dark mode (gate.settings.volume-and-dark) | desktop_settings: read back volume and appearance independently | 4 |
+| Disk usage in Downloads (gate.files.disk-space) | disk_usage: answer agrees with seeded file sizes | 4 |
+| Join Wi-Fi / external monitor only (roadmap hardware scenarios) | wifi_connect and monitor_select: inspect active network and outputs in a disposable environment | 4 |
+| Rename screenshots by date (gate.files.rename-screenshots) | rename_preview: compare preview, approval, cancellation and resulting filenames | 4 |
+| Summarise clipboard (gate.clipboard.summarise) | clipboard_roundtrip: compare resulting clipboard text to the seeded source | 4 |
+| Click Save / type my address (gate.gui.click-save, gate.gui.type-address) | accessible_save and focused_input: verify persisted file and focused field contents | 4 |
 
 Port ASSISTANT-TESTS inventory IDs, tool mappings, fixture seeds, variants and graders as data. Fail the inventory test if a shipped operation lacks a case. Run quick on representative routed cases, full on clear/typo/conversational variants with routed and pinned models. Preserve frozen build identity, first attempts and continuation results. Simulated measure repeats clear requests and reports outcome rates by request and tool. The release gate runs real tools in a throwaway desktop, five attempts per request, requiring four observed successes. Run the configured local model first, then the separately authorized hosted pass with synthetic inputs. Stage 1 runs deterministic contract tests only.
+
+| Existing matrix lane | Rust test entry and evidence |
+|---|---|
+| inventory | Registry-to-catalog test enumerates each shipped operation and verifies an inventory ID. |
+| quick / full | Parameterized assistant integration runner takes case, area, variant, router or pinned model, and fixture seed. Keep offered schemas, tool results, and observed state separate. |
+| measure | Repeated-fixture runner records per-request and per-tool rates, response latency and the first failing turn. A blocked run stays incomplete. |
+| guest gate | Disposable guest driver invokes the Rust daemon over its normal client API. Carry forward the independent probes from gate_cases, gate_desktop_cases and gate_probe. |
+| app | Cargo tests plus the Plasma panel smoke cover auth, field focus, instant results and open. The shared UI adds native focus and theme tests when ported. |
+| handoff / device | Opt-in configured helper and physical-device tests use synthetic facts, receipts and device readback. Report unavailable devices separately. |
+| resume / continue-matrix | Persistence tests freeze the source and fixture seed, keep the original failure, and link each retry to its build. |
+
+## Stage 1 verification
+
+Run the workspace tests with `cargo test --workspace --locked`. The process tests bind ephemeral ports in separate temporary homes. Full-response fixtures come from the working-tree Python handlers with synthetic settings and isolated discovery. They include the old model order, remembered facts, customized feature-storage paths, budget availability and all credential classes. Runtime-specific values are checked separately. The invalid-field table pins the Python diagnostic text for representative semantic errors. A syntax error includes the file and parser diagnostic.
+
+After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/happy-bot-kde` on a KDE test host with Qt's qmltestrunner and jq. The harness copies the unmodified DaemonClient.qml, obtains the ephemeral address through the Rust CLI and makes both GET requests over a private bus. Its temporary directories contain all runtime artifacts.
 
 ## Direct dependency ledger
 
@@ -72,6 +88,8 @@ Port ASSISTANT-TESTS inventory IDs, tool mappings, fixture seeds, variants and g
 - chrono resolves the local calendar month for the existing spending ledger without executing a desktop command.
 - nix obtains Linux UID and user/group membership through system APIs.
 - tiny_http provides the loopback HTTP server and request framing.
+- url normalizes saved website shortcuts, including internationalized hostnames.
+- base64 encodes the random credential in the existing URL-safe, unpadded token format.
 - getrandom supplies OS entropy for per-instance bearer credentials.
 - subtle compares bearer credentials in constant time for equal-length inputs.
 - tempfile publishes private files by atomic rename and isolates test homes.
