@@ -1,7 +1,7 @@
 //! Operating-system capabilities and discovery of the current desktop session.
-use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::{
-    env, fs,
+    env,
     path::{Path, PathBuf},
 };
 
@@ -20,7 +20,7 @@ pub enum Capability {
 /// An installed integration is a candidate for a later operation-specific readiness probe.
 pub trait DesktopPlatform {
     fn installed_backend(&self, capability: Capability) -> Option<&'static str>;
-    fn folders(&self, overrides: &Value) -> Value;
+    fn folders(&self, overrides: &BTreeMap<String, String>) -> BTreeMap<String, String>;
     fn terminals(&self) -> Vec<&'static str>;
 }
 
@@ -29,8 +29,8 @@ impl DesktopPlatform for Windows {
     fn installed_backend(&self, _: Capability) -> Option<&'static str> {
         None
     }
-    fn folders(&self, _: &Value) -> Value {
-        json!({})
+    fn folders(&self, _: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        BTreeMap::new()
     }
     fn terminals(&self) -> Vec<&'static str> {
         Vec::new()
@@ -70,14 +70,4 @@ pub fn accounting_path() -> PathBuf {
     } else {
         original
     }
-}
-pub fn monthly_costs() -> Value {
-    let Ok(text) = fs::read(accounting_path()) else {
-        return Value::Null;
-    };
-    let Ok(ledger) = serde_json::from_slice::<Value>(&text) else {
-        return Value::Null;
-    };
-    let month = chrono::Local::now().format("%Y-%m").to_string();
-    ledger[month].clone()
 }

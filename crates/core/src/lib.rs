@@ -1,72 +1,142 @@
-//! Read-only compatibility model for existing settings and desktop HTTP clients.
+//! Shared configuration and desktop response types. The daemon combines a validated settings
+//! snapshot with session discovery and accounting. Health and settings are projections of the
+//! same snapshot. Serialization redacts credential values and performs no desktop I/O.
 mod models;
+pub mod schema;
 mod settings;
+use schema::{Config, InputEngine, Ui};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub use settings::Settings;
-
+use std::collections::BTreeMap;
 pub const SCHEMA: &str = "happy_bot_daemon.v1";
 pub fn defaults() -> Value {
-    serde_json::from_str(include_str!("defaults.json")).expect("bundled settings")
+    serde_json::to_value(settings::default_config()).expect("default settings serialize")
 }
 pub fn error(message: &str) -> Value {
     json!({"ok":false,"error":message})
 }
-
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Broker {
+    pub available: bool,
+    pub path: String,
+    pub group: String,
+    pub admin_group: bool,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SessionState {
+    pub schema: String,
+    pub status: String,
+    pub user: String,
+    pub uid: u32,
+    pub pid: u32,
+    pub base_url: String,
+    pub last_error: String,
+    pub last_context_kind: String,
+    pub last_activity_at: String,
+    pub root_broker: Broker,
+}
+#[derive(Serialize)]
+pub struct SettingsReply<'a> {
+    ok: bool,
+    settings: &'a Config,
+    ranked_models: Vec<&'a str>,
+    effective_folders: BTreeMap<String, String>,
+    terminals: Vec<&'static str>,
+    suggested_instructions: String,
+}
+#[derive(Serialize)]
+struct PickerModel<'a> {
+    name: &'a str,
+    online: bool,
+    own_server: bool,
+    vision: bool,
+    context_window: i64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unavailable: bool,
+}
+#[derive(Serialize)]
+struct Setup {
+    file_search: bool,
+    web_search: bool,
+    model: bool,
+}
+#[derive(Serialize)]
+struct VoiceStatus {
+    enabled: bool,
+    listening: bool,
+}
+#[derive(Serialize)]
+pub struct Health<'a> {
+    #[serde(flatten)]
+    state: SessionState,
+    setup: Setup,
+    models: Vec<PickerModel<'a>>,
+    ui: &'a Ui,
+    voice: VoiceStatus,
+    library: bool,
+    skynet: bool,
+    photos: bool,
+    settings_error: &'a str,
+}
 impl Settings {
-    pub fn response(&self, folders: Value, terminals: Vec<&str>) -> Value {
-        json!({
-            "ok": true,
-            "settings": self.redacted(),
-            "ranked_models": models::ranked(&self.value),
-            "effective_folders": folders,
-            "terminals": terminals,
-            "suggested_instructions": defaults()["agent"]["instructions"]
-        })
-    }
-    pub fn health(&self, mut state: Value, costs: &Value) -> Value {
-        let s = &self.value;
-        let names = models::ranked(s);
-        let mut items = Vec::with_capacity(names.len());
-        for name in &names {
-            let model = &s["models"][name];
-            let online = !models::private(model);
-            let mut item = json!({
-                "name": name,
-                "online": online,
-                "own_server": model["own_server"],
-                "vision": model["vision"],
-                "context_window": model["context_window"]
-            });
-            let cap = model["monthly_cap"].as_f64().unwrap_or_default();
-            let priced = ["input_price", "output_price"]
-                .iter()
-                .any(|key| model[key].as_f64().unwrap_or_default() > 0.0);
-            let cost = costs[name]["cost"].as_f64().unwrap_or_default();
-            let over_cap = priced && cap > 0.0 && (cost * 1e6).round_ties_even() / 1e6 >= cap;
-            if over_cap || (online && s["agent"]["local_only"] == true) {
-                item["unavailable"] = true.into();
-            }
-            items.push(item);
+    pub fn response(
+        &self,
+        folders: BTreeMap<String, String>,
+        terminals: Vec<&'static str>,
+    ) -> SettingsReply<'_> {
+        SettingsReply {
+            ok: true,
+            settings: &self.value,
+            ranked_models: self.value.ranked(),
+            effective_folders: folders,
+            terminals,
+            suggested_instructions: schema::Agent::default().instructions,
         }
-        state["models"] = items.into();
-        state["setup"] = json!({
-            "file_search": s["roles"].get("file_search").is_some(),
-            "web_search": s["roles"].get("web_search").is_some(),
-            "model": !names.is_empty()
-        });
-        state["ui"] = s["ui"].clone();
-        let voice = &s["voice"];
-        state["voice"] = json!({"enabled":voice["enabled"]==true && (voice["input_engine"]!="service" || voice["base_url"]!=""),"listening":false});
-        state["library"] = json!(
-            s["library"]["books"]
-                .as_array()
-                .is_some_and(|a| !a.is_empty())
-                && s["tool_servers"][s["library"]["server"].as_str().unwrap_or("")]["enabled"]
-                    == true
-        );
-        state["skynet"] = s["skynet_mode"].clone();
-        state["photos"] = s["photos"]["enabled"].clone();
-        state["settings_error"] = json!(self.error);
-        state
+    }
+    pub fn health(&self, state: SessionState, costs: &BTreeMap<String, f64>) -> Health<'_> {
+        let s = &self.value;
+        let models = s
+            .ranked()
+            .into_iter()
+            .map(|name| {
+                let m = &s.models[name];
+                let online = !m.private();
+                let cap = m.monthly_cap.as_f64().unwrap_or_default();
+                let cost = costs.get(name).copied().unwrap_or_default();
+                let over_cap =
+                    m.priced() && cap > 0. && (cost * 1e6).round_ties_even() / 1e6 >= cap;
+                PickerModel {
+                    name,
+                    online,
+                    own_server: m.own_server,
+                    vision: m.vision,
+                    context_window: m.context_window,
+                    unavailable: over_cap || (online && s.agent.local_only),
+                }
+            })
+            .collect();
+        Health {
+            state,
+            models,
+            setup: Setup {
+                file_search: s.roles.contains_key("file_search"),
+                web_search: s.roles.contains_key("web_search"),
+                model: !s.models.is_empty(),
+            },
+            ui: &s.ui,
+            voice: VoiceStatus {
+                enabled: s.voice.enabled
+                    && (s.voice.input_engine != InputEngine::Service
+                        || !s.voice.base_url.is_empty()),
+                listening: false,
+            },
+            library: s.library.as_ref().is_some_and(|l| {
+                !l.books.is_empty() && s.tool_servers.get(&l.server).is_some_and(|t| t.enabled)
+            }),
+            skynet: s.skynet_mode,
+            photos: s.photos.enabled,
+            settings_error: &self.error,
+        }
     }
 }

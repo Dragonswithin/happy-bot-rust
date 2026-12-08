@@ -8,9 +8,9 @@ use axum::{
     response::IntoResponse,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use happy_bot_core::{SCHEMA, Settings, error};
+use happy_bot_core::{SCHEMA, SessionState, Settings, error};
 use happy_bot_platform::{self as platform, DesktopPlatform, Native};
-use serde_json::{Value, json};
+use serde::Serialize;
 use std::{env, net::Ipv4Addr, path::Path, sync::Arc};
 use subtle::ConstantTimeEq;
 
@@ -18,11 +18,11 @@ pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + S
 
 struct Session {
     settings: Settings,
-    state: Value,
+    state: SessionState,
     token: String,
     hosts: [String; 2],
 }
-fn reply(status: StatusCode, payload: Value) -> Response<Body> {
+fn reply(status: StatusCode, payload: impl Serialize) -> Response<Body> {
     let bytes = serde_json::to_vec(&payload).expect("JSON response serializes");
     Response::builder()
         .status(status)
@@ -69,19 +69,25 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
     let job = match (req.method(), req.uri().path()) {
         (&Method::GET, "/health") => tokio::task::spawn_blocking(move || {
             let mut state = s.state.clone();
-            state["root_broker"] = platform::broker();
-            s.settings.health(state, &platform::monthly_costs())
+            state.root_broker = platform::broker();
+            reply(
+                StatusCode::OK,
+                s.settings.health(state, &platform::monthly_costs()),
+            )
         }),
         (&Method::GET, "/settings") => tokio::task::spawn_blocking(move || {
-            s.settings.response(
-                Native.folders(&s.settings.value["folders"]),
-                Native.terminals(),
+            reply(
+                StatusCode::OK,
+                s.settings.response(
+                    Native.folders(&s.settings.value.folders),
+                    Native.terminals(),
+                ),
             )
         }),
         _ => return reply(StatusCode::NOT_FOUND, error("unknown endpoint")),
     };
     match job.await {
-        Ok(value) => reply(StatusCode::OK, value),
+        Ok(response) => response,
         Err(_) => reply(StatusCode::INTERNAL_SERVER_ERROR, error("internal error")),
     }
 }
@@ -127,13 +133,18 @@ pub async fn run() -> Result<()> {
     let config = platform::config_root().join(Path::new("happy-bot/config.json"));
     let session = Session {
         settings: Settings::load(&config, &platform::home()),
-        state: json!({
-            "schema": SCHEMA, "status": "idle",
-            "user": platform::username(), "uid": platform::uid(), "pid": std::process::id(),
-            "base_url": format!("http://127.0.0.1:{port}"),
-            "last_error": "", "last_context_kind": "", "last_activity_at": "",
-            "root_broker": platform::broker()
-        }),
+        state: SessionState {
+            schema: SCHEMA.into(),
+            status: "idle".into(),
+            user: platform::username(),
+            uid: platform::uid(),
+            pid: std::process::id(),
+            base_url: format!("http://127.0.0.1:{port}"),
+            last_error: String::new(),
+            last_context_kind: String::new(),
+            last_activity_at: String::new(),
+            root_broker: platform::broker(),
+        },
         token: make_token()?,
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
     };

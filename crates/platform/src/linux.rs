@@ -1,6 +1,8 @@
 //! Linux user identity, session paths and installed desktop integrations.
 use super::*;
+use happy_bot_core::Broker;
 use nix::unistd::{Gid, Group, Uid, User};
+use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 pub fn uid() -> u32 {
@@ -28,14 +30,19 @@ pub fn username() -> String {
         })
         .unwrap_or_default()
 }
-pub fn broker() -> Value {
+pub fn broker() -> Broker {
     let path = env::var("HAPPY_BOT_ROOT_BROKER").unwrap_or_default();
     let group = env::var("HAPPY_BOT_ADMIN_GROUP").unwrap_or_default();
     let member = Group::from_name(group.trim())
         .ok()
         .flatten()
         .is_some_and(|g| g.gid == Gid::current() || g.mem.contains(&username()));
-    json!({"available":!path.trim().is_empty() && Path::new(path.trim()).exists(), "path":path.trim(), "group":group.trim(), "admin_group":member})
+    Broker {
+        available: !path.trim().is_empty() && Path::new(path.trim()).exists(),
+        path: path.trim().into(),
+        group: group.trim().into(),
+        admin_group: member,
+    }
 }
 fn installed(name: &str) -> bool {
     env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|dir| {
@@ -59,10 +66,10 @@ impl DesktopPlatform for Native {
         };
         names.iter().copied().find(|s| installed(s))
     }
-    fn folders(&self, overrides: &Value) -> Value {
+    fn folders(&self, overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
         let home = home();
         let dirs = fs::read_to_string(config_root().join("user-dirs.dirs")).unwrap_or_default();
-        let mut result = json!({});
+        let mut result = BTreeMap::new();
         for (name, key) in [
             ("Desktop", "DESKTOP"),
             ("Documents", "DOCUMENTS"),
@@ -81,7 +88,7 @@ impl DesktopPlatform for Native {
                         .replace("$HOME", &home.to_string_lossy())
                 })
                 .unwrap_or_else(|| home.join(name).display().to_string());
-            result[name] = overrides.get(name).cloned().unwrap_or(json!(path));
+            result.insert(name.into(), overrides.get(name).cloned().unwrap_or(path));
         }
         result
     }
@@ -116,4 +123,36 @@ impl DesktopPlatform for Native {
         })
         .collect()
     }
+}
+
+pub fn monthly_costs() -> BTreeMap<String, f64> {
+    #[derive(serde::Deserialize)]
+    struct Usage {
+        #[serde(default)]
+        cost: f64,
+    }
+    type Ledger = BTreeMap<String, BTreeMap<String, Usage>>;
+    let Ok(bytes) = fs::read(accounting_path()) else {
+        return BTreeMap::new();
+    };
+    let Ok(mut ledger) = serde_json::from_slice::<Ledger>(&bytes) else {
+        return BTreeMap::new();
+    };
+    let mut calendar = std::mem::MaybeUninit::uninit();
+    // SAFETY: time accepts a null output, and localtime_r initializes the caller's
+    // tm on success. Both pointers remain valid for the duration of the call.
+    let local = unsafe {
+        let now = nix::libc::time(std::ptr::null_mut());
+        if nix::libc::localtime_r(&now, calendar.as_mut_ptr()).is_null() {
+            return BTreeMap::new();
+        }
+        calendar.assume_init()
+    };
+    let month = format!("{:04}-{:02}", local.tm_year + 1900, local.tm_mon + 1);
+    ledger
+        .remove(&month)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, entry)| (name, entry.cost))
+        .collect()
 }

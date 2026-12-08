@@ -6,7 +6,8 @@ rust-version.workspace = true
 
 [dependencies]
 serde_json.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+happy-bot-core.workspace = true
+serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.31", features = ["user"] }

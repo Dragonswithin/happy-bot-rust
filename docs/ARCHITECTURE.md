@@ -83,16 +83,16 @@ Port ASSISTANT-TESTS inventory IDs, tool mappings, fixture seeds, variants and g
 
 ## Stage 1 verification
 
-Run the workspace tests with `cargo test --workspace --locked`. The process tests bind ephemeral ports in separate temporary homes. Full-response fixtures come from the working-tree Python handlers with synthetic settings and isolated discovery. They include the old model order, remembered facts, customized feature-storage paths, budget availability and all credential classes. Runtime-specific values are checked separately. The invalid-field table pins the Python diagnostic text for representative semantic errors. A syntax error includes the file and parser diagnostic.
+Run the workspace tests with `cargo test --workspace --locked`. The process tests bind ephemeral ports in separate temporary homes. The primary oracle runs Python handlers in a detached worktree of 533964562a3097875a1f2b68d3f54aa0d8f5198a. A fixed fake home and executable path provide folder and terminal discovery. Tests normalize only process identity and ephemeral address. The original Stage 1 snapshots separately pin the later Skynet and provider additions that this upstream revision predates. They include the old model order, remembered facts, customized feature-storage paths, budget availability and all credential classes. Runtime-specific values are checked separately. The invalid-field table pins the Python diagnostic text for representative semantic errors. A syntax error includes the file and parser diagnostic.
 
 After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/happy-bot-kde` on a KDE test host with Qt's qmltestrunner and jq. The harness copies the unmodified DaemonClient.qml, obtains the ephemeral address through the Rust CLI and makes both GET requests over a private bus. Its temporary directories contain all runtime artifacts.
 
 ## Direct dependency ledger
 
 - serde_json reads legacy JSON and produces the existing wire representation.
-- http parses HTTP authorities for model locality checks without DNS or networking.
-- chrono resolves the local calendar month for the existing spending ledger without executing a desktop command.
-- nix obtains Linux UID and user/group membership through system APIs.
+- serde derives the typed settings, ledger and reply formats while permitting arbitrary tool argument payloads.
+- serde_path_to_error identifies the failing nested field for Python-compatible settings diagnostics.
+- nix obtains Linux session identity and group membership and exposes libc localtime_r for the ledger month.
 - axum routes authenticated loopback requests and supports streaming response bodies.
 - tokio drives concurrent HTTP connections, blocking discovery tasks and process shutdown.
 - url normalizes saved website shortcuts, including internationalized hostnames.
@@ -100,6 +100,6 @@ After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/ha
 - getrandom supplies OS entropy for per-instance bearer credentials.
 - subtle supplies an audited constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
 - tempfile publishes private files by atomic rename and isolates test homes.
-- ureq provides an HTTP-only client for the CLI and real-socket contract tests.
+- ureq provides bounded HTTP probes for existing session ownership, the status CLI and socket tests.
 
-The daemon uses both workspace libraries. The CLI reuses platform discovery. Slint and future platform backends enter the manifest when their port begins.
+The daemon uses both workspace libraries. The CLI reuses platform discovery. The platform crate shares the core broker type. UI dependencies require the maintainer’s toolkit decision.

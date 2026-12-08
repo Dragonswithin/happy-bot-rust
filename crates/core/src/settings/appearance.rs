@@ -1,17 +1,14 @@
-//! Validate the saved panel layout, mascot controls and normalized web shortcuts.
-use super::{Checked, fields, object, text, valid};
-use serde_json::{Value, json};
+//! Normalizes the panel appearance read by health and settings. Typed controls, event
+//! overrides and shortcuts come from the saved UI group. Invalid placements, sensor rules
+//! or URLs abort the config load. Defaults depend on the chosen mascot at startup.
+use super::{Checked, Choices, valid};
+use crate::schema::*;
 use std::collections::BTreeSet;
-
-fn sites(values: &mut Value) -> Checked<BTreeSet<String>> {
-    let list = values
-        .as_array_mut()
-        .ok_or("expected a list of website addresses")?;
+fn sites(list: &mut Vec<String>) -> Checked<BTreeSet<String>> {
     let mut seen = BTreeSet::new();
     let mut sites = Vec::new();
     let error = "'ui': invalid web site preferences: expected an http or https website address";
-    for v in list.iter() {
-        let raw = text(v);
+    for raw in list.iter() {
         valid(
             !raw.chars().any(|c| c.is_ascii_control() || c == '\\'),
             error,
@@ -31,111 +28,147 @@ fn sites(values: &mut Value) -> Checked<BTreeSet<String>> {
             host
         };
         if seen.insert(format!("{key}{port}")) {
-            sites.push(json!(format!("{}://{host}{port}/", url.scheme())))
+            sites.push(format!("{}://{host}{port}/", url.scheme()))
         }
     }
     *list = sites;
     Ok(seen)
 }
-pub(super) fn validate(ui: &mut Value, schema: &Value) -> Checked<()> {
-    let themes = schema["styles"].as_array().unwrap();
-    for (event, sound) in object(&ui["event_sounds"])? {
+impl Ui {
+    pub(super) fn normalize(&mut self, c: &Choices) -> Checked<()> {
         valid(
-            themes.contains(&sound["theme"]) || sound["theme"] == "wand",
-            format!("'ui': sound '{event}' needs an enabled switch and a known sound theme"),
+            c.styles.contains(&self.robot_style),
+            "'ui': unknown robot style",
         )?;
-    }
-    let buttons = schema["start_buttons"].as_array().unwrap();
-    let mut seen = BTreeSet::new();
-    valid(
-        ui["start_screen"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|v| buttons.contains(v) && seen.insert(text(v))),
-        "'ui': invalid start screen buttons",
-    )?;
-    let grid = ui["start_grid"].as_array().unwrap();
-    valid(
-        grid.len() == 2
-            && grid
-                .iter()
-                .all(|n| n.as_i64().is_some_and(|v| (1..=4).contains(&v))),
-        "'ui': 'start_grid' must be [columns, rows], each 1-4",
-    )?;
-    let cols = grid[0].as_i64().unwrap();
-    let rows = grid[1].as_i64().unwrap();
-    for (key, place) in object(&ui["start_screen_places"])? {
-        let coords: Vec<_> = place
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_i64)
-            .collect();
-        let allowed = key == "field" || buttons.iter().any(|b| b == key);
-        valid(
-            allowed
-                && place.as_array().is_some_and(|a| a.len() == 4)
-                && matches!(coords.as_slice(),[x,y,w,h] if (1..=cols).contains(w)&&(1..=rows).contains(h)&&(0..=cols-w).contains(x)&&(0..=rows+1-h).contains(y)&&(key!="field"||*h==1)),
-            "invalid Home grid placement",
-        )?;
-    }
-    let imports = ui["imported"].as_array_mut().unwrap();
-    valid(
-        imports
-            .iter()
-            .all(|v| matches!(v.as_str(), Some("app" | "panel"))),
-        "'ui': 'imported' may only list panel, app",
-    )?;
-    imports.sort_by(|a, b| text(a).cmp(text(b)));
-    imports.dedup();
-    let pinned = sites(&mut ui["web_pins"])?;
-    let hidden = sites(&mut ui["web_hidden"])?;
-    valid(
-        pinned.is_disjoint(&hidden),
-        "'ui': a site cannot be both pinned and hidden",
-    )?;
-    for (name, r) in fields(&mut ui["sensor_rules"])? {
-        valid(!name.is_empty() && r.is_object(), "Invalid sensor setting")?;
-        if name.starts_with("smart:") {
+        for (k, v, lo, hi) in [
+            ("popup_width", self.popup_width, 20, 70),
+            ("popup_height", self.popup_height, 12, 50),
+            ("floating_size", self.floating_size, 50, 200),
+            ("floating_opacity", self.floating_opacity, 15, 100),
+            ("floating_x", self.floating_x, -1, 100000),
+            ("floating_y", self.floating_y, -1, 100000),
+            ("panel_popup_x", self.panel_popup_x, -1, 100000),
+            ("panel_popup_y", self.panel_popup_y, -1, 100000),
+            ("floating_popup_x", self.floating_popup_x, -1, 100000),
+            ("floating_popup_y", self.floating_popup_y, -1, 100000),
+        ] {
             valid(
-                object(r)?.len() == 2
-                    && r["enabled"].is_boolean()
-                    && r["error_step"].as_u64().is_some_and(|n| n > 0),
-                "Choose a positive whole number of new SMART errors",
+                (lo..=hi).contains(&v),
+                format!("'ui': '{k}' must be a whole number from {lo} to {hi}"),
             )?;
-            continue;
         }
-        if let Some(note) = r.get("note") {
-            valid(
-                note.as_str()
-                    .is_some_and(|s| s.chars().count() <= 160 && !s.chars().any(|c| c < ' ')),
-                "Use a single line of up to 160 characters for the sensor note",
-            )?
-        }
-        let custom = r["mode"] == "custom";
+        let theme = if self.robot_mascot {
+            self.robot_style.as_str()
+        } else {
+            "wand"
+        };
+        let old_switch_only = self.robot_sounds.is_some() && self.event_sounds.is_none();
+        let sounds = self.event_sounds.get_or_insert_default();
+        let events = [
+            "open",
+            "error",
+            "complete",
+            "alarm",
+            "reminder",
+            "attention",
+            "mic_ready",
+            "mic_done",
+            "background",
+            "nudge",
+        ];
         valid(
-            (custom || matches!(text(&r["mode"]), "ignore" | "recommended"))
-                && object(r)?.keys().all(|k| {
-                    matches!(k.as_str(), "mode" | "note")
-                        || custom && matches!(k.as_str(), "low" | "high" | "critical" | "offset")
-                }),
-            "Choose a valid sensor alert mode",
+            sounds.keys().all(|s| events.contains(&s.as_str())),
+            "'ui': unknown sound event",
         )?;
-        let mut prev = -1e12;
-        for k in ["low", "high", "critical", "offset"] {
-            if !r[k].is_null() {
-                let n = r[k]
-                    .as_f64()
-                    .filter(|v| (-1e12..=1e12).contains(v))
-                    .ok_or("Enter a finite number for each sensor adjustment")?;
-                valid(
-                    k == "offset" || n >= prev,
-                    "The high limit must be at least the low limit, and critical must be at least high",
-                )?;
-                prev = n;
+        for event in events {
+            let enabled = event == "open" && self.robot_sounds == Some(true)
+                || !old_switch_only
+                    && matches!(event, "alarm" | "reminder" | "attention" | "mic_ready");
+            let sound = sounds.entry(event.into()).or_default();
+            sound.enabled.get_or_insert(enabled);
+            let t = sound.theme.get_or_insert_with(|| theme.into());
+            valid(
+                c.styles.contains(t) || t == "wand",
+                format!("'ui': sound '{event}' needs an enabled switch and a known sound theme"),
+            )?;
+        }
+        self.robot_sounds = sounds["open"].enabled;
+        let mut seen = BTreeSet::new();
+        valid(
+            self.start_screen
+                .iter()
+                .all(|v| c.start_buttons.contains(v) && seen.insert(v)),
+            "'ui': invalid start screen buttons",
+        )?;
+        let [cols, rows] = self.start_grid;
+        valid(
+            (1..=4).contains(&cols) && (1..=4).contains(&rows),
+            "'ui': 'start_grid' must be [columns, rows], each 1-4",
+        )?;
+        for (key, &[x, y, w, h]) in &self.start_screen_places {
+            valid(
+                (c.start_buttons.contains(key) || key == "field")
+                    && (1..=cols).contains(&w)
+                    && (1..=rows).contains(&h)
+                    && (0..=cols - w).contains(&x)
+                    && (0..=rows + 1 - h).contains(&y)
+                    && (key != "field" || h == 1),
+                "invalid Home grid placement",
+            )?;
+        }
+        valid(
+            self.imported
+                .iter()
+                .all(|s| matches!(s.as_str(), "panel" | "app")),
+            "'ui': 'imported' may only list panel, app",
+        )?;
+        self.imported.sort();
+        self.imported.dedup();
+        valid(
+            sites(&mut self.web_pins)?.is_disjoint(&sites(&mut self.web_hidden)?),
+            "'ui': a site cannot be both pinned and hidden",
+        )?;
+        for (name, rule) in &self.sensor_rules {
+            valid(!name.is_empty(), "Invalid sensor setting")?;
+            match rule {
+                SensorRule::Smart(s) => valid(
+                    name.starts_with("smart:") && s.error_step > 0,
+                    "Choose a positive whole number of new SMART errors",
+                )?,
+                SensorRule::Temperature(t) => {
+                    valid(!name.starts_with("smart:"), "Invalid sensor setting")?;
+                    valid(
+                        t.note.as_ref().is_none_or(|n| {
+                            n.chars().count() <= 160 && !n.chars().any(|c| c < ' ')
+                        }),
+                        "Use a single line of up to 160 characters for the sensor note",
+                    )?;
+                    valid(
+                        matches!(t.mode.as_str(), "ignore" | "recommended")
+                            && t.thresholds.is_empty()
+                            || t.mode == "custom"
+                                && t.thresholds.keys().all(|k| {
+                                    matches!(k.as_str(), "low" | "high" | "critical" | "offset")
+                                }),
+                        "Choose a valid sensor alert mode",
+                    )?;
+                    let mut prev = -1e12;
+                    for k in ["low", "high", "critical", "offset"] {
+                        if let Some(Some(value)) = t.thresholds.get(k) {
+                            let n = value
+                                .as_f64()
+                                .filter(|v| (-1e12..=1e12).contains(v))
+                                .ok_or("Enter a finite number for each sensor adjustment")?;
+                            valid(
+                                k == "offset" || n >= prev,
+                                "The high limit must be at least the low limit, and critical must be at least high",
+                            )?;
+                            prev = n;
+                        }
+                    }
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }

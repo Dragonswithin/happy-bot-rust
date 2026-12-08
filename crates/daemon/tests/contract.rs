@@ -384,7 +384,10 @@ fn invalid_field_diagnostics() {
         fs::write(&path, case["config"].to_string()).unwrap();
         let settings = happy_bot_core::Settings::load(&path, root.path());
         assert_eq!(settings.error, case["message"], "{}", case["config"]);
-        assert_eq!(settings.value, happy_bot_core::defaults());
+        assert_eq!(
+            serde_json::to_value(settings.value).unwrap(),
+            happy_bot_core::defaults()
+        );
     }
 }
 
@@ -489,4 +492,18 @@ fn clean_python_reference() {
     for name in ["missing", "current", "custom", "legacy", "invalid"] {
         golden(name, "", true);
     }
+}
+
+#[test]
+fn arbitrary_tool_arguments_roundtrip_without_type_coercion() {
+    let root = make_root();
+    let path = root.path().join("config/happy-bot/config.json");
+    let args = json!({"extra":{"items":[true,null,0,1.5,{"foo":"007"}]}});
+    let config = json!({"tool_servers":{"disk":{"command":"example"}},"roles":{"file_search":{"server":"disk","tool":"find","arguments":args}}});
+    fs::write(path, config.to_string()).unwrap();
+    let daemon = Daemon::start(root);
+    assert_eq!(
+        daemon.get("/settings")["settings"]["roles"]["file_search"]["arguments"],
+        args
+    );
 }
