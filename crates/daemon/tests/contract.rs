@@ -1,0 +1,348 @@
+//! Whole-response Python parity and process-level transport tests on private temporary XDG roots.
+#![cfg(target_os = "linux")]
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{Read, Write},
+    net::TcpStream,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::Path,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+use tempfile::TempDir;
+
+struct Daemon {
+    child: Child,
+    root: TempDir,
+    state: Value,
+    token: String,
+}
+fn command(root: &Path, port: &str) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_happy-bot-daemon"));
+    cmd.env_clear()
+        .env("PATH", "/nonexistent")
+        .env("HOME", root)
+        .env("LOGNAME", "test-user")
+        .env("XDG_RUNTIME_DIR", root.join("runtime"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_DATA_HOME", root.join("data"))
+        .args(["--foreground", "--port", port]);
+    cmd
+}
+impl Daemon {
+    fn start(root: TempDir) -> Self {
+        let mut child = command(root.path(), "0").spawn().unwrap();
+        let runtime = root.path().join("runtime/happy-bot");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let state: Value = loop {
+            if let Ok(bytes) = fs::read(runtime.join("daemon.json")) {
+                break serde_json::from_slice(&bytes).unwrap();
+            }
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "daemon exited during startup"
+            );
+            assert!(Instant::now() < deadline, "startup timeout");
+            thread::sleep(Duration::from_millis(10));
+        };
+        let token = fs::read_to_string(runtime.join("token")).unwrap();
+        Self {
+            child,
+            root,
+            state,
+            token,
+        }
+    }
+    fn addr(&self) -> &str {
+        self.state["base_url"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("http://")
+            .unwrap()
+    }
+    fn get(&self, path: &str) -> Value {
+        let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
+        let mut r = agent
+            .get(format!("http://{}{path}", self.addr()))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .call()
+            .unwrap();
+        assert_eq!(
+            r.headers()["content-type"],
+            "application/json; charset=utf-8"
+        );
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        let size: usize = r.headers()["content-length"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let body = r.body_mut().read_to_vec().unwrap();
+        assert_eq!(body.len(), size);
+        serde_json::from_slice(&body).unwrap()
+    }
+    fn raw(&self, method: &str, path: &str, host: &str, extra: &str) -> (u16, Value) {
+        let mut s = TcpStream::connect(self.addr()).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        write!(
+            s,
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{extra}Connection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut reply = String::new();
+        s.read_to_string(&mut reply).unwrap();
+        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+        (
+            head.split_whitespace().nth(1).unwrap().parse().unwrap(),
+            serde_json::from_str(body).unwrap(),
+        )
+    }
+    fn stop(&mut self) {
+        if self.child.try_wait().unwrap().is_none() {
+            assert!(
+                Command::new("kill")
+                    .args(["-TERM", &self.child.id().to_string()])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            assert!(self.child.wait().unwrap().success());
+        }
+    }
+}
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+fn make_root() -> TempDir {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join("config/happy-bot")).unwrap();
+    fs::create_dir_all(root.path().join("data/happy-bot")).unwrap();
+    root
+}
+fn compare(actual: &Value, expected: &Value, path: &str) {
+    if let (Some(a), Some(e)) = (actual.as_object(), expected.as_object()) {
+        assert_eq!(
+            a.keys().collect::<Vec<_>>(),
+            e.keys().collect::<Vec<_>>(),
+            "{path}"
+        );
+        for (k, v) in e {
+            compare(&a[k], v, &format!("{path}/{k}"));
+        }
+    } else {
+        assert_eq!(actual, expected, "{path}");
+    }
+}
+fn golden(fixture: &str) {
+    let f: Value = serde_json::from_str(fixture).unwrap();
+    let root = make_root();
+    let config = root.path().join("config/happy-bot/config.json");
+    if !f["config"].is_null() {
+        fs::write(&config, f["config"].to_string()).unwrap()
+    }
+    let original = fs::read(&config).ok();
+    let month = Command::new("date").arg("+%Y-%m").output().unwrap();
+    let month = String::from_utf8(month.stdout).unwrap();
+    fs::write(
+        root.path().join("data/happy-bot/spend.json"),
+        json!({month.trim():{"local":{"cost":1.0}}}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("config/user-dirs.dirs"),
+        "XDG_DOWNLOAD_DIR=\"$HOME/Incoming\"\n",
+    )
+    .unwrap();
+    let d = Daemon::start(root);
+    let mut expected = f["settings"].clone();
+    let home = d.root.path();
+    let mut folders = json!({});
+    for name in [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Music",
+        "Pictures",
+        "Videos",
+    ] {
+        folders[name] = expected["settings"]["folders"]
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| {
+                json!(home.join(if name == "Downloads" {
+                    "Incoming"
+                } else {
+                    name
+                }))
+            });
+    }
+    expected["effective_folders"] = folders;
+    // System Flatpak exports are visible even when PATH and HOME are isolated.
+    expected["terminals"] = json!(
+        ["konsole", "kwi"]
+            .into_iter()
+            .filter(|n| Path::new("/var/lib/flatpak/exports/bin")
+                .join(format!("org.kde.{n}"))
+                .is_file())
+            .collect::<Vec<_>>()
+    );
+    let result = d.get("/settings");
+    compare(&result, &expected, "/settings");
+    assert!(!result.to_string().contains("synthetic-secret"));
+    let mut expected = d.state.clone();
+    expected
+        .as_object_mut()
+        .unwrap()
+        .extend(f["health"].as_object().unwrap().clone());
+    assert_eq!(d.get("/health?from=panel"), expected);
+    assert_eq!(d.state["pid"], d.child.id());
+    assert_eq!(d.state["schema"], "happy_bot_daemon.v1");
+    assert_eq!(d.state["status"], "idle");
+    assert_eq!(d.state["user"], "test-user");
+    assert_eq!(fs::read(config).ok(), original);
+}
+#[test]
+fn missing_config() {
+    golden(include_str!("fixtures/missing.json"))
+}
+#[test]
+fn populated_and_redacted() {
+    golden(include_str!("fixtures/current.json"))
+}
+#[test]
+fn legacy_config() {
+    golden(include_str!("fixtures/legacy.json"))
+}
+#[test]
+fn unsupported_config() {
+    golden(include_str!("fixtures/invalid.json"))
+}
+#[test]
+fn malformed_config() {
+    let root = make_root();
+    let config = root.path().join("config/happy-bot/config.json");
+    fs::write(&config, "[").unwrap();
+    let d = Daemon::start(root);
+    assert!(
+        d.get("/health")["settings_error"]
+            .as_str()
+            .unwrap()
+            .starts_with("could not read ")
+    );
+    assert_eq!(d.get("/settings")["settings"], happy_bot_core::defaults());
+    assert_eq!(fs::read(config).unwrap(), b"[");
+}
+#[test]
+fn authorization_and_routes() {
+    let d = Daemon::start(make_root());
+    let auth = format!("Authorization: Bearer {}\r\n", d.token);
+    for (method, path, host, extra, status, message) in [
+        ("GET", "/health", "elsewhere", "", 403, "forbidden host"),
+        (
+            "GET",
+            "/health",
+            d.addr(),
+            "Origin: null\r\n",
+            403,
+            "browser requests are not allowed",
+        ),
+        (
+            "OPTIONS",
+            "/health",
+            "elsewhere",
+            "",
+            403,
+            "browser requests are not allowed",
+        ),
+        (
+            "GET",
+            "/settings",
+            d.addr(),
+            "",
+            401,
+            "missing or invalid token",
+        ),
+        (
+            "GET",
+            "/health",
+            d.addr(),
+            "Authorization: Bearer wrong\r\n",
+            401,
+            "missing or invalid token",
+        ),
+        ("GET", "/status", d.addr(), &auth, 404, "unknown endpoint"),
+        ("PUT", "/settings", d.addr(), &auth, 404, "unknown endpoint"),
+    ] {
+        assert_eq!(
+            d.raw(method, path, host, extra),
+            (status, json!({"ok":false,"error":message}))
+        );
+    }
+    assert_eq!(
+        d.raw(
+            "GET",
+            "/health",
+            &d.addr().replace("127.0.0.1", "localhost"),
+            &auth
+        )
+        .0,
+        200
+    );
+}
+#[test]
+fn runtime_lifecycle() {
+    let mut d = Daemon::start(make_root());
+    let dir = d.root.path().join("runtime/happy-bot");
+    for (path, mode) in [
+        (dir.clone(), 0o700),
+        (dir.join("token"), 0o600),
+        (dir.join("daemon.json"), 0o600),
+    ] {
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, mode);
+    }
+    for port in [d.addr().split(':').nth(1).unwrap(), "0"] {
+        assert!(
+            !command(d.root.path(), port)
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(fs::read_to_string(dir.join("token")).unwrap(), d.token);
+    }
+    let first = d.token.clone();
+    d.stop();
+    assert!(!dir.join("token").exists());
+    assert!(!dir.join("daemon.json").exists());
+    let root = std::mem::replace(&mut d.root, make_root());
+    let next = Daemon::start(root);
+    assert_ne!(first, next.token);
+}
+#[test]
+fn unsafe_runtime_and_bind() {
+    let root = make_root();
+    let dir = root.path().join("runtime");
+    fs::create_dir(&dir).unwrap();
+    symlink(root.path().join("config"), dir.join("happy-bot")).unwrap();
+    assert!(
+        !command(root.path(), "0")
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(!root.path().join("config/token").exists());
+    assert!(
+        !command(root.path(), "0")
+            .args(["--host", "0.0.0.0"])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
+}

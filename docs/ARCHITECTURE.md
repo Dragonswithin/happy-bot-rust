@@ -69,6 +69,7 @@ Port ASSISTANT-TESTS inventory IDs, tool mappings, fixture seeds, variants and g
 
 - serde_json reads legacy JSON and produces the existing wire representation.
 - http parses HTTP authorities for model locality checks without DNS or networking.
+- chrono resolves the local calendar month for the existing spending ledger without executing a desktop command.
 - nix obtains Linux UID and user/group membership through system APIs.
 - tiny_http provides the loopback HTTP server and request framing.
 - getrandom supplies OS entropy for per-instance bearer credentials.

@@ -395,7 +395,7 @@ impl Settings {
                     mask(entry, "api_key")
                 }
                 for k in ["env", "headers"] {
-                    if let Some(map) = entry[k].as_object_mut() {
+                    if let Some(map) = entry.get_mut(k).and_then(Value::as_object_mut) {
                         for secret in map.values_mut() {
                             *secret = Value::Null
                         }

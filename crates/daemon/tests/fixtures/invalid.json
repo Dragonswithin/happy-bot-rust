@@ -1,0 +1,326 @@
+{
+  "config": {
+    "version": 999
+  },
+  "settings": {
+    "ok": true,
+    "settings": {
+      "version": 2,
+      "tool_servers": {},
+      "roles": {},
+      "models": {},
+      "active_model": "",
+      "auto_rank_models": true,
+      "approval_policy": "danger",
+      "skynet_mode": false,
+      "folders": {},
+      "history_days": 30,
+      "agent": {
+        "instructions": "When installing software, use official sources: the distribution's own packages first, then the project's official pre-built packages (for example its Flatpak). Build from source only when nothing pre-built exists or I ask.\nNever install from a third-party build, an unofficial repository or a downloaded install script without asking me first: say who publishes it and why the official sources did not work, then wait for my answer.\nNever stop or kill a program you started for me unless I ask.",
+        "remembered_facts": [],
+        "max_steps": 40,
+        "notify_after_seconds": 60,
+        "command_timeout_seconds": 60,
+        "terminal": "",
+        "disabled_tool_groups": [],
+        "confirm_plans": false,
+        "local_only": false,
+        "app_context": "local",
+        "load_plugins": false,
+        "serve_tools": false
+      },
+      "routines": {},
+      "layouts": {},
+      "personal": {
+        "notes_file": "",
+        "todo_file": ""
+      },
+      "ui": {
+        "robot_mascot": true,
+        "robot_style": "pip",
+        "mascot_animations": true,
+        "robot_sounds": false,
+        "mascot_nudges": true,
+        "notify_temperature": true,
+        "notify_smart": true,
+        "sensor_rules": {},
+        "nudge_battery": true,
+        "nudge_disk": true,
+        "nudge_restart": true,
+        "nudge_updates": true,
+        "sounds_follow_mascot": true,
+        "event_sounds": {
+          "open": {
+            "enabled": false,
+            "theme": "pip"
+          },
+          "error": {
+            "enabled": false,
+            "theme": "pip"
+          },
+          "complete": {
+            "enabled": false,
+            "theme": "pip"
+          },
+          "alarm": {
+            "enabled": true,
+            "theme": "pip"
+          },
+          "reminder": {
+            "enabled": true,
+            "theme": "pip"
+          },
+          "attention": {
+            "enabled": true,
+            "theme": "pip"
+          },
+          "mic_ready": {
+            "enabled": true,
+            "theme": "pip"
+          },
+          "mic_done": {
+            "enabled": false,
+            "theme": "pip"
+          },
+          "background": {
+            "enabled": false,
+            "theme": "pip"
+          },
+          "nudge": {
+            "enabled": false,
+            "theme": "pip"
+          }
+        },
+        "popup_width": 30,
+        "popup_height": 26,
+        "search_bookmarks": false,
+        "search_history": false,
+        "panel_popup_x": -1,
+        "panel_popup_y": -1,
+        "floating_popup_x": -1,
+        "floating_popup_y": -1,
+        "web_pins": [],
+        "web_hidden": [],
+        "floating_docked": false,
+        "floating_size": 100,
+        "floating_opacity": 40,
+        "floating_x": -1,
+        "floating_y": -1,
+        "storage_setup_complete": false,
+        "first_run_skipped": false,
+        "imported": [],
+        "start_screen": [
+          "files",
+          "web",
+          "calculate",
+          "help",
+          "calendar"
+        ],
+        "start_screen_places": {},
+        "start_greeting": true,
+        "start_field": true,
+        "start_model_picker": true,
+        "start_grid": [
+          4,
+          4
+        ],
+        "clock_zones": []
+      },
+      "voice": {
+        "enabled": false,
+        "base_url": "",
+        "model": "",
+        "language": "en",
+        "input_engine": "service",
+        "whisper_model": "",
+        "api_key": "",
+        "speech_engine": "dispatcher",
+        "dispatcher_voice": "",
+        "piper_model": "",
+        "piper_speaker": 0,
+        "hands_free": false
+      },
+      "library": {
+        "server": "",
+        "folders": [],
+        "books": [],
+        "auto_update": false,
+        "download_monthly": false
+      },
+      "storage": {
+        "large_downloads": ""
+      },
+      "photos": {
+        "enabled": false,
+        "source": "immich",
+        "folders": [],
+        "url": "",
+        "api_key": "",
+        "library_folder": ""
+      },
+      "pictures": {
+        "enabled": false,
+        "service": "local",
+        "url": "",
+        "api_key": "",
+        "model": "",
+        "own_server": true,
+        "price": 0.0,
+        "monthly_cap": 0.0,
+        "family_safe": true,
+        "quality": "standard",
+        "avoid_text": true,
+        "detailed_prompts": true
+      },
+      "office": {
+        "suite": ""
+      },
+      "pim": {
+        "dav": {
+          "url": "",
+          "user": "",
+          "password": "",
+          "calendars": [],
+          "address_books": [],
+          "default_calendar": "",
+          "certificate": ""
+        },
+        "mail": {
+          "read_only": false,
+          "address": "",
+          "imap_host": "",
+          "imap_port": 993,
+          "imap_security": "ssl",
+          "smtp_host": "",
+          "smtp_port": 465,
+          "smtp_security": "ssl",
+          "user": "",
+          "password": "",
+          "drafts_folder": ""
+        }
+      },
+      "home": {
+        "url": "",
+        "token": ""
+      },
+      "semantic_search": {
+        "folders": [],
+        "model": "",
+        "ocr": true,
+        "max_file_mb": 0,
+        "max_chars": 5000000
+      }
+    },
+    "ranked_models": [],
+    "effective_folders": {},
+    "terminals": [],
+    "suggested_instructions": "When installing software, use official sources: the distribution's own packages first, then the project's official pre-built packages (for example its Flatpak). Build from source only when nothing pre-built exists or I ask.\nNever install from a third-party build, an unofficial repository or a downloaded install script without asking me first: say who publishes it and why the official sources did not work, then wait for my answer.\nNever stop or kill a program you started for me unless I ask."
+  },
+  "health": {
+    "setup": {
+      "file_search": false,
+      "web_search": false,
+      "model": false
+    },
+    "models": [],
+    "ui": {
+      "robot_mascot": true,
+      "robot_style": "pip",
+      "mascot_animations": true,
+      "robot_sounds": false,
+      "mascot_nudges": true,
+      "notify_temperature": true,
+      "notify_smart": true,
+      "sensor_rules": {},
+      "nudge_battery": true,
+      "nudge_disk": true,
+      "nudge_restart": true,
+      "nudge_updates": true,
+      "sounds_follow_mascot": true,
+      "event_sounds": {
+        "open": {
+          "enabled": false,
+          "theme": "pip"
+        },
+        "error": {
+          "enabled": false,
+          "theme": "pip"
+        },
+        "complete": {
+          "enabled": false,
+          "theme": "pip"
+        },
+        "alarm": {
+          "enabled": true,
+          "theme": "pip"
+        },
+        "reminder": {
+          "enabled": true,
+          "theme": "pip"
+        },
+        "attention": {
+          "enabled": true,
+          "theme": "pip"
+        },
+        "mic_ready": {
+          "enabled": true,
+          "theme": "pip"
+        },
+        "mic_done": {
+          "enabled": false,
+          "theme": "pip"
+        },
+        "background": {
+          "enabled": false,
+          "theme": "pip"
+        },
+        "nudge": {
+          "enabled": false,
+          "theme": "pip"
+        }
+      },
+      "popup_width": 30,
+      "popup_height": 26,
+      "search_bookmarks": false,
+      "search_history": false,
+      "panel_popup_x": -1,
+      "panel_popup_y": -1,
+      "floating_popup_x": -1,
+      "floating_popup_y": -1,
+      "web_pins": [],
+      "web_hidden": [],
+      "floating_docked": false,
+      "floating_size": 100,
+      "floating_opacity": 40,
+      "floating_x": -1,
+      "floating_y": -1,
+      "storage_setup_complete": false,
+      "first_run_skipped": false,
+      "imported": [],
+      "start_screen": [
+        "files",
+        "web",
+        "calculate",
+        "help",
+        "calendar"
+      ],
+      "start_screen_places": {},
+      "start_greeting": true,
+      "start_field": true,
+      "start_model_picker": true,
+      "start_grid": [
+        4,
+        4
+      ],
+      "clock_zones": []
+    },
+    "voice": {
+      "enabled": false,
+      "listening": false
+    },
+    "library": false,
+    "skynet": false,
+    "photos": false,
+    "settings_error": "unsupported settings version"
+  }
+}

@@ -80,9 +80,6 @@ pub fn monthly_costs() -> Value {
     let Ok(ledger) = serde_json::from_slice::<Value>(&text) else {
         return Value::Null;
     };
-    #[cfg(target_os = "linux")]
-    if let Ok(month) = std::process::Command::new("date").arg("+%Y-%m").output() {
-        return ledger[String::from_utf8_lossy(&month.stdout).trim()].clone();
-    }
-    Value::Null
+    let month = chrono::Local::now().format("%Y-%m").to_string();
+    ledger[month].clone()
 }
