@@ -17,3 +17,5 @@ tests/plasma/smoke.sh ~/Projects/happy-bot-kde
 The final command uses Qt 6 qmltestrunner, Plasma 6 components, jq and the reference project's private D-Bus wrapper. It starts a temporary daemon on an ephemeral port and exercises the unmodified Plasma client. Keep development and testing in disposable session directories.
 
 See [architecture and parity tests](docs/ARCHITECTURE.md) for the migration plan and [LICENSE](LICENSE) for the MIT terms.
+
+Regenerate the clean Python oracle with `python3 tests/regenerate_fixtures.py ~/Projects/happy-bot-kde`, or add `--check` to verify the frozen responses and source SHA-256 hashes. The manifest pins the upstream commit. Earlier Stage 1 expectations additionally cover newer working-tree fields. Both suites run under Cargo.

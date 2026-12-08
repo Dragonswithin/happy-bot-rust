@@ -22,8 +22,9 @@ struct Daemon {
 fn command(root: &Path, port: &str) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_happy-bot-daemon"));
     cmd.env_clear()
-        .env("PATH", "/nonexistent")
-        .env("HOME", root)
+        .current_dir(root)
+        .env("PATH", "bin")
+        .env("HOME", "/happy-bot-fixture/home")
         .env("LOGNAME", "test-user")
         .env("XDG_RUNTIME_DIR", root.join("runtime"))
         .env("XDG_CONFIG_HOME", root.join("config"))
@@ -122,6 +123,13 @@ fn make_root() -> TempDir {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join("config/happy-bot")).unwrap();
     fs::create_dir_all(root.path().join("data/happy-bot")).unwrap();
+    let bin = root.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    for name in ["konsole", "kwi", "xterm"] {
+        let exe = bin.join(name);
+        fs::write(&exe, []).unwrap();
+        fs::set_permissions(exe, fs::Permissions::from_mode(0o700)).unwrap();
+    }
     root
 }
 fn compare(actual: &Value, expected: &Value, path: &str) {
@@ -138,8 +146,14 @@ fn compare(actual: &Value, expected: &Value, path: &str) {
         assert_eq!(actual, expected, "{path}");
     }
 }
-fn golden(fixture: &str) {
-    let f: Value = serde_json::from_str(fixture).unwrap();
+fn golden(name: &str, fixture: &str, clean: bool) {
+    let reference: Value =
+        serde_json::from_str(include_str!("../../../tests/reference/python.json")).unwrap();
+    let f: Value = if clean {
+        reference[name].clone()
+    } else {
+        serde_json::from_str(fixture).unwrap()
+    };
     let root = make_root();
     let config = root.path().join("config/happy-bot/config.json");
     if !f["config"].is_null() {
@@ -160,46 +174,49 @@ fn golden(fixture: &str) {
     .unwrap();
     let d = Daemon::start(root);
     let mut expected = f["settings"].clone();
-    let home = d.root.path();
-    let mut folders = json!({});
-    for name in [
-        "Desktop",
-        "Documents",
-        "Downloads",
-        "Music",
-        "Pictures",
-        "Videos",
-    ] {
-        folders[name] = expected["settings"]["folders"]
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| {
-                json!(home.join(if name == "Downloads" {
-                    "Incoming"
-                } else {
-                    name
-                }))
-            });
+    for key in ["effective_folders", "terminals"] {
+        expected[key] = reference[name]["settings"][key].clone();
     }
-    expected["effective_folders"] = folders;
-    // System Flatpak exports are visible even when PATH and HOME are isolated.
-    expected["terminals"] = json!(
-        ["konsole", "kwi"]
-            .into_iter()
-            .filter(|n| Path::new("/var/lib/flatpak/exports/bin")
-                .join(format!("org.kde.{n}"))
-                .is_file())
-            .collect::<Vec<_>>()
-    );
-    let result = d.get("/settings");
+    let mut result = d.get("/settings");
+    if clean {
+        assert_eq!(
+            result["settings"]
+                .as_object_mut()
+                .unwrap()
+                .remove("skynet_mode"),
+            Some(json!(false))
+        );
+    }
     compare(&result, &expected, "/settings");
     assert!(!result.to_string().contains("synthetic-secret"));
-    let mut expected = d.state.clone();
-    expected
-        .as_object_mut()
-        .unwrap()
-        .extend(f["health"].as_object().unwrap().clone());
-    assert_eq!(d.get("/health?from=panel"), expected);
+    let mut health = d.get("/health?from=panel");
+    assert_eq!(health["pid"], d.child.id());
+    let uid = Command::new("id").arg("-u").output().unwrap();
+    assert_eq!(
+        health["uid"],
+        String::from_utf8(uid.stdout)
+            .unwrap()
+            .trim()
+            .parse::<u32>()
+            .unwrap()
+    );
+    assert_eq!(health["base_url"], d.state["base_url"]);
+    for key in ["pid", "uid", "base_url"] {
+        health[key] = json!(format!("${key}"));
+    }
+    let mut expected = reference[name]["health"].clone();
+    if clean {
+        assert_eq!(
+            health.as_object_mut().unwrap().remove("skynet"),
+            Some(json!(false))
+        );
+    } else {
+        expected
+            .as_object_mut()
+            .unwrap()
+            .extend(f["health"].as_object().unwrap().clone());
+    }
+    compare(&health, &expected, "/health");
     assert_eq!(d.state["pid"], d.child.id());
     assert_eq!(d.state["schema"], "happy_bot_daemon.v1");
     assert_eq!(d.state["status"], "idle");
@@ -208,19 +225,19 @@ fn golden(fixture: &str) {
 }
 #[test]
 fn missing_config() {
-    golden(include_str!("fixtures/missing.json"))
+    golden("missing", include_str!("fixtures/missing.json"), false)
 }
 #[test]
 fn populated_and_redacted() {
-    golden(include_str!("fixtures/current.json"))
+    golden("current", include_str!("fixtures/current.json"), false)
 }
 #[test]
 fn legacy_config() {
-    golden(include_str!("fixtures/legacy.json"))
+    golden("legacy", include_str!("fixtures/legacy.json"), false)
 }
 #[test]
 fn unsupported_config() {
-    golden(include_str!("fixtures/invalid.json"))
+    golden("invalid", include_str!("fixtures/invalid.json"), false)
 }
 #[test]
 fn malformed_config() {
@@ -355,7 +372,7 @@ fn unsafe_runtime_and_bind() {
 
 #[test]
 fn custom_storage_and_appearance() {
-    golden(include_str!("fixtures/custom.json"))
+    golden("custom", include_str!("fixtures/custom.json"), false)
 }
 #[test]
 fn invalid_field_diagnostics() {
@@ -465,4 +482,11 @@ fn blocked_health_read_leaves_settings_responsive() {
         assert_eq!(pending.join().unwrap()["status"], "idle");
         assert_eq!(concurrent.unwrap()["ok"], true);
     });
+}
+
+#[test]
+fn clean_python_reference() {
+    for name in ["missing", "current", "custom", "legacy", "invalid"] {
+        golden(name, "", true);
+    }
 }
