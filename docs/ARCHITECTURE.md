@@ -99,7 +99,7 @@ After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/ha
 - url normalizes saved website shortcuts, including internationalized hostnames.
 - base64 encodes the random credential in the existing URL-safe, unpadded token format.
 - getrandom supplies OS entropy for per-instance bearer credentials.
-- subtle supplies an audited constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
+- subtle supplies a dedicated constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
 - tempfile publishes private files by atomic rename and isolates test homes.
 - ureq provides bounded HTTP probes for existing session ownership, the status CLI and socket tests.
 

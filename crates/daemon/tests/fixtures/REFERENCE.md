@@ -1,4 +1,6 @@
-# Python contract reference
+# Historical Stage 1 contract reference
+
+The regenerable clean-checkout oracle and its source hash manifest are under `tests/reference`. The hashes below identify the original uncommitted reference snapshot. The clean commit predates its Skynet and Anthropic additions. The historical JSON expectations are retained unchanged. Both sets run against the daemon.
 
 The 2026-12-08 working tree of ken/happy-bot-kde supplied these fixtures. Its base commit was `533964562a3097875a1f2b68d3f54aa0d8f5198a`. Some reference files contained local edits. The SHA-256 hashes below identify the contents used.
 

@@ -228,6 +228,8 @@
     "src/happy_bot/web_preferences.py": "1e73bc03c0ddcac3b5d1528118e51bc871fa3357784ddeddc2bcc8abf2c03002",
     "src/happy_bot/web_search_server.py": "5715b577e72f446032622ddbe63f0f549a3ee4cf7fe1bd7c490ae1b9249e1701",
     "src/happy_bot/whisper_worker.py": "651403b3e6ac4b4fa3df9779469ce80b9d8bcc803ac9aecefab84cb5c2ceae1a",
-    "src/happy_bot/zim_entries.py": "33f5838a7d5a60aebbdcd213a0b2890004c0b4ab3de1bba36e2bf037b6225fef"
+    "src/happy_bot/zim_entries.py": "33f5838a7d5a60aebbdcd213a0b2890004c0b4ab3de1bba36e2bf037b6225fef",
+    "plasmoid/io.github.dragonswithin.happybot/contents/ui/DaemonClient.qml": "aac9c8bfc7d6f21cddcd362775c807f3bedaa5c22d671508b08c8e088eb53a68",
+    "scripts/test_session.sh": "2a568e2d4cd0272bd3ab40a72abb454eaeb21396f630d7d3327af7c54de6b235"
   }
 }
