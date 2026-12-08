@@ -1,4 +1,9 @@
-//! Operating-system capabilities and discovery of the current desktop session.
+//! Cross-platform boundary for desktop capability discovery and user directories.
+//!
+//! Callers request installed integrations, folder locations or supported terminals. Linux
+//! implements the probes and Windows currently reports unavailable capabilities. The path
+//! helpers resolve HOME and XDG for each caller and select the accounting storage anchor
+//! when configured. These reads neither start a service nor migrate a storage location.
 use std::collections::BTreeMap;
 use std::{
     env,

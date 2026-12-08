@@ -1,4 +1,9 @@
-//! Authenticated loopback daemon for the logged-in Happy Bot desktop session.
+//! Process entry for the logged-in session daemon.
+//!
+//! The Linux implementation reads CLI and environment options, owns the listener and cleans
+//! up its publication on shutdown. This entry reports startup or serving errors on stderr
+//! and returns failure to the caller. Windows currently reports its unsupported session
+//! backend without opening any listener or creating discovery files.
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]

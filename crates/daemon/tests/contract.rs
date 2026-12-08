@@ -1,4 +1,10 @@
-//! Whole-response Python parity and process-level transport tests on private temporary XDG roots.
+//! Process-level tests of the Linux daemon's HTTP and discovery contracts.
+//!
+//! Each scenario launches an ephemeral subprocess with isolated HOME, PATH and XDG settings,
+//! compares replies with Python fixtures, then drops the child and removes its temp directory.
+//! Tests exercise host/origin/token rejection, byte counts, concurrent requests and preservation
+//! of foreign discovery files. Unexpected errors fail the case. No test requires a model,
+//! installed daemon or session-bus connection.
 #![cfg(target_os = "linux")]
 use serde_json::{Value, json};
 use std::{

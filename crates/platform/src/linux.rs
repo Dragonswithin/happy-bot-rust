@@ -1,4 +1,9 @@
-//! Linux user identity, session paths and installed desktop integrations.
+//! Linux adapter for the session daemon and status client.
+//!
+//! Resolve UID, user groups, XDG user folders, executable and Flatpak terminal candidates,
+//! and the local calendar month's usage ledger. Each discovery read reflects the current
+//! session. Missing optional integrations and unreadable ledgers yield empty results.
+//! The UID-derived port is checked for overflow and a broker presence check grants no authority.
 use super::*;
 use happy_bot_core::Broker;
 use nix::unistd::{Gid, Group, Uid, User};

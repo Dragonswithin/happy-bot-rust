@@ -1,4 +1,10 @@
-//! Command-line client for the authenticated Happy Bot loopback health endpoint.
+//! One-shot command-line interface for desktop health.
+//!
+//! On Linux, status resolves the private runtime directory through the platform crate,
+//! reads daemon.json and the bearer token, and prints the authenticated JSON response.
+//! An invalid endpoint, malformed state or failed request produces a failing exit status.
+//! The client restricts the destination to IPv4 loopback and disables proxies and redirects
+//! so credentials stay with the discovered session. It owns no persistent state.
 #[cfg(target_os = "linux")]
 fn status() -> Result<(), Box<dyn std::error::Error>> {
     use happy_bot_platform as platform;

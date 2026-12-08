@@ -1,4 +1,12 @@
-//! Linux daemon lifecycle and the two read-only HTTP routes.
+//! Linux session server for the two Stage 1 desktop reads.
+//!
+//! The foreground entry point binds IPv4 loopback, obtains the runtime directory lock,
+//! loads one settings snapshot and publishes its token and state through the runtime module.
+//! Every route rejects OPTIONS, unlisted Host values and browser Origins before checking
+//! the trimmed bearer in constant time. JSON replies have an explicit byte length and
+//! no-store caching. Axum serves independent connections while blocking discovery runs on
+//! Tokio's blocking pool. Startup errors propagate to main. On SIGTERM or Ctrl-C the server
+//! drains requests, then drops the runtime guard to remove matching files owned by this run.
 use axum::{
     Router,
     body::Body,
