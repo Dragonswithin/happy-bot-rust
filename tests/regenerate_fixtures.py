@@ -63,6 +63,15 @@ def render(checkout, sandbox):
         for dynamic in ("uid", "pid", "base_url"):
             health[dynamic] = "$" + dynamic
         cases[name] = dict(config=raw, health=health, settings=daemon_routes.get_settings(server, {}, {})[1])
+    # These pre-existing semantic errors must remain reproducible on the pinned revision.
+    for row in json.loads((FIXTURES / "invalid_fields.json").read_text()):
+        try:
+            settings.validate_settings(row["config"])
+        except settings.SettingsError as exc:
+            if str(exc) != row["message"]:
+                raise AssertionError(f"Python field diagnostic changed for {row['config']}")
+        else:
+            raise AssertionError(f"Python accepted invalid input {row['config']}")
     return json.dumps(cases, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 
 

@@ -44,8 +44,11 @@ impl Daemon {
         let runtime = root.path().join("runtime/happy-bot");
         let deadline = Instant::now() + Duration::from_secs(5);
         let state: Value = loop {
-            if let Ok(bytes) = fs::read(runtime.join("daemon.json")) {
-                break serde_json::from_slice(&bytes).unwrap();
+            if let Ok(bytes) = fs::read(runtime.join("daemon.json"))
+                && let Ok(state) = serde_json::from_slice::<Value>(&bytes)
+                && state["pid"] == child.id()
+            {
+                break state;
             }
             assert!(
                 child.try_wait().unwrap().is_none(),
@@ -512,4 +515,39 @@ fn arbitrary_tool_arguments_roundtrip_without_type_coercion() {
         daemon.get("/settings")["settings"]["roles"]["file_search"]["arguments"],
         args
     );
+}
+
+#[test]
+fn token_without_state_is_preserved() {
+    let root = make_root();
+    let dir = root.path().join("runtime/happy-bot");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("token"), "unidentified").unwrap();
+    assert!(
+        !command(root.path(), "0")
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(fs::read(dir.join("token")).unwrap(), b"unidentified");
+    assert!(!dir.join("daemon.json").exists());
+}
+#[test]
+fn stale_exited_owner_can_be_replaced() {
+    let root = make_root();
+    let dir = root.path().join("runtime/happy-bot");
+    fs::create_dir_all(&dir).unwrap();
+    // A reaped child supplies an actual stale PID.
+    let mut old = Command::new("true").spawn().unwrap();
+    let pid = old.id();
+    old.wait().unwrap();
+    fs::write(dir.join("token"), "stale").unwrap();
+    fs::write(
+        dir.join("daemon.json"),
+        json!({"pid":pid,"base_url":"http://127.0.0.1:1"}).to_string(),
+    )
+    .unwrap();
+    let daemon = Daemon::start(root);
+    assert_ne!(daemon.token, "stale");
 }

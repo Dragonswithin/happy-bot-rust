@@ -31,7 +31,9 @@ struct Session {
     hosts: [String; 2],
 }
 fn reply(status: StatusCode, payload: impl Serialize) -> Response<Body> {
-    let bytes = serde_json::to_vec(&payload).expect("JSON response serializes");
+    // The original JSON bridge emitted sorted object keys at every nesting level.
+    let wire = serde_json::to_value(payload).expect("response has a JSON representation");
+    let bytes = serde_json::to_vec(&wire).expect("JSON response serializes");
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
@@ -99,11 +101,6 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
         Err(_) => reply(StatusCode::INTERNAL_SERVER_ERROR, error("internal error")),
     }
 }
-async fn stop() {
-    use tokio::signal::unix::{SignalKind, signal};
-    let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
-    tokio::select! {_=term.recv()=>{},_=tokio::signal::ctrl_c()=>{}}
-}
 fn make_token() -> Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
@@ -137,6 +134,10 @@ fn port() -> Result<u16> {
 pub async fn run() -> Result<()> {
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port()?)).await?;
     let port = listener.local_addr()?.port();
+    // Install signal handlers before token/state become visible to clients.
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut term = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
     let mut runtime = crate::runtime::Published::open(platform::runtime_root())?;
     let config = platform::config_root().join(Path::new("happy-bot/config.json"));
     let session = Session {
@@ -160,7 +161,9 @@ pub async fn run() -> Result<()> {
     runtime.write("daemon.json", &serde_json::to_vec_pretty(&session.state)?)?;
     let router = application(Router::new(), Arc::new(session));
     axum::serve(listener, router)
-        .with_graceful_shutdown(stop())
+        .with_graceful_shutdown(async move {
+            tokio::select! {_=term.recv()=>{},_=interrupt.recv()=>{}}
+        })
         .await?;
     Ok(())
 }

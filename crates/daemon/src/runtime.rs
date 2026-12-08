@@ -9,6 +9,7 @@ use std::{
     fs,
     io::{self, Write},
     net::{Ipv4Addr, SocketAddrV4},
+    os::fd::AsRawFd,
     os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     time::Duration,
@@ -78,6 +79,12 @@ impl Published {
             return Err("unsafe runtime directory".into());
         }
         let handle = fs::File::open(&root)?;
+        let opened = handle.metadata()?;
+        if (opened.dev(), opened.ino()) != (meta.dev(), meta.ino()) {
+            return Err("runtime directory changed during open".into());
+        }
+        // Keep all publication and removal relative to this particular directory.
+        let root = PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()));
         handle
             .try_lock()
             .map_err(|_| "runtime directory is already in use")?;
