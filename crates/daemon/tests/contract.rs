@@ -1192,3 +1192,44 @@ fn web_opener_rejects_local_and_credential_urls() {
     d.post("/web/search/remember", json!({"query":"off"}), 200);
     assert_eq!(d.get("/web/start")["searches"], json!([]));
 }
+
+#[test]
+fn desktop_activation_and_login_entry_preserve_ownership() {
+    let d = folder_daemon(1);
+    let path = d
+        .root
+        .path()
+        .join("config/autostart/io.github.dragonswithin.happybot.rust.desktop");
+    assert_eq!(d.get("/app")["autostart"], false);
+    d.post("/app", json!({"autostart":true}), 200);
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("Exec=happy-bot app start")
+    );
+    d.post("/app", json!({"autostart":false}), 200);
+    assert!(!path.exists());
+    fs::write(&path, "foreign").unwrap();
+    d.post("/app", json!({"autostart":true}), 409);
+    d.post("/app", json!({"autostart":false}), 409);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "foreign");
+    assert_eq!(d.get("/app/wait")["count"], 0);
+    d.post("/app/show", json!({"action":"setup:photos"}), 200);
+    let v = d.get("/app/wait?seen=0");
+    assert_eq!(v["action"], "setup:photos");
+    assert_eq!(v["count"], 1);
+    d.post("/app/panel-press", json!({}), 200);
+    assert_eq!(d.get("/app/wait?seen=1&panel_seen=0")["panel_presses"], 1);
+    d.post("/app/show", json!({"action":"chat:a/../../b"}), 400);
+    d.post("/panel", json!({"bar_width":61}), 400);
+    d.post("/panel", json!({"search_bar":1}), 400);
+    d.post("/shortcuts", json!({"shortcut":"Meta+H; run"}), 400);
+    let icon = d.get("/icon/activity");
+    d.post("/history/clear", json!({"kind":"conversations"}), 200);
+    let new = d.get(&format!(
+        "/icon/activity?seen={}",
+        icon["revision"].as_str().unwrap()
+    ));
+    assert_ne!(new["conversation_clear_revision"], "");
+    assert_ne!(icon["revision"], new["revision"]);
+}

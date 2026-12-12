@@ -29,7 +29,33 @@ fn wayland_session() -> bool {
     display.metadata().is_ok_and(|m| m.file_type().is_socket())
 }
 
-pub fn start(url: Option<&str>) -> Result<()> {
+pub fn start(url: Option<&str>, args: &[String]) -> Result<()> {
+    let arg = match args {
+        [] => "open",
+        [action] if action == "show" || action == "--open" => "open",
+        [action]
+            if action == "start" || action == "window" || happy_bot_core::app_action(action) =>
+        {
+            action.as_str()
+        }
+        [signal, action] if signal == "--activate" && happy_bot_core::app_action(action) => {
+            let response = crate::client::Client::discover(url)?.request(
+                "POST",
+                "/app/show",
+                &serde_json::json!({"action":action}),
+            )?;
+            return if response["ok"] == true {
+                Ok(())
+            } else {
+                Err("The app did not respond.".into())
+            };
+        }
+        _ => {
+            return Err(
+                "Choose open, start, window, settings, setup, talk, fix or chat:ID.".into(),
+            );
+        }
+    };
     if !wayland_session() {
         return Err("Happy Bot requires a Wayland session".into());
     }
@@ -41,7 +67,7 @@ pub fn start(url: Option<&str>) -> Result<()> {
         .find(|path| path.is_file())
         .ok_or("desktop UI missing. Run desktop/build.sh after cargo build.")?;
     let mut command = Command::new(host);
-    command.env("HAPPY_BOT_CLIENT", exe);
+    command.arg(arg).env("HAPPY_BOT_CLIENT", exe);
     if let Some(url) = url {
         command.env("HAPPY_BOT_DAEMON_URL", url);
     }

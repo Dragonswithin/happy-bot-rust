@@ -168,7 +168,6 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
                 .map(|mut hits| {
                     for hit in &mut hits {
                         hit["location"] = hit["url"].clone();
-                        hit["kind"] = "web".into();
                         hit["source"] = "web".into();
                         if let Some((key, _)) =
                             hit["url"].as_str().and_then(happy_bot_core::site_identity)
@@ -183,6 +182,10 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         | ("POST", "/system/stop" | "/system/smart-access") => super::system::route(s, r).await,
         ("GET", "/icon/activity") | ("POST", "/icon/nudge/dismiss") => {
             super::system::activity::route(&s, &r).await
+        }
+        ("GET", "/app" | "/app/wait" | "/panel" | "/shortcuts")
+        | ("POST", "/app" | "/app/show" | "/app/panel-press" | "/panel" | "/shortcuts") => {
+            super::desktop::route(&s, &r).await
         }
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {

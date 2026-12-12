@@ -205,3 +205,21 @@ pub fn read_regular(path: &std::path::Path, limit: u64) -> std::io::Result<Vec<u
     }
     Ok(bytes)
 }
+
+/// The launcher's arguments and the authenticated wake-up route accept
+/// the same finite actions. No command lines or arbitrary URLs.
+pub fn app_action(action: &str) -> bool {
+    matches!(action, "open" | "settings" | "setup" | "talk" | "fix")
+        || action.strip_prefix("setup:").is_some_and(|item| {
+            matches!(
+                item,
+                "chat" | "voice" | "speech" | "files" | "web" | "library" | "photos" | "pictures"
+            )
+        })
+        || action.strip_prefix("chat:").is_some_and(|id| {
+            (1..=64).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+}

@@ -14,6 +14,7 @@ mod assistant;
 mod attachments;
 mod browsers;
 mod context;
+mod desktop;
 mod engine;
 mod history;
 mod managed;
@@ -47,6 +48,7 @@ use tokio::{sync::Semaphore, time::timeout};
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Session {
+    windows: desktop::Windows,
     monitor: system::Monitor,
     archive: history::Archive,
     gate: Arc<permissions::Gate>,
@@ -271,6 +273,7 @@ async fn serve() -> Result<()> {
             root_broker: platform::broker(),
         },
         token: make_token()?,
+        windows: Default::default(),
         monitor: Default::default(),
         archive: Default::default(),
         gate: Default::default(),
@@ -363,6 +366,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let session = Session {
             settings: preferences::Profile::load(&home.path().join("config.json"), home.path()),
+            windows: Default::default(),
             monitor: Default::default(),
             archive: Default::default(),
             gate: Default::default(),

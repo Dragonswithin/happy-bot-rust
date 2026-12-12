@@ -56,8 +56,10 @@ fn run() -> client::Result<()> {
         [flag, url, rest @ ..] if flag == "--url" => (Some(url.as_str()), rest),
         args => (None, args),
     };
-    if args == ["app"] {
-        return app::start(url);
+    if let [operation, rest @ ..] = args
+        && operation == "app"
+    {
+        return app::start(url, rest);
     }
     if args == ["ui-request"] {
         let response = ui_request(url).unwrap_or_else(|e| happy_bot_core::error(&e.to_string()));
@@ -109,7 +111,7 @@ fn run() -> client::Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] app | status | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings";
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {
