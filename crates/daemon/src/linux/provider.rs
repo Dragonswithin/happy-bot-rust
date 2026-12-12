@@ -158,6 +158,7 @@ pub(super) async fn complete(
         "anthropic" => "messages",
         _ => return Err(Fault::invalid("Choose a supported model provider.")),
     };
+    super::managed::ensure(super::managed::CHAT, &model.base_url).await?;
     let mut body = body::build(model, messages, tools);
     let response = loop {
         let mut builder = request(

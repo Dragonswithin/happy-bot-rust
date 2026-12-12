@@ -427,6 +427,9 @@ impl Archive {
         save?;
         index.prune(days)
     }
+    pub fn busy(&self) -> bool {
+        self.lock().is_ok_and(|v| !v.active.is_empty())
+    }
     pub fn watching(&self, id: &str) -> bool {
         self.lock().is_ok_and(|index| {
             index

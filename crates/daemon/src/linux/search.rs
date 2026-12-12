@@ -240,6 +240,7 @@ pub(super) async fn web(
     let bad = || Fault::failed("The web tool did not return search results.");
     let reply = match source.backend {
         Backend::Searxng => {
+            super::managed::ensure(super::managed::WEB, &source.server.args[2]).await?;
             let mut url = network::endpoint(&format!(
                 "{}/search",
                 source.server.args[2].trim_end_matches('/')
