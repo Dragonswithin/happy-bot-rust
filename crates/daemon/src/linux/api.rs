@@ -179,9 +179,8 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
                     json!({"ok":true,"hits":hits,"query":r.arg("q")})
                 })
         }
-        ("GET", "/system/overview" | "/system/programs") | ("POST", "/system/stop") => {
-            super::system::route(s, r).await
-        }
+        ("GET", "/system/overview" | "/system/programs")
+        | ("POST", "/system/stop" | "/system/smart-access") => super::system::route(s, r).await,
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await

@@ -44,10 +44,14 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+mod drives;
 mod programs;
 pub(super) mod readings;
 #[derive(Default)]
 pub(super) struct Monitor {
+    drives: Mutex<Vec<serde_json::Value>>,
+    access: tokio::sync::Mutex<()>,
+    scan: tokio::sync::Notify,
     samples: Mutex<readings::History>,
     programs: Mutex<programs::Programs>,
 }
@@ -75,6 +79,7 @@ pub(super) async fn route(s: Arc<Session>, r: Input) -> Result {
             })
             .await
         }
+        "/system/smart-access" => drives::change(&s, &r).await,
         "/system/stop" => api::blocking(move || programs::stop(&r)).await,
         _ => Err(Fault::invalid("Unknown system request.")),
     }
@@ -103,6 +108,7 @@ pub(super) async fn notify(title: &str, message: &str, urgency: &str) -> bool {
     .is_ok_and(|v| v.success)
 }
 pub(super) async fn sample(s: Arc<Session>) {
+    tokio::spawn(drives::watch(s.clone()));
     let mut alerts = health::Alerts::default();
     let cpu = text("/proc/cpuinfo");
     let boot = Instant::now();
@@ -118,7 +124,11 @@ pub(super) async fn sample(s: Arc<Session>) {
         };
         let (latest, pending) = alerts.observe(
             rows,
-            vec![],
+            s.monitor
+                .drives
+                .lock()
+                .map(|v| v.clone())
+                .unwrap_or_default(),
             &s.settings().value.ui,
             boot.elapsed().as_secs_f64(),
             store::now(),

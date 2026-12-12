@@ -60,6 +60,7 @@ try:
     wait(lambda: call("/system/overview")["health"]["sensors"][1]["mode"] == "ignore")
     assert len(sent.read_text().splitlines()) == 1
     assert len(call("/system/overview")["history"]["temp"]) >= 2
+    assert not call("/system/smart-access", drives=["/dev/sda"], enable=True)["ok"]
     programs = call("/system/programs?sort=user&order=asc")["programs"]
     selected = next(p for p in programs if p["pid"] == target.pid)
     assert selected["name"] == "sleep" and selected["mine"] and not selected["protected"]
