@@ -73,35 +73,37 @@ fn run() -> client::Result<()> {
     let Some((command, arguments)) = args.split_first() else {
         return Err(USAGE.into());
     };
-    let result =
-        match (command.as_str(), arguments) {
-            ("mcp-serve" | "file-index-serve" | "web-search-serve", args) => {
-                return mcp::serve(url, command, args);
-            }
-            ("status", []) => client::Client::discover(url)?.status()?,
-            ("ask", args) => return chat::ask(&client::Client::discover(url)?, args),
-            ("conversations" | "settings" | "spend", []) => client::Client::discover(url)?
-                .request("GET", &format!("/{command}"), &serde_json::Value::Null)?,
-            ("conversation", [id]) if chat::valid_id(id) => client::Client::discover(url)?
-                .request(
-                    "GET",
-                    &format!("/conversation?id={id}"),
-                    &serde_json::Value::Null,
-                )?,
-            ("cancel", [id]) => client::Client::discover(url)?.request(
-                "POST",
-                "/cancel",
-                &serde_json::json!({"conversation_id":id}),
-            )?,
-            ("search", [flag, n, text @ ..]) if flag == "--limit" && !text.is_empty() => {
-                client::Client::discover(url)?.search(&text.join(" "), n.parse()?)?
-            }
-            ("search", text) if !text.is_empty() => {
-                client::Client::discover(url)?.search(&text.join(" "), 8)?
-            }
-            ("open", [path]) => client::Client::discover(url)?.open(path, None)?,
-            _ => return Err(USAGE.into()),
-        };
+    let result = match (command.as_str(), arguments) {
+        ("mcp-serve" | "file-index-serve" | "web-search-serve", args) => {
+            return mcp::serve(url, command, args);
+        }
+        ("tools" | "role", args) => mcp::configure(&client::Client::discover(url)?, command, args)?,
+        ("status", []) => client::Client::discover(url)?.status()?,
+        ("ask", args) => return chat::ask(&client::Client::discover(url)?, args),
+        ("conversations" | "settings" | "spend", []) => client::Client::discover(url)?.request(
+            "GET",
+            &format!("/{command}"),
+            &serde_json::Value::Null,
+        )?,
+        ("conversation", [id]) if chat::valid_id(id) => client::Client::discover(url)?.request(
+            "GET",
+            &format!("/conversation?id={id}"),
+            &serde_json::Value::Null,
+        )?,
+        ("cancel", [id]) => client::Client::discover(url)?.request(
+            "POST",
+            "/cancel",
+            &serde_json::json!({"conversation_id":id}),
+        )?,
+        ("search", [flag, n, text @ ..]) if flag == "--limit" && !text.is_empty() => {
+            client::Client::discover(url)?.search(&text.join(" "), n.parse()?)?
+        }
+        ("search", text) if !text.is_empty() => {
+            client::Client::discover(url)?.search(&text.join(" "), 8)?
+        }
+        ("open", [path]) => client::Client::discover(url)?.open(path, None)?,
+        _ => return Err(USAGE.into()),
+    };
     println!("{}", serde_json::to_string_pretty(&result)?);
     if result["ok"] == false {
         return Err(result["error"]
@@ -116,7 +118,7 @@ fn run() -> client::Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings";
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {

@@ -269,6 +269,16 @@ def check_setup():
         assert request("/search/use", role="file_search", choice="builtin:folders")["ok"]
         assert json.loads(CONFIG.read_text())["tool_servers"]["documents"]["env"]["PRIVATE_MARKER"] == SECRET
         assert cli("search", "tax return")["hits"]
+        assert cli("tools", "list")["servers"]
+        assert cli("role", "set", "file_search", "documents", "lookup")["ok"]
+        assert cli("role", "clear", "file_search")["ok"]
+        assert cli("tools", "set", "documents", "--enabled", "no")["ok"]
+        assert not cli("settings")["settings"]["tool_servers"]["documents"]["enabled"]
+        assert cli("tools", "remove", "documents")["ok"]
+        entry = cli("tools", "discover")["servers"][0]
+        assert cli("tools", "import", "documents", "--launch-id", entry["launch_id"],
+                   "--as", "imported", "--read-only")["ok"]
+        assert cli("settings")["settings"]["tool_servers"]["imported"]["read_only"]
     print("PASS setup, discovery, stale import refusal, tool arguments, Local Only and source replacement")
 
 

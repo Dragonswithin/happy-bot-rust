@@ -237,3 +237,120 @@ pub fn serve(url: Option<&str>, name: &str, args: &[String]) -> Result<()> {
     }
     Ok(())
 }
+
+/// Apply one role or allowlist change to a freshly loaded public snapshot.
+/// The daemon restores protected values only for unchanged connections.
+pub fn configure(client: &Client, group: &str, args: &[String]) -> Result<Value> {
+    let Some((action, tail)) = args.split_first() else {
+        return Err("Choose a tool or role action.".into());
+    };
+    let get = |url: &str| client.request("GET", url, &Value::Null);
+    match (group, action.as_str(), tail) {
+        ("tools", "list", []) => return get("/tools/servers"),
+        ("tools", "discover", []) => return get("/tools/discover"),
+        ("tools", "import", [name, options @ ..]) => {
+            let mut options = options.iter();
+            let mut body = json!({"name":name,"read_only":false});
+            while let Some(flag) = options.next() {
+                match flag.as_str() {
+                    "--read-only" => body["read_only"] = true.into(),
+                    "--as" | "--launch-id" => {
+                        body[flag[2..].replace('-', "_")] = options
+                            .next()
+                            .ok_or("Missing option value.")?
+                            .as_str()
+                            .into()
+                    }
+                    _ => return Err("Use --launch-id ID, --as NAME or --read-only.".into()),
+                }
+            }
+            if !body["launch_id"].is_string() {
+                return Err("Review tools discover and use --launch-id ID.".into());
+            }
+            return client.request("POST", "/tools/import", &body);
+        }
+        _ => {}
+    }
+    let mut config = get("/settings")?["settings"].take();
+    if !config.is_object() {
+        return Err("No settings are available.".into());
+    }
+    match (group, action.as_str(), tail) {
+        ("tools", "remove", [name]) => {
+            config["tool_servers"]
+                .as_object_mut()
+                .and_then(|m| m.remove(name))
+                .ok_or("Choose a connected tool server.")?;
+            config["roles"]
+                .as_object_mut()
+                .ok_or("No role settings.")?
+                .retain(|_, v| v["server"] != *name);
+        }
+        ("tools", "set", [name, options @ ..]) if !options.is_empty() && options.len() % 2 == 0 => {
+            let server = config["tool_servers"]
+                .get_mut(name)
+                .ok_or("Choose a connected tool server.")?;
+            for pair in options.as_chunks::<2>().0 {
+                match (pair[0].as_str(), pair[1].as_str()) {
+                    ("--allow", "all") => server["tools"] = Value::Null,
+                    ("--allow", names) => {
+                        server["tools"] = json!(
+                            names
+                                .split(',')
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .collect::<Vec<_>>()
+                        )
+                    }
+                    (flag @ ("--read-only" | "--enabled"), value @ ("yes" | "no")) => {
+                        server[flag[2..].replace('-', "_")] = (value == "yes").into()
+                    }
+                    _ => {
+                        return Err(
+                            "Use --read-only yes|no, --enabled yes|no or --allow LIST|all.".into(),
+                        );
+                    }
+                }
+            }
+        }
+        ("role", "clear", [job]) if matches!(job.as_str(), "file_search" | "web_search") => {
+            config["roles"]
+                .as_object_mut()
+                .ok_or("No roles configured.")?
+                .remove(job);
+        }
+        ("role", "set", [job, server, tool, extra @ ..])
+            if matches!(job.as_str(), "file_search" | "web_search") =>
+        {
+            if config["tool_servers"][server]["read_only"] != true {
+                return Err("Choose an enabled, read-only search server.".into());
+            }
+            let param = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("name", server)
+                .finish();
+            let listing = get(&format!("/tools/servers?{param}"))?;
+            let offered = listing["servers"][0]["tools"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|v| v["name"] == *tool)
+                .ok_or("This server does not offer that tool.")?;
+            let arg = match extra {
+                [] => offered["query_argument"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("query"),
+                [flag, arg] if flag == "--query-argument" => arg,
+                _ => return Err("Use --query-argument NAME.".into()),
+            };
+            let mut fixed = json!({});
+            if let Some(key) = offered["limit_argument"].as_str().filter(|s| !s.is_empty()) {
+                fixed[key] = 8.into()
+            }
+            config["roles"][job] =
+                json!({"server":server,"tool":tool,"query_argument":arg,"arguments":fixed});
+        }
+        _ => return Err("Use tools list|discover|import|set|remove or role set|clear.".into()),
+    }
+    client.request("PUT", "/settings", &json!({"settings":config}))
+}
