@@ -9,7 +9,8 @@ SearchSurface {
     property bool finder: false
     property bool pinnable: false
     property bool pinned: false
-    readonly property bool homeVisible: !finder && !session.recovery && session.ui.start_field !== false
+    readonly property bool hasHome: !session.recovery && (home.showInput || home.keys.length > 0 || session.ui.start_greeting !== false)
+    readonly property bool homeVisible: !finder && hasHome
     readonly property alias bar: bar
     readonly property alias options: options
     readonly property alias results: results
@@ -17,8 +18,9 @@ SearchSurface {
     signal dismissed()
     signal closeRequested()
 
-    implicitWidth: Math.max(24, session.ui.popup_width ?? 30) * theme.unit
-    implicitHeight: homeVisible ? Math.max(12 * theme.unit, title.height + theme.inset + home.naturalHeight)
+    readonly property int fullWidth: Math.max(24, session.ui.popup_width ?? 30) * theme.unit
+    implicitWidth: homeVisible ? Math.max(16 * theme.unit, home.naturalWidth + 2 * theme.inset) : fullWidth
+    implicitHeight: homeVisible ? Math.max(8 * theme.unit, title.height + theme.inset + home.naturalHeight)
                                 : (session.ui.popup_height ?? 26) * theme.unit
 
     function takeFocus() {
@@ -47,6 +49,15 @@ SearchSurface {
         anchors.right: parent.right
         anchors.margins: page.theme.inset
         spacing: page.theme.gap
+        UnavailableButton {
+            buttonName: "drawerHandle"
+            theme: page.theme
+            visible: page.homeVisible
+            action: "conversations-show"
+            fallback: "☷"
+            text: qsTr("Show conversations")
+            reason: qsTr("Conversation history is unavailable in the search preview.")
+        }
         SearchIcon {
             objectName: "viewHeadingIcon"
             theme: page.theme
@@ -66,6 +77,7 @@ SearchSurface {
         }
         SearchButton {
             objectName: "appearanceButton"
+            visible: !page.pinnable
             text: qsTr("Appearance…")
             symbol: "configure"
             fallback: "⚙"
@@ -104,6 +116,7 @@ SearchSurface {
         anchors.bottom: parent.bottom
         session: page.session
         fieldHeight: bar.implicitHeight
+        fullWidth: page.fullWidth - 2 * page.theme.inset
         onFindFiles: page.findFiles()
         onAppearance: options.open()
     }
@@ -134,7 +147,7 @@ SearchSurface {
             id: back
             objectName: "assistantBack"
             anchors.verticalCenter: parent.verticalCenter
-            visible: page.session.ui.start_field !== false && !page.session.recovery
+            visible: page.hasHome
             theme: page.theme
             text: qsTr("Back")
             symbol: "go-previous"
@@ -148,13 +161,16 @@ SearchSurface {
         parent: page.homeVisible ? page.homeGrid.fieldSlot : bottom
         session: page.session
         home: page.homeVisible
+        tucked: bar.home && !page.homeGrid.places.field
         anchors.verticalCenter: parent.verticalCenter
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: page.homeVisible ? page.theme.gap : back.visible ? back.width + page.theme.gap * 2 : 0
-        anchors.rightMargin: page.homeVisible ? page.theme.gap : 0
+        // The KDE composer leaves a gap and a collapsed model column.
+        anchors.rightMargin: (page.homeVisible ? page.theme.gap : 0) + 2 * page.theme.gap + 1
         height: implicitHeight
         onTextChanged: if (text.length) page.finder = true
+        onNavigationRequested: page.findFiles()
         onMenuRequested: results.selectedMenu()
         onEscaped: {
             if (page.finder)
@@ -172,7 +188,10 @@ SearchSurface {
         sequence: "Ctrl+L"
         enabled: !options.visible
         onActivated: {
-            page.takeFocus()
+            if (bar.tucked)
+                page.findFiles()
+            else
+                page.takeFocus()
             bar.input.selectAll()
         }
     }

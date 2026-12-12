@@ -10,11 +10,11 @@ Flickable {
     objectName: "homeGrid"
     required property var session
     required property int fieldHeight
+    required property int fullWidth
     readonly property var theme: session.theme
     readonly property var ui: session.ui
     readonly property alias fieldSlot: inputCard
     readonly property int gap: 2 * theme.gap
-    readonly property int columns: width < 25 * theme.unit ? 1 : (ui.start_grid?.[0] ?? 4)
     readonly property var names: ({
         files: qsTr("Find a file"), web: qsTr("Search the web"), calculate: qsTr("Calculate"),
         help: qsTr("Desktop help"), quick: qsTr("Quick settings"), calendar: qsTr("Date and calendar"),
@@ -23,16 +23,43 @@ Flickable {
     })
     readonly property var keys: (ui.start_screen ?? ["files", "web", "calculate", "help", "calendar"])
         .filter(key => names[key] !== undefined)
-    readonly property var places: HomeLayout.place(["field"].concat(keys), ui.start_screen_places ?? {},
-                                                   columns, (ui.start_grid?.[1] ?? 4) + 1)
+    readonly property bool showInput: ui.start_field !== false
+    readonly property var order: showInput ? ["field"].concat(keys) : keys
+    readonly property int savedColumns: ui.start_grid?.[0] ?? 4
+    readonly property int rows: (ui.start_grid?.[1] ?? 4) + (showInput ? 1 : 0)
+    readonly property var savedPlaces: HomeLayout.place(order, ui.start_screen_places ?? {}, savedColumns, rows)
+    // Square cards get shorter when the scrollbar takes room. Keep that room
+    // until Home is hidden, even if the smaller cards no longer need to scroll.
+    property bool keepScrollRoom: false
+    readonly property bool overflowing: visible && height > 0 && contentHeight > height
+    readonly property int scrollRoom: keepScrollRoom ? Math.max(theme.unit, scroll.implicitWidth) : 0
+    function checkOverflow() {
+        if (overflowing)
+            keepScrollRoom = true
+    }
+    onOverflowingChanged: if (overflowing) Qt.callLater(checkOverflow)
+    onVisibleChanged: if (!visible) keepScrollRoom = false
+    // Use the four-column card size even when Home needs fewer columns. Base
+    // its preferred width on the configuration, independent of window resizing.
+    readonly property int usedColumns: Math.max(1, ...Object.values(savedPlaces).map(rect => rect[0] + rect[2]))
+    readonly property real naturalWidth: savedColumns === 1 ? fullWidth
+        : Math.ceil(usedColumns * (fullWidth - scrollRoom + gap) / 4 - gap + scrollRoom)
+    readonly property int columns: width < Math.min(naturalWidth, 25 * theme.unit) ? 1 : savedColumns
+    readonly property var places: columns === 1 ? HomeLayout.place(order, {}, 1, rows) : savedPlaces
     readonly property var field: places.field || [0, 0, columns, 1]
-    readonly property bool fieldRow: field[2] === columns
-    readonly property real cellWidth: columns === 1 ? width : (width - 3 * gap) / 4
+    readonly property bool fieldRow: columns > 1 && !!places.field && keys.every(key => {
+        const rect = places[key]
+        return !rect || rect[1] > field[1] || rect[1] + rect[3] <= field[1]
+    })
+    readonly property real usableWidth: Math.max(1, width - scrollRoom)
+    readonly property real cellWidth: columns === 1 ? usableWidth
+        : Math.min((usableWidth + gap) / usedColumns - gap,
+                   (Math.max(fullWidth, width) - scrollRoom - 3 * gap) / 4)
     readonly property real cellHeight: columns === 1 ? Math.ceil(2 * theme.metrics.height + 2 * theme.inset) : cellWidth
     readonly property int fieldBand: fieldHeight + 2 * theme.gap
     readonly property int gridHeight: Math.ceil(Object.values(places).reduce(
         (max, rect) => Math.max(max, cellBottom(rect)), 0))
-    readonly property int naturalHeight: greeting.height + gridHeight + theme.inset
+    readonly property int naturalHeight: theme.gap + greeting.height + gridHeight + theme.inset
     property date now: new Date()
     signal findFiles()
     signal appearance()
@@ -44,6 +71,8 @@ Flickable {
         return at(rect[1] + rect[3]) - gap
     }
     function showField() {
+        if (!places.field)
+            return
         if (inputCard.y < contentY)
             contentY = inputCard.y
         else if (inputCard.y + inputCard.height > contentY + height)
@@ -53,7 +82,7 @@ Flickable {
     contentHeight: naturalHeight
     boundsBehavior: Flickable.StopAtBounds
     clip: true
-    Controls.ScrollBar.vertical: Controls.ScrollBar {}
+    Controls.ScrollBar.vertical: Controls.ScrollBar { id: scroll }
     Timer {
         interval: 10000
         running: home.visible && home.keys.includes("calendar")
@@ -64,8 +93,9 @@ Flickable {
     RowLayout {
         id: greeting
         visible: home.ui.start_greeting !== false
-        width: home.width
-        height: home.ui.start_greeting !== false ? Math.max(5.45 * home.theme.unit, implicitHeight) : 0
+        width: home.usableWidth
+        y: home.theme.gap
+        height: home.ui.start_greeting !== false ? Math.max(5 * home.theme.unit + home.theme.gap, implicitHeight) : 0
         spacing: home.gap
         ColumnLayout {
             Layout.fillWidth: true
@@ -116,7 +146,7 @@ Flickable {
         required property var cell
         property bool selected: false
         x: cell[0] * (home.cellWidth + home.gap)
-        y: greeting.height + home.at(cell[1])
+        y: greeting.y + greeting.height + home.at(cell[1])
         width: cell[2] * (home.cellWidth + home.gap) - home.gap
         height: home.cellBottom(cell) - home.at(cell[1])
         radius: home.theme.corner * 2
@@ -128,6 +158,10 @@ Flickable {
         id: inputCard
         objectName: "homeFieldCard"
         cell: home.field
+        // Keep the actual input focused for typing and paste when Home has
+        // its field tucked away. It moves to the finder on the first edit.
+        height: home.places.field ? home.cellBottom(cell) - home.at(cell[1]) : 0
+        clip: !home.places.field
     }
     Repeater {
         model: home.keys.filter(key => !!home.places[key])

@@ -24,13 +24,19 @@ function place(order, saved, columns, rows) {
         if (rect)
             reserve(key, rect[0], rect[1], rect[2], rect[3])
     }
+    function firstFree(key, width, height) {
+        for (let row = 0; row < rows && !slots[key]; ++row)
+            for (let col = 0; col < columns && !slots[key]; ++col)
+                reserve(key, col, row, width, height)
+    }
     for (const key of order) {
         if (slots[key]) continue
         const rect = saved[key] || [0, 0, key === "field" ? columns : 1, 1]
-        for (let row = 0; row < rows && !slots[key]; ++row) {
-            for (let col = 0; col < columns && !slots[key]; ++col)
-                reserve(key, col, row, rect[2], rect[3])
-        }
+        firstFree(key, rect[2], rect[3])
+        // A saved layout can leave gaps without an entire free row. KDE
+        // keeps the input in the first free cell in that case.
+        if (key === "field" && !slots.field)
+            firstFree(key, 1, 1)
     }
     return slots
 }

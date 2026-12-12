@@ -8,6 +8,7 @@ FocusScope {
     property bool logoOpen: false
     property var panelResults: null
     property bool home: false
+    property bool tucked: false
     property Component panelIcon
     readonly property var theme: session.theme
     readonly property alias text: field.text
@@ -17,6 +18,7 @@ FocusScope {
     signal escaped()
     signal logoClicked()
     signal menuRequested()
+    signal navigationRequested()
 
     implicitWidth: theme.unit * 11
     implicitHeight: Math.max(theme.touch + (inPanel ? 0 : buttonInset * 2),
@@ -31,6 +33,8 @@ FocusScope {
         session.dismiss()
     }
     function move(step) {
+        if (home)
+            navigationRequested()
         if (panelResults?.menuOpen) {
             panelResults.moveMenu(step)
             return
@@ -40,7 +44,9 @@ FocusScope {
         session.state.move(step)
     }
     function accept() {
-        if (panelResults?.menuOpen)
+        if (home)
+            navigationRequested()
+        else if (panelResults?.menuOpen)
             panelResults.acceptMenu()
         else if (inPanel && !text.trim() && !session.state.selected)
             logoClicked()
@@ -53,12 +59,14 @@ FocusScope {
         objectName: "searchField"
         anchors.fill: parent
         focus: !bar.inPanel
+        activeFocusOnTab: !bar.tucked || activeFocus
         readOnly: bar.session.opening || bar.session.recovery
         maximumLength: 500
         selectByMouse: true
         hoverEnabled: true
         leftPadding: bar.inPanel ? bar.theme.touch : bar.theme.smallIcon + 3 * bar.theme.gap
         rightPadding: bar.theme.gap + (send.visible ? send.width + bar.buttonInset : 0)
+            + (attach.visible ? attach.width + bar.theme.gap : 0)
             + (spinner.visible ? spinner.width + bar.theme.gap : 0)
         placeholderText: bar.session.recovery ? qsTr("Settings need attention")
             : bar.inPanel || bar.home ? qsTr("Ask or search anything…") : qsTr("Type an app or file name…")
@@ -130,7 +138,7 @@ FocusScope {
     }
     Controls.BusyIndicator {
         id: spinner
-        anchors.right: send.visible ? send.left : parent.right
+        anchors.right: attach.visible ? attach.left : send.visible ? send.left : parent.right
         anchors.rightMargin: bar.theme.gap
         anchors.verticalCenter: parent.verticalCenter
         width: bar.theme.smallIcon
@@ -138,6 +146,21 @@ FocusScope {
         running: bar.session.state.searching || bar.session.opening
         visible: running
         palette.highlight: bar.theme.focusColor
+    }
+    UnavailableButton {
+        id: attach
+        buttonName: "attachFiles"
+        visible: bar.home && !bar.tucked && bar.width >= 2 * send.width + 5 * bar.theme.unit
+        anchors.right: send.left
+        anchors.rightMargin: bar.theme.gap
+        anchors.verticalCenter: parent.verticalCenter
+        width: send.width
+        height: send.height
+        theme: bar.theme
+        symbol: "mail-attachment"
+        fallback: "+"
+        text: qsTr("Attach files")
+        reason: qsTr("Attachments are unavailable in the search preview.")
     }
     SearchButton {
         id: send

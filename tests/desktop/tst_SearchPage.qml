@@ -153,6 +153,11 @@ Item {
         }
         function test_6_homeAndFinder() {
             verify(page.homeVisible)
+            for (const name of ["drawerHandle", "attachFiles"]) {
+                const button = findChild(page, name)
+                verify(button.visible && !button.enabled, name)
+                verify(button.Accessible.description.includes("unavailable"))
+            }
             const portrait = findChild(page, "greetingPortrait")
             tryCompare(portrait, "loaded", true)
             verify(portrait.robot)
@@ -170,6 +175,7 @@ Item {
             tryCompare(page, "homeVisible", false)
             tryCompare(page.bar.input, "activeFocus", true)
             compare(findChild(page, "viewHeading").text, "Find a file")
+            verify(!findChild(page, "drawerHandle").visible && !findChild(page, "attachFiles").visible)
             compare(page.bar.input.placeholderText, "Type an app or file name…")
             typeQuery()
             waitForMatches()
@@ -209,6 +215,7 @@ Item {
             tryCompare(client.state, "searching", false)
             tryCompare(client, "checking", false)
             page.pinnable = true
+            verify(!findChild(page, "appearanceButton").visible)
             const pin = findChild(page, "windowPin")
             mouseClick(pin)
             verify(pin.checked && page.pinned)

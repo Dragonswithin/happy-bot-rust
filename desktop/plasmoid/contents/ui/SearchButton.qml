@@ -5,10 +5,11 @@ Controls.ToolButton {
     id: button
     required property var theme
     property string symbol: ""
+    property string actionIcon: ""
     property string fallback: ""
     property bool showLabel: false
     readonly property bool emphasized: activeFocus || down || checked
-    implicitWidth: showLabel ? contentItem.implicitWidth + theme.gap * 2 : theme.touch
+    implicitWidth: showLabel ? Math.ceil(contentItem.implicitWidth + theme.gap * 2.5) : theme.touch
     implicitHeight: theme.touch
     padding: 0
     hoverEnabled: true
@@ -38,6 +39,7 @@ Controls.ToolButton {
             SearchIcon {
                 theme: button.theme
                 name: button.symbol
+                action: button.actionIcon
                 symbolic: true
                 fallback: button.fallback
                 width: Math.round(button.theme.smallIcon * 1.25)

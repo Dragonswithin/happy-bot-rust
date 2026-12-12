@@ -15,7 +15,8 @@ Item {
         files: "folder-open-symbolic", web: "globe-symbolic", calculate: "formula-symbolic",
         help: "help-contents-symbolic", calendar: "view-calendar-symbolic",
         quick: "configure-symbolic", tasks: "view-task-symbolic", system: "speedometer-symbolic",
-        pictures: "draw-brush-symbolic", fix: "document-edit-symbolic"
+        pictures: "draw-brush-symbolic", fix: "document-edit-symbolic",
+        "conversations-show": "sidebar-collapse-left-symbolic"
     })
     readonly property bool robot: assistant && !theme.nativeLook
     readonly property bool bundled: !theme.nativeLook && actions[action] !== undefined

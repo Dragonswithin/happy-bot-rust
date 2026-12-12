@@ -22,6 +22,14 @@ Item {
         name: "SavedHome"
         when: windowShown
 
+        function cleanup() {
+            page.back()
+            session.theme.preview = ""
+            fixture.width = 540
+            fixture.height = 470
+            fixture.prefs = {}
+        }
+
         function test_customPositions() {
             const tiles = ["tasks", "mascot", "system", "quick", "calendar", "web", "calculate", "files"]
             const places = {field: [0, 2, 4, 1]}
@@ -57,6 +65,65 @@ Item {
             compare(slots.web, [1, 1, 2, 2])
             compare(slots.files, [0, 1, 1, 1])
             compare(slots.calendar, [3, 1, 1, 1])
+            const split = Layout.place(["field", "files", "calendar"],
+                {files: [0, 0, 1, 1], calendar: [1, 1, 1, 1]}, 2, 2)
+            compare(split.field, [1, 0, 1, 1])
+        }
+        function test_tuckedInput() {
+            fixture.prefs = {start_field: false, start_greeting: false,
+                             start_screen: ["files", "quick"], start_grid: [2, 1]}
+            page.takeFocus()
+            tryCompare(page, "homeVisible", true)
+            tryCompare(page.bar.input, "activeFocus", true)
+            compare(page.homeGrid.fieldSlot.height, 0)
+            compare(page.homeGrid.places.files, [0, 0, 1, 1])
+            verify(findChild(page, "tile-files").visible)
+            verify(page.implicitWidth < page.fullWidth)
+            fixture.width = page.implicitWidth
+            compare(page.homeGrid.columns, 2)
+            keyClick("c")
+            tryCompare(page, "homeVisible", false)
+            compare(page.bar.text, "c")
+            tryCompare(page.bar.input, "activeFocus", true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(page, "homeVisible", true)
+            keyClick(Qt.Key_L, Qt.ControlModifier)
+            tryCompare(page, "homeVisible", false)
+            tryCompare(page.bar.input, "activeFocus", true)
+            mouseClick(findChild(page, "assistantBack"))
+            tryCompare(page, "homeVisible", true)
+            fixture.prefs = {start_field: false, start_greeting: false, start_screen: []}
+            tryCompare(page, "homeVisible", false)
+            verify(!findChild(page, "assistantBack").visible)
+        }
+        function test_revealBeforeSelectingRecent() {
+            session.state.reset("", true)
+            session.state.receive(session.state.revision, false,
+                                  [{kind: "file", id: "recent", location: "/tmp/Note", title: "Note"}], "")
+            page.takeFocus()
+            tryCompare(page.bar.input, "activeFocus", true)
+            verify(page.homeVisible)
+            keyClick(Qt.Key_Down)
+            tryCompare(page, "homeVisible", false)
+            compare(session.state.selected.id, "recent")
+            verify(page.results.visible)
+        }
+        function test_scrollRoomSurvivesResize() {
+            fixture.prefs = {start_screen: ["files", "web", "help", "quick", "calendar"],
+                             start_greeting: false}
+            fixture.height = 300
+            const home = page.homeGrid
+            tryVerify(() => home.scrollRoom >= page.theme.unit)
+            const originalWidth = home.cellWidth
+            const last = findChild(page, "tile-quick")
+            verify(last.mapToItem(home, last.width, 0).x <= home.width - home.scrollRoom)
+            fixture.height = 470
+            tryVerify(() => !home.overflowing)
+            compare(home.cellWidth, originalWidth)
+            page.finder = true
+            tryCompare(home, "scrollRoom", 0)
+            page.back()
+            tryVerify(() => home.cellWidth > originalWidth)
         }
         function test_recentChipsAndLongList() {
             page.finder = true
