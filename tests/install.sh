@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Rehearse a user-local install and rollback without mounting a login session.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+build=${CARGO_TARGET_DIR:-$root/target}/release
+bwrap --unshare-all --uid 12001 --gid 12001 --die-with-parent --new-session --ro-bind /usr /usr \
+    --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 --ro-bind /bin /bin \
+    --ro-bind /etc /etc --dev /dev --proc /proc --tmpfs /tmp --dir /run \
+    --ro-bind "$root/scripts" /src/scripts --ro-bind "$build" /build \
+    --clearenv --setenv HOME /tmp/home --setenv PATH /tmp/home/.local/bin:/usr/bin:/bin \
+    --setenv LANG C.UTF-8 --setenv CARGO_TARGET_DIR /tmp/target \
+    --setenv XDG_CONFIG_HOME /tmp/config --setenv XDG_DATA_HOME /tmp/data \
+    --setenv XDG_STATE_HOME /tmp/state --setenv XDG_CACHE_HOME /tmp/cache \
+    --setenv XDG_RUNTIME_DIR /tmp/runtime --chdir /src /bin/bash -euo pipefail -s <<'CHECK'
+umask 077
+mkdir -p "$HOME/.local/bin" /tmp/{runtime,config/happy-bot,cache,data,state,target/release}
+cd /tmp/target/release
+cp -R /build/desktop .
+cp /build/happy-bot{,-daemon} .
+config=$XDG_CONFIG_HOME/happy-bot/config.json
+printf '%s\n' '{"history_days":0,"ui":{"robot_style":"rivet"}}' > "$config"
+cp "$config" /tmp/profile
+installer=/src/scripts/install.sh
+store=$HOME/.local/lib/happy-bot-rust
+if "$installer" --from-build --rollback --no-start 2>/dev/null; then exit 1; fi
+if "$installer" --rollback --no-start 2>/dev/null; then exit 1; fi
+printf 'existing client\n' > "$HOME/.local/bin/happy-bot"
+if "$installer" --from-build --no-start 2>/dev/null; then exit 1; fi
+grep -qx 'existing client' "$HOME/.local/bin/happy-bot"
+unlink "$HOME/.local/bin/happy-bot"
+mkdir -p "$XDG_CONFIG_HOME/systemd/user"
+old=$XDG_CONFIG_HOME/systemd/user/app-io.github.dragonswithin.happybot.service
+touch "$old"
+if "$installer" --from-build --no-start 2>/dev/null; then exit 1; fi
+unlink "$old"
+"$installer" --from-build --no-start
+first=$(readlink "$store/current")
+"$installer" --from-build --no-start
+[[ $(readlink "$store/current") == "$first" && ! -L "$store/previous" ]]
+printf '\n# next checkpoint\n' >> desktop/share/applications/io.github.dragonswithin.happybot.rust.desktop
+"$installer" --from-build --no-start
+second=$(readlink "$store/current")
+[[ "$first" != "$second" && $(readlink "$store/previous") == "$first" ]]
+"$installer" --rollback --no-start
+[[ $(readlink "$store/current") == "$first" && $(readlink "$store/previous") == "$second" ]]
+id=io.github.dragonswithin.happybot.rust
+cmp "/build/desktop/share/applications/$id.desktop" "$XDG_DATA_HOME/applications/$id.desktop"
+diff -qr "/build/desktop/share/plasma/plasmoids/$id" "$XDG_DATA_HOME/plasma/plasmoids/$id"
+systemd-analyze --user verify "$XDG_CONFIG_HOME/systemd/user/app-$id.service"
+happy-bot-daemon --foreground --port 0 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+for ((i=0; i<100; ++i)); do
+    [[ -s "$XDG_RUNTIME_DIR/happy-bot/daemon.json" ]] && break
+    sleep .03
+done
+happy-bot status | jq -e --argjson pid "$pid" \
+    '.pid == $pid and .status == "idle" and .ui.robot_style == "rivet"' >/dev/null
+# Keep a healthy process running and simulate the user manager rejecting a
+# different build. The installer must validate the restored process and files.
+export TEST_PID=$pid FIRST=$first
+cat > "$HOME/.local/bin/systemctl" <<'SH'
+#!/bin/bash
+set -eu
+[[ $1 == --user ]]
+case $2 in
+    is-active|daemon-reload|enable) ;;
+    restart)
+        readlink "$HOME/.local/lib/happy-bot-rust/current" >> /tmp/restarts
+        [[ $(readlink "$HOME/.local/lib/happy-bot-rust/current") == "$FIRST" ]]
+        ;;
+    show) echo "$TEST_PID" ;;
+    *) exit 2 ;;
+esac
+SH
+chmod +x "$HOME/.local/bin/systemctl"
+if "$installer" --from-build 2>/tmp/error; then exit 1; fi
+grep -q 'previous Rust build is running again' /tmp/error
+[[ $(cat /tmp/restarts) == "$(printf '%s\n%s' "$second" "$first")" ]]
+[[ $(readlink "$store/current") == "$first" && $(readlink "$store/previous") == "$second" ]]
+cp "/build/desktop/share/applications/$id.desktop" desktop/share/applications/
+"$installer" --from-build
+[[ $(wc -l </tmp/restarts) == 2 ]]
+echo 'changed' >> "$store/$second/share/applications/$id.desktop"
+if "$installer" --rollback --no-start 2>/dev/null; then exit 1; fi
+[[ $(readlink "$store/current") == "$first" ]]
+cmp "$config" /tmp/profile
+echo 'PASS collision refusal, install, update, rollback, failed update recovery, unit and installed session'
+CHECK

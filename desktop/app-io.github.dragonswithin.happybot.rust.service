@@ -1,0 +1,16 @@
+[Unit]
+Description=Happy Bot search for the logged-in desktop
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+X-HappyBotRust=yes
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/happy-bot-daemon --foreground
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

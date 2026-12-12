@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Keep the application launcher name used by the previous desktop build.
+set -eu
+case "${1:-}" in
+    ''|--open) exec "$(dirname "$0")/happy-bot" app ;;
+    *) echo 'Usage: happy-bot-app [--open]' >&2; exit 2 ;;
+esac
