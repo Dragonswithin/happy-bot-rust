@@ -117,6 +117,8 @@ def main():
     parser.add_argument("repository", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    if sys.version_info < (3, 12):
+        parser.error("the pinned KDE modules require Python 3.12 or newer to regenerate fixtures")
     git = ["git", "-C", str(args.repository.resolve())]
     for label in ("source", "kde"):
         verify(git, label, args.check)

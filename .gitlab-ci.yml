@@ -1,5 +1,7 @@
-image: rust:1.99
+default:
+  image: rust:1.99-trixie
 stages: [check]
+
 linux:
   stage: check
   script:
@@ -7,6 +9,32 @@ linux:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets --locked -- -D warnings
     - cargo test --workspace --locked
+    - cargo build --workspace --locked
+    - apt-get update
+    - >
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
+      cmake python3 git dbus-daemon procps util-linux plocate sway wtype fonts-dejavu-core fontconfig
+      qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-wayland qt6-qpa-plugins
+      qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts
+      qml6-module-qtquick-nativestyle qml6-module-qtquick-templates qml6-module-qtquick-window
+      qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtqml-models qml6-module-qttest
+    - desktop/build.sh
+    - tests/ci-desktop.sh wayland
+
+plasma:
+  stage: check
+  image: registry.fedoraproject.org/fedora:44
+  script:
+    - >
+      dnf -y --setopt=install_weak_deps=False install
+      rust cargo gcc gcc-c++ make cmake perl-core pkgconf-pkg-config
+      python3 git-core procps-ng util-linux-core findutils dbus-daemon jq
+      qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland qt6-qtsvg
+      libplasma plasma5support layer-shell-qt kf6-kirigami kf6-ksvg kf6-kcmutils
+      kf6-kdeclarative breeze-icon-theme dejavu-sans-fonts fontconfig
+    - cargo build --workspace --locked
+    - tests/ci-desktop.sh plasma
+
 windows-compile:
   stage: check
   script:
