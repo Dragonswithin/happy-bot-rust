@@ -893,7 +893,7 @@ Item {
     }
 
     function openLocation(location) {
-        request("POST", "/open", { location: location }, function(data) {}, function(data) {
+        request("POST", /^https?:\/\//i.test(location) ? "/open/web" : "/open", { location: location }, function(data) {}, function(data) {
             session.appendEntry("error", data.error || Messages.i18n("Could not open %1", location));
         });
     }

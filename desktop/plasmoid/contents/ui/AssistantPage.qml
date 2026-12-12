@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "HappyBot/Bridge" as Bridge
+import "barInput.js" as BarInput
 
 ResultsView {
     id: page
@@ -99,7 +100,18 @@ ResultsView {
             return
         }
         if (!canSearch) { ask(text); return }
+        if (session.onStartScreen && !picker.explicitAsk && BarInput.isWebAddress(text)) {
+            openWeb(text)
+            return
+        }
         if (!opening) picker.accept(text)
+    }
+    function openWeb(text) {
+        picker.reset()
+        session.startFinding("web")
+        setInput(text)
+        session.search(text)
+        focusInput(true)
     }
     onAskRequested: text => ask(text)
     function ask(text) {
@@ -113,7 +125,7 @@ ResultsView {
             text = (kind === "web" ? qsTr("Search the web for: ") :
                     kind === "calculate" ? qsTr("Work this out: ") : qsTr("Find the file: ")) + text
         }
-        if (session.ask(text)) {
+        if (session.ask(BarInput.request(BarInput.parse(text)))) {
             sent = sent.concat([text]).slice(-50)
             recall = sent.length
             session.stopFinding()
@@ -134,11 +146,13 @@ ResultsView {
             session.recentAnswers = [hit].concat(session.recentAnswers.filter(h => h.action.target !== hit.action.target)).slice(0, 6)
             return
         }
-        const quick = hit.kind === "quick"
-        const request = quick ? {action: hit.action} : { location: hit.immich_url || hit.location, id: hit.id || null }
+        const link = ["bookmark", "visited"].includes(hit.action?.type) ? hit.action.target : hit.immich_url || hit.location
+        const web = /^https?:\/\//i.test(link || "")
+        const quick = hit.kind === "quick" && !web
+        const request = quick ? {action: hit.action} : { location: link, id: hit.id || null }
         const seq = revision
         opening = true
-        session.request("POST", quick ? "/quick/activate" : "/open", request, () => {
+        session.request("POST", quick ? "/quick/activate" : web ? "/open/web" : "/open", request, () => {
             page.opening = false
             if (seq !== page.revision) return
             page.clearInput()

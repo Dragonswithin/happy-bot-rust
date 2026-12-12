@@ -7,6 +7,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import "messages.js" as Messages
+import "barInput.js" as BarInput
 
 PlasmoidItem {
     id: root
@@ -139,7 +140,12 @@ PlasmoidItem {
         onMicClicked: session.talk(text => root.askFromBar(text), () => root.focusBar())
         onAccepted: text => {
             if (!text && selection.index < 0) root.openPopup()
-            else if (!popup.page.opening) selection.accept(text)
+            else if (!selection.explicitAsk && BarInput.isWebAddress(text)) {
+                root.dismissBar()
+                root.openPopup()
+                popup.page.parkChat()
+                popup.page.openWeb(text)
+            } else if (!popup.page.opening) selection.accept(text)
         }
         onActionsRequested: results.openSelectedMenu()
         onCompleteRequested: {

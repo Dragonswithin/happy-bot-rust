@@ -35,6 +35,25 @@ Item {
             compare(session.entries.get(2).text, "Amber")
             compare(session.entries.get(3).text, "First follow-up ✓")
         }
+        function test_webFinder() {
+            page.setInput("example.org")
+            page.acceptField()
+            tryCompare(session, "finder", "web")
+            tryCompare(session, "searching", false)
+            compare(session.hits[0].source, "web")
+            compare(session.hits[0].site_host, "example.invalid")
+            compare(session.entries.count, 0)
+            session.changeWebSite(session.hits[0].location, "pin")
+            tryVerify(() => session.webStartData.sites?.length === 1)
+            compare(session.webStartData.sites[0].location, "https://example.invalid/")
+            session.rememberWebSearch("A Test")
+            page.setInput("")
+            tryCompare(page, "webStartVisible", true)
+            tryVerify(() => !!findChild(page, "webSite-example.invalid"))
+            page.moveInField(1)
+            compare(page.webStartIndex, 0)
+            session.stopFinding()
+        }
         function test_transcript() {
             page.ask("Hello from the window")
             tryCompare(session, "busy", false, 6000)
