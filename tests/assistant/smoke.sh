@@ -43,5 +43,6 @@ cd "$tmp"
     for ((i=0;i<150;i++));do [[ -s "$XDG_RUNTIME_DIR/happy-bot/daemon.json" ]] && break;sleep 0.03;done
     happy-bot status >/dev/null
     "$2" -import "$PWD/ui" -input "$PWD/qml"
+    python3 -IB "$1/tests/assistant/accounts.py"
     happy-bot ask --ephemeral --model Demo Hello | grep -q "First café ✓"
 ' bash "$root" "$runner"

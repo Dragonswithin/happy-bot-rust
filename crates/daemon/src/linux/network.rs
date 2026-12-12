@@ -25,12 +25,22 @@ pub(super) fn endpoint(address: &str) -> Result<Url> {
     Ok(url)
 }
 pub(super) fn client(url: &Url, deadline: Duration) -> Result<Client> {
+    client_with_roots(url, deadline, None)
+}
+pub(super) fn client_with_roots(
+    url: &Url,
+    deadline: Duration,
+    certs: Option<Vec<reqwest::Certificate>>,
+) -> Result<Client> {
     let mut builder = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(deadline)
         .connect_timeout(Duration::from_secs(12))
         .read_timeout(deadline.min(Duration::from_secs(180)));
+    if let Some(roots) = certs {
+        builder = builder.tls_certs_only(roots);
+    }
     if url.host_str() == Some("localhost") {
         let port = url.port_or_known_default().unwrap_or(80);
         builder = builder.resolve_to_addrs(

@@ -42,6 +42,7 @@ pub(super) fn registry(
         let mut alias = name.as_str();
         match name.as_str() {
             "calculate" => (),
+            n if super::pim::offered(c, n) => (),
             n if super::controls::NAMES.contains(&n)
                 || super::reminders::NAMES.contains(&n)
                 || super::tasks::NAMES.contains(&n) => {}
@@ -170,6 +171,11 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
                     .await?
                     .into(),
             )
+        }
+        n if super::pim::NAMES.contains(&n) => {
+            Ok(super::pim::run(&turn.session.settings().value, n, args)
+                .await?
+                .into())
         }
         "select_workspace" => {
             turn.chat.workspace = workspace(required(args, "folder")?)?;

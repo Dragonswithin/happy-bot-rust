@@ -94,6 +94,7 @@ impl Fault {
             "conflict" | "busy" | "budget" | "not_configured" => StatusCode::CONFLICT,
             "failed" | "storage" => StatusCode::UNPROCESSABLE_ENTITY,
             "unavailable" | "audio_unavailable" => StatusCode::SERVICE_UNAVAILABLE,
+            "unreachable" => StatusCode::BAD_GATEWAY,
             "timeout" => StatusCode::GATEWAY_TIMEOUT,
             _ => StatusCode::BAD_REQUEST,
         };
@@ -137,6 +138,13 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         ) => blocking(move || super::history::route(&s, &r)).await,
         ("GET", "/quick-settings") | ("POST", "/quick-settings" | "/quick-settings/session") => {
             super::controls::route(&s, &r).await
+        }
+        ("GET", "/calendar/events" | "/pim")
+        | ("POST", "/pim/dav" | "/pim/dav/discover" | "/pim/dav/remove" | "/pim/mail/remove") => {
+            super::pim::route(&s, &r).await
+        }
+        ("GET" | "POST", "/calendar/clocks") => {
+            blocking(move || super::clocks::route(&s, &r)).await
         }
         ("GET" | "POST", "/tasks") => blocking(move || super::tasks::route(&s, &r)).await,
         ("GET", "/reminders") | ("POST", "/reminders/cancel") => {
