@@ -37,7 +37,8 @@ happy-bot app
 
 Running `scripts/install.sh` alone builds a release first. The installer keeps builds
 under `~/.local/lib/happy-bot-rust/releases` and switches the `current` symlink. Commands
-go in `~/.local/bin`. The application entry and Plasma package use the XDG data directory.
+go in `~/.local/bin`. The application entry, hicolor app icon and Plasma package use the
+XDG data directory. The app icon links to the same Happy Bot SVG used by the widget.
 The user unit lives under the XDG config directory in `systemd/user`. It starts with
 the graphical login. No root service is installed. The installer checks the executable
 and process ID against the status reply. Reinstalling a healthy unchanged build leaves
@@ -88,4 +89,10 @@ named temporary file with spaces and non-ASCII characters. Kate opened that docu
 After cleanup, search returned no hit and opening the old identity failed. A private
 KWin session also loaded the installed files, inserted the field twice without
 duplication and opened the expected matches from panel and application-menu launches.
+The first UI update restarted the shell, preserved the field next to the launcher and
+loaded the new bridge into both the running shell and the relaunched test window. The
+old Rust build remained available for rollback. The settings file was byte-identical.
+The updated app icon matched the KDE source SVG. Both the CLI and the widget's request
+path found a fresh test file after the last update, then rejected the deleted match.
+In a private KWin session, typing on Home opened the finder even with the field hidden.
 Repeat after a fresh login and on each advertised desktop before release.

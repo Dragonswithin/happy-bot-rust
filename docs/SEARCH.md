@@ -46,15 +46,34 @@ with the same environment, `happy-bot status` shows the selected backend.
 hands an eligible local path to the test desktop's opener. `happy-bot app` opens the shared
 window. The staged desktop file and Plasma package live under `target/debug/desktop/share`.
 
-- Type to search. Enter opens the first match. Up and Down change selection. A late result
-  preserves a manual selection. An early Enter waits for both result sources.
-- Click a match to open it. Escape clears the search. On a horizontal Plasma panel, clicking
-  away also clears the text. A vertical panel uses an icon and a focused search page.
+- Click the panel logo or press Enter on an empty bar without a selected recent to open
+  Home. Pin keeps the panel window open. The standalone window has its own desktop frame.
+  Both reuse the saved grid, tile placement, greeting and mascot. With the input hidden,
+  typing or Ctrl+L still opens the finder. An entirely empty Home opens the finder directly.
+  Editing the grid remains pending.
+- Start typing or choose **Find a file**. Back returns to Home. Enter opens the first match.
+  Up and Down reveal the list before selecting a recent item on Home. A late result preserves
+  a manual selection. An early Enter waits for both result sources.
+- Click a match to open it. Use the row menu, right-click or Shift+F10 for Open and Copy
+  path on a file. Application entries offer Open and Copy name. Escape dismisses the menu
+  before clearing a search. In the panel a second Escape releases the field. Clicking away
+  also clears it. A vertical panel uses the selected mascot or Native icon.
 - Empty input shows up to six recently opened files or folders from this daemon session when
   `history_days` is positive. Select a row explicitly. Zero disables recents.
 - A miss or a failed index never sends text to a model. Explicit Ask explains that chat is
   unavailable. Ctrl+L focuses search and Ctrl+, opens the appearance preview in the app.
-  Theme previews are temporary. No settings editor is connected yet.
+  The Quick settings tile also opens Appearance. The preview is temporary. Unsupported
+  tiles stay disabled. The calendar tile shows the time and date only.
+
+### Differences from KDE
+
+The search surfaces and application launcher reuse the original artwork. The finder
+keeps file matches ahead of quick results. The Ask subtitle explains that chat is
+unavailable. Conversation history and attachments are visible on Home but disabled.
+The standalone window has an appearance shortcut where the panel offers Pin. The model
+picker, voice, full settings, additional row actions and floating shortcut still need
+their original workflows. See the [feature inventory](PORTING-INVENTORY.md)
+and [remaining interface work](ROADMAP.md#stage-5-complete-the-user-experience).
 
 ## Session and search contracts
 
@@ -110,9 +129,10 @@ The [original findings](REVIEW.md) refer to Rust `4024ce6`. This table tracks wh
 
 The development checks below used synthetic data, private runtimes and disposable profiles.
 For separate evidence from the installed build see the [Plasma pilot](INSTALL.md#plasma-pilot).
-The tested Rust
-search changes run through `d759e03`. CI and sensor preference checks followed in `9298d0e`
-and `17e8cf2`. The two frozen Python oracles remain at `5339645` and `82f87f3`.
+The first search changes ran through `d759e03`. CI and sensor preference checks followed
+in `9298d0e` and `17e8cf2`. The table records that first distribution pass. The Home and
+finder update was tested separately below. The two frozen Python oracles remain at
+`5339645` and `82f87f3`.
 The newer KDE maintenance fix is recorded separately below.
 
 | Linux user space, x86-64 | Qt | Observations |
@@ -140,12 +160,21 @@ predates the GUI and TLS dependency. Recheck the whole shipped artifact on every
   helpers on machines without them.
 - [Desktop checks](../tests/desktop/smoke.sh) need the Qt 6 QML test runner, QtTest,
   D-Bus and the KDE session wrapper. Supply `QMLTESTRUNNER` for nonstandard installations.
-  All 14 checks passed with the default and KDE desktop styles. `--wayland` additionally
-  needs Sway, swaymsg and wtype. The app survived two daemon restarts and recovery, opened
-  only the intended paths and made zero connections to the configured model.
-- [Reference checks](../tests/plasma/smoke.sh) also need jq, Plasma, Kirigami and LayerShellQt.
-  All six checks passed at both `82f87f3` and `b5f724f`. Fixture comparison needs Python 3.12+,
-  Git and a disposable clone. [The CI helper](../tests/ci-desktop.sh) accepts `KDE_REFERENCE`
+  All 26 checks for the updated UI passed with KDE desktop, Basic and Fusion styles.
+  `--wayland` additionally needs Sway, swaymsg and wtype. The app survived two daemon
+  restarts and recovery, opened only the intended paths and made zero connections to
+  the configured model.
+- The updated window and bridge were rebuilt against Debian 12's Qt 6.4.2 packages on
+  the host. Closing a menu originally lost keyboard focus there. After restoring focus
+  explicitly, the 26 checks plus native Sway search, recovery and model isolation passed.
+  This narrower test reused the host compiler, Rust binaries and compositor.
+- [Reference checks](../tests/plasma/smoke.sh) need the staged desktop build, diffutils,
+  jq, Plasma, Kirigami, KSvg and LayerShellQt. All 15 checks passed at both `82f87f3` and
+  `b5f724f`. The [panel](../tests/plasma/tst_SearchLayout.qml) and
+  [Home and finder](../tests/plasma/tst_HomeAndFinder.qml) comparisons exercise both
+  versions with identical results. Plasma CI repeats the checks with `QT_SCALE_FACTOR=2`.
+  Fixture comparison needs Python 3.12+, Git and a disposable clone.
+  [The CI helper](../tests/ci-desktop.sh) accepts `KDE_REFERENCE`
   for a local mirror. Use `wayland` or `plasma` after building the corresponding targets.
 - [KDE CPU alerts](https://github.com/Dragonswithin/happy-bot-kde/blob/11cf125968a2257c3f2f70ecffd0edfc561bc50e/docs/USAGE.md#cpu-temperature-alerts)
   now distinguish cooling control and die readings. The old generic CPU fallback caused

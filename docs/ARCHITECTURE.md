@@ -19,9 +19,10 @@ The development build stages one Qt Quick UI for the shared window and the Plasm
 The applet handles inline focus and an anchored popup on a horizontal panel. A vertical panel
 opens the same search page as the app. The staged desktop entry runs `happy-bot app`.
 The CLI checks for a Wayland display, and the Qt host explicitly selects the Wayland plugin.
-Only the panel loads Plasma modules. A [preview installer](INSTALL.md) switches the user-local
-build and checks the logged-in daemon. Global shortcuts, tray support, automatic migration
-and cross-distribution packaging are pending.
+Both surfaces use the original mascot and action artwork, the saved Home layout and the
+same finder. Only the panel loads Plasma modules. A [preview installer](INSTALL.md)
+switches the user-local build and checks the logged-in daemon. Global shortcuts, tray
+support, automatic migration and cross-distribution packaging are pending.
 
 The C++17 plugin sends one JSON request through a pipe to `happy-bot ui-request`. The
 Rust CLI rediscovers the private runtime on every call. The UI never needs the bearer token.
@@ -120,7 +121,7 @@ Port ASSISTANT-TESTS inventory IDs, tool mappings, fixture seeds, variants and g
 
 Run the workspace tests with `cargo test --workspace --locked`. The process tests bind ephemeral ports in separate temporary homes. The primary oracle runs Python handlers in a detached worktree of 533964562a3097875a1f2b68d3f54aa0d8f5198a. A fixed fake home and executable path provide folder and terminal discovery. Tests normalize only process identity and ephemeral address. The second oracle pins KDE `82f87f3` including the Skynet and provider additions. Both are verified by `tests/regenerate_fixtures.py` with Python 3.12 or newer. They include the old model order, remembered facts, customized feature-storage paths, budget availability and all credential classes. Runtime-specific values are checked separately. The invalid-field table pins the Python diagnostic text for representative semantic errors. A syntax error includes the file and parser diagnostic.
 
-After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/happy-bot-kde` on a KDE test host with Qt 6's qmltestrunner, the widget's Plasma, Kirigami and LayerShellQt modules, and jq. The harness copies the reference widget into a temporary directory and runs on a private session bus. It obtains the ephemeral address through the Rust CLI and checks authenticated health and settings reads. `tst_FloatingShortcut.qml` loads a docked shortcut using the Rust daemon's settings, simulates surface loss while the host is hidden and clicks the restored shortcut. Stage 5 must repeat this with real display changes on the ported UI.
+After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plasma/smoke.sh /path/to/happy-bot-kde` on a KDE test host with Qt 6's qmltestrunner, the widget's Plasma, Kirigami, KSvg and LayerShellQt modules, diffutils and jq. The harness copies both widgets into a temporary directory and runs on a private session bus. It obtains the ephemeral address through the Rust CLI and checks authenticated health and settings reads. `tst_FloatingShortcut.qml` loads a docked shortcut using the Rust daemon's settings, simulates surface loss while the host is hidden and clicks the restored shortcut. Stage 5 must repeat this with real display changes on the ported UI.
 
 ## Direct dependency ledger
 
@@ -147,7 +148,8 @@ The daemon uses both workspace libraries. The CLI reuses platform discovery. The
 ### Desktop prototype and integration tests
 
 - CMake 3.20 or newer and a C++17 compiler build the small Qt host and QML plugin. Qt 6 Core provides the request pipe and process lifecycle. Qt Qml loads the shared components. Qt Widgets supplies the application host for widget-based styles, with Qt GUI and the native Wayland platform plugin.
-- Qt Quick, Controls, Layouts and their standard QML runtime modules render both surfaces. Only the optional panel imports Plasma 6 and Kirigami. The host and panel share one staged UI directory. No separate QML runner or Python process is needed at runtime.
+- Qt Quick, Controls, Layouts and the Qt SVG image plugin render both surfaces. The desktop bridge uses Qt Core's home directory and MIME names by extension. Qt GUI handles explicit copies to the clipboard. `QtQuick.Controls.impl.IconImage` handles themed icons and tints the bundled artwork. As a Qt implementation module it needs a compatibility check on each target. Only the optional panel imports Plasma 6, Kirigami and KSvg, which draws the mascot layers. The host and panel share one staged UI directory. No separate QML runner or Python process is needed at runtime.
+- The MIT-licensed SVG files come from [Happy Bot KDE](https://github.com/Dragonswithin/happy-bot-kde/tree/82f87f383e1e76928f44fd1be10903361851c947/plasmoid/io.github.dragonswithin.happybot/contents/images). `PanelMascot.qml` adapts its idle character animation and `homeLayout.js` adapts its saved tile placement. The Plasma suite compares the artwork with `cmp` from diffutils, then checks both implementations with the same fixture.
 - The Linux desktop adapter delegates to the configured Baloo or plocate tools, or to the configured MCP server. Stdio isolation requires bubblewrap. Local open uses xdg-open or GIO. Application and settings results depend on GIO and KDE System Settings respectively. The explicit home-folder fallback has no external index dependency.
 - The user-local installer and launcher use Bash and GNU coreutils. The installer uses findutils and SHA-256 for build identity, diffutils for comparisons, grep for the unit marker and util-linux `flock` to serialize updates. Live checks use systemd's user manager, Linux `/proc` and jq. On Plasma, `kbuildsycoca6` refreshes application entries when available and `qdbus6` adds the field. The installer rehearsal uses bubblewrap, user namespaces and `systemd-analyze`.
 - Bash, Git, Python 3, D-Bus and the reference `test_session.sh` run the desktop comparisons. Regenerating reference responses requires Python 3.12 or newer. The Qt 6 test runner needs QtTest. The reference smoke also uses jq and the original widget modules. The optional Wayland test needs Sway, swaymsg and wtype. `plocate-build` creates a disposable database when available. Session and index integration tests require bubblewrap and user namespaces. CI uses util-linux `setpriv` for root-owned containers. See [the desktop plan](WAYLAND.md) for manual checks.

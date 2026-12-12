@@ -64,6 +64,24 @@ A recording opener received `2025 Tax Return – Café.pdf`. The additional Plas
 test text was visible. The first viewer attempt exposed a missing ThreadWeaver library in
 the test environment. Adding it to that environment resolved the failure.
 
+For the Home and finder update, the private Plasma 6.8.4 run exercised the installed
+horizontal field, logo popup and desktop entry. The KDE and Rust versions rendered the
+same three file hits with matching field width, group and row positions and popup height
+at the test scale. The automated comparison allows three pixels for heading rounding.
+Pip, Rivet and Native were checked. A real window exposed hidden controls after changing
+themes. Switching the controls' opacity fixed the problem. Escape in a row menu now
+leaves the query intact while the keyboard stays in the panel. On a left-edge vertical
+panel the mascot opened Home, typing brought up the finder and Down and Enter opened
+the second match.
+
+The [popup tests](../tests/plasma/tst_HomeAndFinder.qml) also check the field, Back button,
+first row, conversation control and eight tiles against the KDE components. At normal scale
+both finders measured 540 × 468 and Home after Back measured 540 × 376 with that profile.
+At 200% scale Home originally placed the field nine logical pixels too low. Reserving
+scrollbar space until the page closes fixed this and kept cards stable through a resize.
+The offscreen checks passed at 100%, 125% and 200%. Repeat with physical displays,
+live scale changes and the full desktop matrix before claiming support.
+
 In GNOME the virtual keyboard sometimes arrived after the search window. The window got focus
 but the Wayland trace showed no key events. Starting the test keyboard first, dismissing the
 overview, then launching the app passed four consecutive runs. Test input changes on a full

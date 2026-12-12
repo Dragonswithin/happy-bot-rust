@@ -1,7 +1,8 @@
 # Happy Bot rewrite roadmap
 
-**File search and open are working in the development build.** The next major stage is
-configured inference and tools. See [current status and the search guide](SEARCH.md) for
+**The search preview opens files from the panel and the shared window.** The next
+milestone is an explicit Ask action with streamed answers from the configured model
+and a working Stop button. See [current status and the search guide](SEARCH.md) for
 the implemented subset, remaining issues and reproducible checks. A [Plasma pilot](INSTALL.md)
 is testing the search preview. The KDE application still provides the full assistant.
 
@@ -45,7 +46,7 @@ without KDE libraries. Record any differences and missing controls before callin
 | 2. Instant search and open | Working development build | File opens from a real input field without starting an assistant turn |
 | 3. Configured assistant | Next | A configured model and tools stream, cancel, ask, remember and respect privacy and cost limits |
 | 4. Desktop actions | Discovery scaffold only | Authorized changes independently verified in throwaway desktops |
-| 5. Features and shared application | Shared search prototype only | One complete setup, app and Plasma experience with optional integrations |
+| 5. Features and shared application | Saved Home layout, finder and appearance preview | One complete setup, app and Plasma experience with optional integrations |
 | 6. Distribution and migration | User-local preview and one installed Plasma pilot | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
 
 ### Stage 1. Session and settings
@@ -79,6 +80,9 @@ records intentional differences and remaining checks.
   a deleted file, appearance changes, an invalid profile and daemon restart.
 - [x] Open the selected synthetic tax-return PDF through a real viewer and verify the exact
   path and page count. Separately count connections at the configured model during search.
+- [x] Restore the KDE panel field, mascot and Native icon, compact grouped results, recent
+  chips, selected-result actions and the separate Ask row. Compare both panels on the
+  same data. Check Escape in the menu separately from Escape in the field.
 - [ ] Extend quick results beyond the current app, settings and folder shortcuts. Restore
   calculator answers, KRunner, opted-in website and history sources, finder pages and recent
   item management. Repeat installed-session checks in the [Wayland matrix](WAYLAND.md).
@@ -137,6 +141,15 @@ hardware with an independent recovery path. Keep unsafe or unsupported cases mar
 
 ### Stage 5. Complete the user experience
 
+- [x] Read the saved Home grid, tile placement and greeting. Open the finder from Home in
+  the shared window and from the Plasma logo. Preserve a working Back button. Preview the
+  selected appearance while clearly disabling unavailable actions.
+- [x] Compare the KDE and Rust file finders and Home after Back using the same file hits,
+  eight tiles, input placement, Pip and Native. Run these checks at normal and double
+  scale. Keep keyboard search available when the saved field is hidden.
+- [ ] Restore the editable Home layout, model picker, conversation drawer, attachment
+  and voice buttons, full Quick settings and actions for each tile. Compare the restored
+  behavior with the KDE home, pinned popup and floating app independently.
 - [ ] Deliver one onboarding flow for fresh and existing accounts. Include test-before-save,
   offline paths, retry and plain-language diagnostics. Preserve export, import and reset boundaries.
 - [ ] Complete the shared application and Plasma integration, focus transfer, app activation,
