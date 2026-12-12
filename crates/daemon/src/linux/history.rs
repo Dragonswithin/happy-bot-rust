@@ -445,6 +445,11 @@ impl Archive {
 pub(super) fn route(s: &Session, r: &Input) -> Result {
     let mut index = s.archive.lock()?;
     let id = r.arg("id");
+    let clear = |index: &mut Index| -> Result {
+        let deleted = index.delete(None)?;
+        s.monitor.icon.conversation_clear()?;
+        Ok(deleted)
+    };
     match r.path.as_str() {
         "/conversations" => Ok(
             json!({"ok":true,"conversations":index.summaries()?.into_iter().take(200).collect::<Vec<_>>()}),
@@ -473,10 +478,11 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
             Ok(api::ok())
         }
         "/conversations/export" => index.export(r),
-        "/conversations/delete" => index.delete((!r.flag("all")).then_some(id)),
+        "/conversations/delete" if r.flag("all") => clear(&mut index),
+        "/conversations/delete" => index.delete(Some(id)),
         "/history/clear" if r.body.as_object().is_some_and(|m| m.len() == 1) => match r.arg("kind")
         {
-            "conversations" => index.delete(None),
+            "conversations" => clear(&mut index),
             "usage" => accounting::clear_past(),
             "activity" => super::permissions::clear(),
             "search" => super::web::clear(s),

@@ -288,6 +288,9 @@ async fn serve() -> Result<()> {
     runtime.write("token", session.token.as_bytes())?;
     runtime.write("daemon.json", &serde_json::to_vec_pretty(&session.state)?)?;
     let session = Arc::new(session);
+    if session.settings.is_ok() {
+        session.monitor.icon.start()
+    }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));
     }

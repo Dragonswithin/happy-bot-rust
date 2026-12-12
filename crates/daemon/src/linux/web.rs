@@ -49,6 +49,9 @@ pub(super) fn clear(s: &Session) -> Result {
     store::save(&file("search-cleared-at"), &json!(since))?;
     s.recent.lock().map_err(|_| store::storage())?.clear();
     browsers::forget();
+    s.monitor
+        .icon
+        .publish(json!({"search_clear_revision":since.to_string()}));
     for path in [file("recent-dismissed.json"), queries_file()] {
         match std::fs::remove_file(path) {
             Ok(()) => (),

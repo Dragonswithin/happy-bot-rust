@@ -295,6 +295,7 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
     if saved.value.history_days != retention {
         session.archive.retention(saved.value.history_days)?;
     }
+    session.monitor.nudges.notify_one();
     Ok(if r.path == "/ui" {
         json!({"ok":true,"ui":saved.value.ui})
     } else {

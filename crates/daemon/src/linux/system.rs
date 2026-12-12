@@ -44,11 +44,14 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+pub(super) mod activity;
 mod drives;
 mod programs;
 pub(super) mod readings;
 #[derive(Default)]
 pub(super) struct Monitor {
+    pub(super) icon: activity::Activity,
+    pub(super) nudges: tokio::sync::Notify,
     drives: Mutex<Vec<serde_json::Value>>,
     access: tokio::sync::Mutex<()>,
     scan: tokio::sync::Notify,
@@ -109,6 +112,8 @@ pub(super) async fn notify(title: &str, message: &str, urgency: &str) -> bool {
 }
 pub(super) async fn sample(s: Arc<Session>) {
     tokio::spawn(drives::watch(s.clone()));
+    tokio::spawn(activity::watch(s.clone()));
+    let mut cues = activity::Cues::default();
     let mut alerts = health::Alerts::default();
     let cpu = text("/proc/cpuinfo");
     let boot = Instant::now();
@@ -134,7 +139,10 @@ pub(super) async fn sample(s: Arc<Session>) {
             store::now(),
         );
         if let Ok(mut history) = s.monitor.samples.lock() {
-            history.record(latest)
+            history.record(latest);
+            s.monitor
+                .icon
+                .publish(cues.update(history.current(), boot.elapsed().as_secs_f64()))
         }
         for n in pending {
             if notify(n.title, &n.message, n.urgency).await {

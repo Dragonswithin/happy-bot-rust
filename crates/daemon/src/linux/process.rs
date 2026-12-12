@@ -33,6 +33,7 @@ impl Drop for Kill {
 }
 pub(super) struct Output {
     pub success: bool,
+    pub code: Option<i32>,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
 }
@@ -82,6 +83,7 @@ pub(super) async fn run(
         guard.0 = None;
         Ok(Output {
             success: status.success(),
+            code: status.code(),
             stdout,
             stderr,
         })

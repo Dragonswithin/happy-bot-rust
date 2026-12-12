@@ -181,6 +181,9 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         }
         ("GET", "/system/overview" | "/system/programs")
         | ("POST", "/system/stop" | "/system/smart-access") => super::system::route(s, r).await,
+        ("GET", "/icon/activity") | ("POST", "/icon/nudge/dismiss") => {
+            super::system::activity::route(&s, &r).await
+        }
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await
