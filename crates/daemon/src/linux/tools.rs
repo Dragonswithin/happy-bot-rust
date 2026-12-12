@@ -1,0 +1,349 @@
+//! The advertised schema and the dispatcher share an allowlist. A model
+//! cannot re-enable a disabled group by guessing an operation's name.
+mod basics;
+use super::{
+    api::{Fault, Result},
+    assistant::{Next, Turn},
+    attachments, context, permissions, search,
+};
+use happy_bot_core::{
+    schema::{Config, Model},
+    search::Source,
+};
+use serde_json::{Value, json};
+use std::sync::LazyLock;
+
+// Descriptions and JSON schemas from Happy Bot KDE's MIT-licensed tool catalogue.
+// Only implemented, configured operations are offered for each request.
+static CATALOG: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("tools/catalog.json")).expect("bundled tool catalog")
+});
+fn enabled(c: &Config, name: &str) -> bool {
+    let group = CATALOG[name]["group"].as_str().unwrap_or_default();
+    !c.agent
+        .disabled_tool_groups
+        .iter()
+        .any(|g| g == group || g == "files" && name == "select_workspace")
+}
+pub(super) fn registry(
+    c: &Config,
+    m: &Model,
+    buttons: bool,
+    dry: bool,
+    candidates: &[String],
+) -> Vec<Value> {
+    let mut items = vec![];
+    for (name, info) in CATALOG.as_object().unwrap() {
+        if !enabled(c, name) || dry && info["risk"] != "read" {
+            continue;
+        }
+        let mut args = info["parameters"].clone();
+        let mut description = info["description"].as_str().unwrap_or_default().to_owned();
+        let mut alias = name.as_str();
+        match name.as_str() {
+            "ask_user" | "suggest_next" if buttons && !dry => (),
+            "delegate_to_model" if !candidates.is_empty() && !dry => {
+                args["properties"]["model"]["enum"] = json!(candidates);
+                let names=candidates.iter().map(|n|json!({"name":n,"best_for":c.models[n].routing_hint,"vision":c.models[n].vision,"private_service":c.models[n].private()})).collect::<Vec<_>>();
+                description = format!(
+                    "Hand this request to another configured model. Call alone. Choices: {}",
+                    json!(names)
+                );
+            }
+            "index__search" if Source::files(c).is_ok() => {
+                alias = "search_files";
+                args = search_args();
+            }
+            "web__search" if Source::web(c).is_ok() => {
+                alias = "search_web";
+                args = search_args();
+            }
+            "research_web" if Source::web(c).is_ok() => (),
+            "recall" if context::allows_context(c, m) => (),
+            "recall" => continue,
+            n if basics::NAMES.contains(&n) => (),
+            _ => continue,
+        }
+        items.push(json!({"name":alias,"description":description,"parameters":args}));
+    }
+    items
+}
+fn search_args() -> Value {
+    json!({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"]})
+}
+fn catalog_name(name: &str) -> &str {
+    match name {
+        "search_files" => "index__search",
+        "search_web" => "web__search",
+        n => n,
+    }
+}
+pub(super) fn workspace(raw: &str) -> Result<String> {
+    let path = attachments::checked_path(raw)?;
+    if !path.is_dir() {
+        return Err(Fault::invalid("Choose an existing project folder."));
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+fn required<'a>(args: &'a Value, name: &str) -> Result<&'a str> {
+    args[name]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| Fault::invalid(format!("Enter {name}.")))
+}
+fn limit(args: &Value, key: &str, default: usize, max: usize) -> usize {
+    args[key]
+        .as_u64()
+        .map_or(default, |n| (n as usize).clamp(1, max))
+}
+fn validate(args: &Value, schema: &Value) -> Result<()> {
+    let Some(obj) = args.as_object() else {
+        return Err(Fault::invalid("Tool arguments must be an object."));
+    };
+    for name in schema["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if obj.get(name).is_none_or(Value::is_null) {
+            return Err(Fault::invalid(format!("Missing {name}.")));
+        }
+    }
+    for (key, v) in obj {
+        let p = &schema["properties"][key];
+        let ok = match p["type"].as_str() {
+            Some("string") => v.is_string(),
+            Some("array") => v.is_array(),
+            Some("object") => v.is_object(),
+            Some("number") => v.is_number(),
+            Some("integer") => v.is_i64() || v.is_u64(),
+            Some("boolean") => v.is_boolean(),
+            _ => !p.is_null() || schema["additionalProperties"] == true,
+        };
+        if !ok
+            || p["enum"]
+                .as_array()
+                .is_some_and(|values| !values.contains(v))
+        {
+            return Err(Fault::invalid(format!("Check the value of {key}.")));
+        }
+    }
+    Ok(())
+}
+#[derive(Default)]
+struct Answer {
+    text: String,
+    card: Option<Value>,
+    show: bool,
+    delegate: Option<String>,
+}
+impl From<String> for Answer {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            ..Self::default()
+        }
+    }
+}
+async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
+    match name {
+        "select_workspace" => {
+            turn.chat.workspace = workspace(required(args, "folder")?)?;
+            Ok(format!("Project folder for this chat: {}", turn.chat.workspace).into())
+        }
+        "delegate_to_model" => {
+            let target = required(args, "model")?.to_owned();
+            Ok(Answer {
+                text: format!("Continue this request with {target}."),
+                delegate: Some(target),
+                ..Default::default()
+            })
+        }
+        "ask_user" | "suggest_next" => basics::choices(name, args),
+        "search_files" => Ok(json!(
+            search::files(
+                turn.session.clone(),
+                required(args, "query")?.into(),
+                limit(args, "limit", 10, 20)
+            )
+            .await?
+        )
+        .to_string()
+        .into()),
+        "search_web" => Ok(json!(
+            search::web(
+                &turn.session,
+                required(args, "query")?,
+                limit(args, "limit", 8, 20)
+            )
+            .await?
+        )
+        .to_string()
+        .into()),
+        "research_web" => {
+            let query = required(args, "query")?;
+            let mut results = Vec::new();
+            if let Some(subjects) = args["subjects"].as_array() {
+                if !(2..=3).contains(&subjects.len()) {
+                    return Err(Fault::invalid("Compare two or three subjects."));
+                }
+                for subject in subjects {
+                    let subject = subject
+                        .as_str()
+                        .ok_or_else(|| Fault::invalid("Give the subject name."))?;
+                    results.extend(
+                        search::web(&turn.session, &format!("{query} {subject}"), 5).await?,
+                    );
+                }
+            } else {
+                results = search::web(&turn.session, query, 10).await?;
+            }
+            Ok(json!(results).to_string().into())
+        }
+        _ => basics::run(turn, name, args).await,
+    }
+}
+fn summary(name: &str, args: &Value) -> String {
+    let verb = match name {
+        "remember" => "Remember".into(),
+        "forget" => "Forget facts about".into(),
+        n => {
+            let s = n.replace('_', " ");
+            let mut it = s.chars();
+            it.next()
+                .map_or_else(String::new, |c| c.to_uppercase().to_string() + it.as_str())
+        }
+    };
+    let extra = [
+        "path",
+        "folder",
+        "file",
+        "query",
+        "command",
+        "name",
+        "fact",
+        "about",
+        "title",
+        "message",
+        "expression",
+        "text",
+    ]
+    .iter()
+    .find_map(|&key| args[key].as_str())
+    .unwrap_or_default();
+    format!("{verb} {}", extra.chars().take(180).collect::<String>())
+        .trim()
+        .into()
+}
+pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) -> Result<Next> {
+    let mut next = Next::Continue;
+    let mut denied = false;
+    for call in calls {
+        let name = call["name"].as_str().unwrap_or_default();
+        let args = &call["arguments"];
+        let settings = turn.session.settings();
+        let config = &settings.value;
+        let info = &CATALOG[catalog_name(name)];
+        let spec = specs.iter().find(|s| s["name"] == name);
+        let risk = info["risk"].as_str().unwrap_or("danger");
+        let private = search::private_arguments(call, &|s| {
+            search::private(s, config, &turn.session.token, false)
+        });
+        let label = if private {
+            "Protected data".into()
+        } else {
+            summary(name, args)
+        };
+        let call_id = &call["id"];
+        let display = if private { json!({}) } else { args.clone() };
+        turn.emit(json!({"type":"tool_call","id":call_id,"name":name,"risk":risk,"arguments":display,"summary":label})).await?;
+        let key = format!("{name}:{args}");
+        let count = turn.repeats.entry(key.clone()).or_default();
+        *count += 1;
+        let repeated = info["allow_repeated_calls"] != true
+            && (*count > 3 || risk != "read" && turn.completed.contains(&key));
+        let mut ran = false;
+        let result = async {
+            if denied {
+                return Err(Fault::denied("Stopped after the user declined a step."));
+            }
+            let Some(spec) = spec.filter(|_| enabled(config, catalog_name(name))) else {
+                return Err(Fault::invalid("That tool is unavailable."));
+            };
+            if private {
+                return Err(Fault::new(
+                    "private",
+                    "Remove protected data from the action.",
+                ));
+            }
+            if repeated {
+                return Err(Fault::invalid(
+                    "Already tried. Check the result and choose a different approach.",
+                ));
+            }
+            if calls.len() > 1 && info["requires_separate_call"] == true {
+                return Err(Fault::invalid("Call this tool on its own."));
+            }
+            validate(args, &spec["parameters"])?;
+            let force = match name {
+                "search_files" => Source::files(config)?.server.approve_each_call,
+                "search_web" | "research_web" => Source::web(config)?.server.approve_each_call,
+                _ => false,
+            };
+            if let Err(e) = permissions::check(turn, call, risk, &label, force).await {
+                denied = e.code == "denied";
+                return Err(e);
+            }
+            ran = true;
+            let current = &turn.session.settings().value;
+            if !enabled(current, catalog_name(name)) {
+                return Err(Fault::denied("This tool has been switched off."));
+            }
+            let answer = invoke(turn, name, args).await?;
+            if search::private(&answer.text, current, &turn.session.token, false) {
+                return Err(Fault::new("private", "The result contains protected data."));
+            }
+            Ok(answer)
+        }
+        .await;
+        let ok = result.is_ok();
+        if ran && !ok {
+            let _ = permissions::audit(call, risk, "failed");
+        }
+        if ok {
+            turn.completed.insert(key);
+        }
+        if risk != "read" {
+            turn.actions.push(json!({"name":name,"summary":label,"risk":risk,"outcome":if ok{"done"}else if denied{"denied"}else{"failed"}}));
+        }
+        let mut answer = result.unwrap_or_else(|e| Answer::from(e.message));
+        if let Some(target) = answer.delegate {
+            next = Next::Delegate(target);
+        } else if ok && info["ends_turn"] == true {
+            if info["follows_answer"] == true && !turn.answered {
+                answer
+                    .text
+                    .push_str("\nWrite the answer now. The buttons are already displayed.");
+            } else {
+                next = Next::Finish("answered");
+            }
+        }
+        let text = answer.text.chars().take(40_000).collect::<String>();
+        turn.chat.messages.push(json!({"role":"tool","text":text,"tool_call_id":call_id,"private":info["private"]==true}));
+        let mut event = json!({"type":"tool_result","id":call_id,"name":name,"ok":ok,"text":text.chars().take(2000).collect::<String>()});
+        if answer.show {
+            event["show_text"] = true.into();
+        }
+        if let Some(card) = answer.card {
+            event["card"] = card;
+        }
+        turn.emit(event).await?;
+    }
+    if denied {
+        turn.emit(json!({"type":"text_delta","text":"I stopped when approval was withheld. The requested action did not run."})).await?;
+        return Ok(Next::Finish("denied"));
+    }
+    Ok(next)
+}

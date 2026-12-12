@@ -139,7 +139,7 @@ pub(super) fn private(text: &str, config: &Config, token: &str, include_facts: b
 
 // Check the original strings before JSON escaping can split a credential.
 // Search profiles can also contain nested, user-supplied fixed arguments.
-fn private_arguments(value: &Value, sensitive: &impl Fn(&str) -> bool) -> bool {
+pub(super) fn private_arguments(value: &Value, sensitive: &impl Fn(&str) -> bool) -> bool {
     match value {
         Value::String(text) => sensitive(text),
         Value::Array(items) => items.iter().any(|v| private_arguments(v, sensitive)),
@@ -159,6 +159,7 @@ async fn find(session: Arc<Session>, text: String, limit: usize) -> Outcome<Vec<
         Backend::Folders => bounded(&READS, LIMIT, move || files::folders(&text, limit))
             .await
             .map_err(|_| TIMEOUT)?,
+        Backend::Searxng => return Err(Problem::invalid("Choose a file index.")),
         Backend::Http | Backend::Stdio => {
             let params = source.arguments(&text);
             if private_arguments(&params["arguments"], &|value| {
@@ -205,4 +206,136 @@ pub(super) async fn files(session: Arc<Session>, text: String, limit: usize) -> 
     timeout(LIMIT, find(session, text, limit))
         .await
         .map_err(|_| TIMEOUT)?
+}
+
+/// Web requests are explicit (assistant or a search button). The instant
+/// search path above never routes to these providers.
+pub(super) async fn web(
+    session: &Session,
+    query: &str,
+    limit: usize,
+) -> super::api::Result<Vec<Value>> {
+    use super::{api::Fault, network};
+    let config = &session.settings().value;
+    let source = Source::web(config)?;
+    let text = query
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(400)
+        .collect::<String>();
+    if text.is_empty() {
+        return Ok(vec![]);
+    }
+    let params = source.arguments(&text);
+    if private_arguments(&params["arguments"], &|s| {
+        private(s, config, &session.token, true)
+    }) {
+        return Err(Fault::denied(
+            "That search contains private Happy Bot data.",
+        ));
+    }
+    let limit = source.limit(limit.clamp(1, 20));
+    let bad = || Fault::failed("The web tool did not return search results.");
+    let reply = match source.backend {
+        Backend::Searxng => {
+            let mut url = network::endpoint(&format!(
+                "{}/search",
+                source.server.args[2].trim_end_matches('/')
+            ))?;
+            url.query_pairs_mut()
+                .append_pair("q", &text)
+                .append_pair("format", "json");
+            let response = network::client(&url, Duration::from_secs(20))?
+                .get(url)
+                .send()
+                .await
+                .map_err(network::unreachable)?;
+            let payload = network::read(response, 4 * 1024 * 1024).await?;
+            serde_json::from_slice(&payload).map_err(|_| bad())?
+        }
+        Backend::Stdio => timeout(Duration::from_secs(30), stdio::call(&source, params))
+            .await
+            .map_err(|_| TIMEOUT)??,
+        Backend::Http => {
+            let server = source.server.clone();
+            bounded(&READS, Duration::from_secs(30), move || {
+                http::call(&server, false, params)
+            })
+            .await
+            .map_err(|_| TIMEOUT)??
+        }
+        _ => return Err(bad()),
+    };
+    if reply["isError"] == true {
+        return Err(bad());
+    }
+    let mut hits = vec![];
+    links(&reply, &mut hits, limit, 0);
+    hits.retain(|v| !private_arguments(v, &|t| private(t, config, &session.token, false)));
+    Ok(hits)
+}
+fn links(data: &Value, hits: &mut Vec<Value>, limit: usize, depth: usize) {
+    if depth > 8 || hits.len() >= limit {
+        return;
+    }
+    match data {
+        Value::Array(list) => {
+            for v in list {
+                links(v, hits, limit, depth + 1);
+                if hits.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Value::Object(map) => {
+            let get = |keys: &[&str]| {
+                keys.iter()
+                    .find_map(|k| map.get(*k)?.as_str())
+                    .unwrap_or_default()
+            };
+            let link = get(&["url", "href", "link", "uri"]);
+            if link.len() <= 4096 && super::network::endpoint(link).is_ok() {
+                if !hits.iter().any(|v| v["url"] == link) {
+                    let title = get(&["title", "name", "label"]).trim();
+                    hits.push(json!({"kind":"link","url":link,"title":if title.is_empty(){link}else{title}.chars().take(320).collect::<String>(),"snippet":get(&["snippet","description","content","text"]).chars().take(1200).collect::<String>()}));
+                }
+            } else {
+                for key in [
+                    "structuredContent",
+                    "results",
+                    "items",
+                    "content",
+                    "text",
+                    "data",
+                    "hits",
+                ] {
+                    if let Some(child) = map.get(key) {
+                        links(child, hits, limit, depth + 1);
+                    }
+                }
+            }
+        }
+        Value::String(text) => {
+            if let Ok(v @ (Value::Object(_) | Value::Array(_))) = serde_json::from_str(text) {
+                links(&v, hits, limit, depth + 1);
+            } else {
+                for word in text.split_whitespace() {
+                    let url = word
+                        .rsplit("](")
+                        .next()
+                        .unwrap_or(word)
+                        .trim_matches(['<', '>', '(', ')', ',', '.']);
+                    if url.starts_with("https://") || url.starts_with("http://") {
+                        links(&json!({"url":url}), hits, limit, depth + 1);
+                    }
+                    if hits.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
 }

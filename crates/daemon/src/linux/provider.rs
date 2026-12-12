@@ -138,11 +138,19 @@ fn simplify(body: &mut Value) -> bool {
     }
     false
 }
+pub(super) trait Sink: Send {
+    fn fragment(&mut self, event: Value) -> impl std::future::Future<Output = Result<()>> + Send;
+}
+impl Sink for () {
+    async fn fragment(&mut self, _event: Value) -> Result<()> {
+        Ok(())
+    }
+}
 pub(super) async fn complete(
     model: &Model,
     messages: &[Value],
     tools: &[Value],
-    emit: impl AsyncFnMut(Value) -> Result<()>,
+    emit: &mut impl Sink,
 ) -> Result<Reply> {
     let route = match model.provider.as_str() {
         "openai_compatible" => "chat/completions",

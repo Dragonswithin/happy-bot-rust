@@ -1070,3 +1070,6 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
     d.post("/ui", json!({"changes":{"robot_style":"pip"}}), 409);
     assert_eq!(fs::read(&path).unwrap(), br#"{"history_days":0}"#);
 }
+
+#[path = "contract/turns.rs"]
+mod turns;

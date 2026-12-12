@@ -360,7 +360,7 @@ impl Stream {
 async fn dispatch(
     stream: &mut Stream,
     data: &mut Vec<u8>,
-    emit: &mut impl AsyncFnMut(Value) -> Result<()>,
+    emit: &mut impl super::Sink,
 ) -> Result<()> {
     let bytes = data.trim_ascii();
     if bytes == b"[DONE]" {
@@ -369,7 +369,7 @@ async fn dispatch(
     } else if !bytes.is_empty() {
         let v: Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
         if let Some(event) = stream.piece(v)? {
-            emit(event).await?;
+            emit.fragment(event).await?;
         }
     }
     data.clear();
@@ -378,7 +378,7 @@ async fn dispatch(
 pub(super) async fn consume(
     mut res: reqwest::Response,
     model: &Model,
-    mut emit: impl AsyncFnMut(Value) -> Result<()>,
+    emit: &mut impl super::Sink,
 ) -> Result<Reply> {
     let mut stream = Stream::default();
     let mut event = Vec::new();
@@ -390,7 +390,7 @@ pub(super) async fn consume(
         .is_some_and(|v| v.as_bytes().starts_with(b"application/json"))
     {
         event = network::read(res, MAX_TOTAL).await?;
-        dispatch(&mut stream, &mut event, &mut emit).await?;
+        dispatch(&mut stream, &mut event, emit).await?;
     } else {
         while let Some(chunk) = res.chunk().await.map_err(network::unreachable)? {
             total += chunk.len();
@@ -404,7 +404,7 @@ pub(super) async fn consume(
                 }
                 let bytes = line.trim_ascii();
                 if bytes.is_empty() {
-                    dispatch(&mut stream, &mut event, &mut emit).await?;
+                    dispatch(&mut stream, &mut event, emit).await?;
                     if stream.done {
                         return stream.reply(model);
                     }
@@ -415,7 +415,7 @@ pub(super) async fn consume(
                     event.extend_from_slice(raw);
                 } else if bytes.starts_with(b"{") {
                     event.extend_from_slice(bytes);
-                    dispatch(&mut stream, &mut event, &mut emit).await?;
+                    dispatch(&mut stream, &mut event, emit).await?;
                 }
                 line.clear();
             }
@@ -424,7 +424,7 @@ pub(super) async fn consume(
             let raw = line.trim_ascii();
             event.extend_from_slice(raw.strip_prefix(b"data:").unwrap_or(raw));
         }
-        dispatch(&mut stream, &mut event, &mut emit).await?;
+        dispatch(&mut stream, &mut event, emit).await?;
     }
     stream.reply(model)
 }

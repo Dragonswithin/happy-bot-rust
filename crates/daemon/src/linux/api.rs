@@ -103,6 +103,11 @@ impl Fault {
         )
     }
 }
+impl From<happy_bot_core::search::Problem> for Fault {
+    fn from(e: happy_bot_core::search::Problem) -> Self {
+        Self::new(e.code, e.error)
+    }
+}
 pub(super) fn ok() -> Value {
     json!({"ok":true})
 }
@@ -130,6 +135,28 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             | "/history/clear"
             | "/chat/viewing",
         ) => blocking(move || super::history::route(&s, &r)).await,
+        ("POST", "/ask") => return super::assistant::ask(s, r),
+        ("POST", "/approve") => s.gate.resolve(&r),
+        ("POST", "/attachments/preview") => super::attachments::load(&s, &r.body["paths"])
+            .await
+            .map(|files| json!({"ok":true,"items":files.previews})),
+        ("GET", "/context/usage") => blocking(move || super::context::preview(&s, &r)).await,
+        ("GET", "/models/presets" | "/models/thinking")
+        | (
+            "POST",
+            "/models/probe" | "/models/discover" | "/models/own-server" | "/models/use"
+            | "/models/test" | "/models/check",
+        ) => super::models::route(&s, &r).await,
+        ("GET", "/search/web") => {
+            super::search::web(&s, r.arg("q"), r.arg("limit").parse().unwrap_or(8))
+                .await
+                .map(|mut hits| {
+                    for hit in &mut hits {
+                        hit["location"] = hit["url"].clone();
+                    }
+                    json!({"ok":true,"hits":hits,"query":r.arg("q")})
+                })
+        }
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await

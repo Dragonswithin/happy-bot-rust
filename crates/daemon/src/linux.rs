@@ -10,12 +10,19 @@
 mod accounting;
 mod actions;
 mod api;
+mod assistant;
+mod attachments;
+mod context;
 mod history;
+mod models;
 mod network;
+mod permissions;
 mod preferences;
+mod process;
 mod provider;
 mod search;
 mod store;
+mod tools;
 use axum::{
     Router,
     body::Body,
@@ -36,6 +43,7 @@ pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + S
 
 struct Session {
     archive: history::Archive,
+    gate: Arc<permissions::Gate>,
     settings: std::result::Result<preferences::Profile, String>,
     state: SessionState,
     token: String,
@@ -258,6 +266,7 @@ async fn serve() -> Result<()> {
         },
         token: make_token()?,
         archive: Default::default(),
+        gate: Default::default(),
         recent: Default::default(),
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
     };
@@ -341,6 +350,7 @@ mod tests {
         let session = Session {
             settings: preferences::Profile::load(&home.path().join("config.json"), home.path()),
             archive: Default::default(),
+            gate: Default::default(),
             recent: Default::default(),
             hosts: [addr.to_string(), format!("localhost:{}", addr.port())],
             token: "test".into(),

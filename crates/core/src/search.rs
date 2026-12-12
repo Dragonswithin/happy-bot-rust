@@ -41,6 +41,7 @@ pub enum Backend {
     Folders,
     Stdio,
     Http,
+    Searxng,
 }
 
 pub struct Source<'a> {
@@ -53,6 +54,9 @@ pub struct Source<'a> {
 impl<'a> Source<'a> {
     pub fn files(config: &'a Config) -> Outcome<Self> {
         Self::inspect(config, "file_search")
+    }
+    pub fn web(config: &'a Config) -> Outcome<Self> {
+        Self::inspect(config, "web_search")
     }
     fn inspect(config: &'a Config, name: &str) -> Outcome<Self> {
         let role = config.roles.get(name).ok_or(Problem::new(
@@ -110,8 +114,26 @@ impl<'a> Source<'a> {
             .is_some_and(|v| v == "happy-bot")
         {
             match server.args.as_slice() {
+                [cmd, option, address]
+                    if name == "web_search"
+                        && cmd == "web-search-serve"
+                        && option == "--searxng"
+                        && role.tool == "search"
+                        && role.query_argument == "query"
+                        && url::Url::parse(address).is_ok_and(|u| {
+                            matches!(u.scheme(), "http" | "https")
+                                && u.has_host()
+                                && u.password().is_none()
+                                && u.username().is_empty()
+                                && u.fragment().is_none()
+                                && u.query().is_none()
+                        }) =>
+                {
+                    Backend::Searxng
+                }
                 [cmd, option, index]
-                    if cmd == "file-index-serve"
+                    if name == "file_search"
+                        && cmd == "file-index-serve"
                         && option == "--index"
                         && role.tool == "find_files"
                         && role.query_argument == "query" =>

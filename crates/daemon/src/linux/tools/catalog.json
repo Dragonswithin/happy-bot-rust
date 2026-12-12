@@ -1,0 +1,4417 @@
+{
+  "current_time": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Current local date, time and time zone.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "active_window": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Identify which window has keyboard focus. Use ui_snapshot with the title for requests about a named window or dialog.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "list_windows": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Find open application windows and their IDs, titles, positions and focus state. For a dialog's contents or progress, inspect its ID with ui_snapshot.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "clipboard_text": {
+    "group": "observe",
+    "risk": "read",
+    "description": "The text currently on the user's clipboard. For what was copied before it, use clipboard_history.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "system_info": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Host name, operating system, desktop, CPU count, memory and free disk space.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "list_directory": {
+    "group": "observe",
+    "risk": "read",
+    "description": "List a folder's entries with type, modification time and size.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum entries (default 100)"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "read_text_file": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Read text from a file, optionally starting at a line found by search_project.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+        },
+        "start_line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_chars": {
+          "type": "integer",
+          "description": "Default 8000, max 20000"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "disk_usage": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Read free space, capacity, or the mounted filesystem (its device and type) backing a path with scope='filesystem'. Use scope='folder' for sizes of a folder's immediate children.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "filesystem",
+            "folder"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "read_kde_setting": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Read one KDE configuration value. Copy the file, group, and key exactly, including capitalization and plural endings. A reference such as Windows/FocusPolicy in kwinrc means file 'kwinrc', group 'Windows', key 'FocusPolicy'.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "Exact KDE configuration filename"
+        },
+        "group": {
+          "type": "string",
+          "description": "Exact text of the group before the slash"
+        },
+        "key": {
+          "type": "string",
+          "description": "Exact text of the key after the slash"
+        }
+      },
+      "required": [
+        "file",
+        "group",
+        "key"
+      ]
+    }
+  },
+  "undo_change": {
+    "group": "observe",
+    "risk": "change",
+    "description": "Undo a change the assistant made: by default the most recent one not yet undone, or the one with the given id from recent_activity. Works for moving, copying, creating, replacing and appending to files, new folders, trashing, volume, colour scheme, KDE settings, the clipboard and window placement. Call it once per change to step further back.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Optional id from recent_activity"
+        }
+      },
+      "required": []
+    }
+  },
+  "tool_usage": {
+    "group": "observe",
+    "risk": "read",
+    "description": "How often each kind of change ran, failed or was declined since login, most used first, and which call failed last.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "recent_activity": {
+    "group": "observe",
+    "risk": "read",
+    "description": "What the assistant actually did since the user logged in, from its action log (including actions that failed and actions the user declined), and which changes can still be undone. Use it to answer 'what did you do?' instead of relying on memory.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Default 20, max 50"
+        },
+        "since": {
+          "type": "string",
+          "description": "Only actions at or after this ISO time, for example 2026-11-23T00:00"
+        }
+      },
+      "required": []
+    }
+  },
+  "clipboard_history": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Earlier clipboard entries, newest first.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Default 10, max 20"
+        }
+      },
+      "required": []
+    }
+  },
+  "selected_text": {
+    "group": "observe",
+    "risk": "read",
+    "description": "The text the user has highlighted (selected) in any application right now.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "private": true
+  },
+  "remember": {
+    "group": "observe",
+    "risk": "danger",
+    "description": "Save a fact for future requests only when the user explicitly asks to remember it.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "fact": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fact"
+      ]
+    },
+    "private": true
+  },
+  "forget": {
+    "group": "observe",
+    "risk": "danger",
+    "description": "Delete saved facts matching the phrase when the user explicitly asks to forget them.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "about": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "about"
+      ]
+    },
+    "private": true
+  },
+  "recall": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Read the saved facts the user asked Happy Bot to remember.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "private": true
+  },
+  "search_project": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Find literal text or code inside the user's chosen project directory. Returns filenames, line numbers and excerpts. Omit folder to use the selected workspace.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  "recent_files": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Files the user opened or saved recently, newest first ('where did I save…').",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "contains": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "browser_bookmarks": {
+    "group": "observe",
+    "risk": "read",
+    "description": "The user's browser bookmarks (Chromium-family and Firefox) matching some words.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "contains": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "file_origin": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Where a downloaded file came from (the web address it was downloaded from).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "read_web_page": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Fetch a public web page or PDF by its address and read its text, to summarise it or answer from it.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ]
+    }
+  },
+  "search_documents": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Search the user's own documents (the folders they chose for Happy Bot's document index) by meaning and read the passages that match: notes, letters, quotes, manuals, reports. Use it to answer questions about what their files say. Returns each passage with its file path; name the file you used.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "What to look for, in plain words"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Most passages to return (default 5, at most 8)"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  "search_photos": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Search the user's own photos and videos (their picture folders) by when and where they were taken, the camera, and folder or file names: such as 'Paris July 2023', 'videos last summer', 'iPhone 2021' or 'wedding'. It cannot see what is in a picture or who. Returns each photo's file name, date and place; the user sees the photos themselves under your answer.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Dates, places, camera or folder words"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Most photos to return (default 6, at most 12)"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  "make_picture": {
+    "group": "observe",
+    "risk": "change",
+    "description": "Make a picture from a description, or change existing pictures (edit). Write a clear, detailed prompt in English: subject, setting, style, colours, lighting, composition. The user sees the picture under your answer; describe it briefly rather than repeating the prompt. Family-safe pictures are on: do not make sexual, nude, gory or graphically violent pictures; say so instead.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "description": "What to draw, or for edit what to change"
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "square",
+            "wide",
+            "tall"
+          ],
+          "description": "square (default), wide (landscape) or tall (portrait)"
+        },
+        "edit": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Pictures to change instead of starting afresh: an id from an earlier make_picture result, or the path of a picture file the user attached"
+        },
+        "lettering": {
+          "type": "boolean",
+          "description": "True when the user asks for words in the picture (a caption, a sign, a title, a logo with a name); put the exact words in the prompt in quotes. Otherwise omit it, and stray text is kept out."
+        }
+      },
+      "required": [
+        "prompt"
+      ]
+    }
+  },
+  "calculate": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Calculate exactly: arithmetic, percentages, functions and statistics, unit and currency conversions, number bases, date arithmetic (\"3 weeks from friday\") and the time in another place. Use it for every calculation instead of working it out yourself; quote its result, and check how it read the expression. Currency answers name the exchange rates' date.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "expression": {
+          "type": "string",
+          "description": "Such as \"17.5% * 2340 USD to EUR\", \"sqrt(2) * 5 m to ft\", \"mean(3, 5, 10)\", \"days until 2026-12-25\""
+        }
+      },
+      "required": [
+        "expression"
+      ]
+    }
+  },
+  "weather": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Current weather and the next days' forecast, with sunrise and sunset, for a place.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string",
+          "description": "City, optionally ', Country'"
+        },
+        "days": {
+          "type": "integer",
+          "description": "1 to 7, default 3"
+        }
+      },
+      "required": [
+        "place"
+      ]
+    }
+  },
+  "find_place": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Find places by name or address on OpenStreetMap: the full address and a map link.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "A place name or address, with the town or country when known"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  "directions": {
+    "group": "observe",
+    "risk": "read",
+    "description": "Distance and travel time from one place to another by car, on foot or by bike, with a route the user can open on the map. Needs the start: ask the user if it is not known.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "destination": {
+          "type": "string",
+          "description": "A place name or address, with the town or country when known"
+        },
+        "start": {
+          "type": "string",
+          "description": "A place name or address, with the town or country when known"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "drive",
+            "walk",
+            "cycle"
+          ],
+          "description": "Default drive"
+        }
+      },
+      "required": [
+        "destination"
+      ]
+    }
+  },
+  "focus_window": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Bring a window to the front and give it keyboard focus.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "Pass the requested application or window title, or its ID from list_windows. Use 'current' only when the user refers to the active window."
+        }
+      },
+      "required": []
+    }
+  },
+  "close_window": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Ask a window to close, as if its close button were clicked, and report whether it closed or is still open (for example asking about unsaved work).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "Pass the requested application or window title, or its ID from list_windows. Use 'current' only when the user refers to the active window."
+        }
+      },
+      "required": []
+    }
+  },
+  "arrange_window": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Place a window on its current or another display. Pass the requested display connector in screen and position in layout in the same call. Supports halves, quarters, maximize, center and restore. For fullscreen use set_window_state. For side-by-side windows, call once per window.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "Pass the requested application or window title, or its ID from list_windows. Use 'current' only when the user refers to the active window."
+        },
+        "layout": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "top",
+            "bottom",
+            "top-left",
+            "top-right",
+            "bottom-left",
+            "bottom-right",
+            "maximize",
+            "center",
+            "restore"
+          ]
+        },
+        "screen": {
+          "type": "string",
+          "description": "Target connector from the request or list_displays. Omit to stay on the current output."
+        }
+      },
+      "required": [
+        "layout"
+      ]
+    }
+  },
+  "move_resize_window": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Set a window's exact position and size in pixels. Omitted values stay as they are.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "Pass the requested application or window title, or its ID from list_windows. Use 'current' only when the user refers to the active window."
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        }
+      },
+      "required": []
+    }
+  },
+  "set_window_state": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Enter or exit fullscreen (fullscreen: true or false), minimize or restore a window, set keep-above, or send it to a virtual desktop (numbered from 1).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "Pass the requested application or window title, or its ID from list_windows. Use 'current' only when the user refers to the active window."
+        },
+        "minimized": {
+          "type": "boolean"
+        },
+        "fullscreen": {
+          "type": "boolean"
+        },
+        "keep_above": {
+          "type": "boolean"
+        },
+        "desktop": {
+          "type": "integer"
+        }
+      },
+      "required": []
+    }
+  },
+  "list_workspaces": {
+    "group": "windows",
+    "risk": "read",
+    "description": "Virtual desktops and activities, and which are current.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "desktop_action": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Manage Plasma virtual desktops. To add a desktop, use action=create with its new name. Creation keeps the current desktop selected and preserves all existing desktops.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "switch",
+            "create",
+            "rename",
+            "remove"
+          ]
+        },
+        "desktop": {
+          "type": "string",
+          "description": "For switch, rename or remove only. Exact existing name or number from list_workspaces. For 'rename my Work desktop to Office', pass desktop 'Work' and name 'Office'."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name for the additional desktop (create) or replacement name (rename)."
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  "activity_action": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Switch to or create a Plasma activity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "switch",
+            "create"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "name"
+      ]
+    }
+  },
+  "find_window_with_text": {
+    "group": "windows",
+    "risk": "read",
+    "description": "Find the open window that shows some text (in its title or its contents), for example 'the window with the invoice'.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  "show_desktop": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Set Plasma's Show Desktop mode. Pass show: true to reveal the desktop and hide the windows. Pass show: false to leave the desktop view and bring the windows back.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "show": {
+          "type": "boolean",
+          "description": "True shows the desktop. False restores the windows."
+        }
+      },
+      "required": [
+        "show"
+      ]
+    }
+  },
+  "close_other_windows": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Close every window except those of the named applications.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "keep": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "keep"
+      ]
+    }
+  },
+  "list_panels": {
+    "group": "windows",
+    "risk": "read",
+    "description": "List the desktop's panels: which edge each is on, alignment, thickness, floating, auto-hide and length. Use this before change_panel.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "change_panel": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Move a panel to another screen edge or change how it looks or hides, the way Plasma's own panel settings do; applies at once, with no restart. Never edit Plasma's configuration files for this. The result says what Plasma shows afterwards.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "panel": {
+          "type": "string",
+          "description": "The panel's id from list_panels; optional with one panel"
+        },
+        "location": {
+          "type": "string",
+          "enum": [
+            "top",
+            "bottom",
+            "left",
+            "right"
+          ],
+          "description": "The screen edge"
+        },
+        "alignment": {
+          "type": "string",
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "height": {
+          "type": "integer",
+          "description": "Thickness in pixels, 16 to 200"
+        },
+        "floating": {
+          "type": "boolean",
+          "description": "Float the panel away from the screen edge"
+        },
+        "hiding": {
+          "type": "string",
+          "enum": [
+            "none",
+            "autohide",
+            "dodgewindows",
+            "windowsgobelow"
+          ],
+          "description": "none, autohide, dodgewindows (hide when a window covers it) or windowsgobelow"
+        },
+        "lengthMode": {
+          "type": "string",
+          "enum": [
+            "fill",
+            "fit",
+            "custom"
+          ],
+          "description": "fill the whole edge, fit its widgets, or a custom length"
+        }
+      },
+      "required": []
+    }
+  },
+  "list_widgets": {
+    "group": "windows",
+    "risk": "read",
+    "description": "List the Plasma widgets on the desktop and the panels (with ids), and the widgets Plasma can add: KDE ships many (weather report, clocks, notes, calculator, system monitors). Check here before installing anything for the desktop.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "string",
+          "description": "Only widgets whose id or name contains this"
+        }
+      },
+      "required": []
+    }
+  },
+  "add_widget": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Add a Plasma widget to a screen's desktop (default: the first screen) or a panel. For the weather widget give place (the user's town, with state or country when known) to set its location.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "widget": {
+          "type": "string",
+          "description": "Plugin ID from list_widgets or the widget's full name (for example, 'Analog Clock'). Preserve qualifiers such as analog or digital."
+        },
+        "screen": {
+          "type": "integer",
+          "description": "Screen number for the desktop, 0 is the first"
+        },
+        "panel": {
+          "type": "string",
+          "description": "A panel id from list_panels, to add it there instead"
+        },
+        "place": {
+          "type": "string",
+          "description": "Weather widget only: the town, e.g. \"Portland, OR\""
+        },
+        "settings": {
+          "type": "object",
+          "description": "Map exact case-sensitive setting names to values. A bare key uses General. Preserve a key supplied by the user verbatim. Use Group/key for an explicit group."
+        }
+      },
+      "required": [
+        "widget"
+      ]
+    }
+  },
+  "configure_widget": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Change a Plasma widget's settings, set a weather widget's place, or open its settings window for the user (open_settings).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The widget id from list_widgets"
+        },
+        "settings": {
+          "type": "object",
+          "description": "Map exact case-sensitive setting names to values. A bare key uses General. Preserve a key supplied by the user verbatim. Use Group/key for an explicit group."
+        },
+        "place": {
+          "type": "string",
+          "description": "Weather widget only: the town"
+        },
+        "open_settings": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "remove_widget": {
+    "group": "windows",
+    "risk": "danger",
+    "description": "Remove a Plasma widget from the desktop or a panel; its settings go with it.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The widget id from list_widgets"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "save_layout": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Remember where the open windows are as a named layout (optionally only some apps).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "apps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "restore_layout": {
+    "group": "windows",
+    "risk": "change",
+    "description": "Put windows back as a saved layout had them.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "list_layouts": {
+    "group": "windows",
+    "risk": "read",
+    "description": "The saved window layouts.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "delete_layout": {
+    "group": "windows",
+    "risk": "danger",
+    "description": "Delete a saved window layout.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "ui_snapshot": {
+    "group": "gui",
+    "risk": "read",
+    "description": "Inspect a named on-screen window or dialog, including its prompts, expected input formats, status, progress, errors, and labeled controls. Supply its title or window ID. Use the returned refs to read full text or act on a control, and snapshot again after a change.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "The window title or app name from the user's request, or its KWin ID. Use 'current' for an unnamed focused window."
+        },
+        "query": {
+          "type": "string",
+          "description": "Find controls by label (including hidden controls), or by a visible role or displayed value such as 'status bar' or '50%'."
+        }
+      },
+      "required": []
+    },
+    "private": true,
+    "allow_repeated_calls": true
+  },
+  "ui_press": {
+    "group": "gui",
+    "risk": "change",
+    "description": "Press a button, menu entry, tab, link, check box or list item in a window.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string",
+          "description": "A ref such as e12 from ui_snapshot, or the control's visible label"
+        },
+        "window": {
+          "type": "string",
+          "description": "The window title or app name from the user's request, or its KWin ID. Use 'current' for an unnamed focused window."
+        }
+      },
+      "required": [
+        "element"
+      ]
+    }
+  },
+  "ui_set_text": {
+    "group": "gui",
+    "risk": "change",
+    "description": "Replace the contents of a text field or editor in a window. For the fields of a form on a web page in a browser, use fill_form.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string",
+          "description": "A ref such as e12 from ui_snapshot, or the control's visible label"
+        },
+        "text": {
+          "type": "string"
+        },
+        "window": {
+          "type": "string",
+          "description": "The window title or app name from the user's request, or its KWin ID. Use 'current' for an unnamed focused window."
+        }
+      },
+      "required": [
+        "element",
+        "text"
+      ]
+    }
+  },
+  "ui_get_text": {
+    "group": "gui",
+    "risk": "read",
+    "description": "Read the full text of a field, editor, label or other control.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "element": {
+          "type": "string",
+          "description": "A ref such as e12 from ui_snapshot, or the control's visible label"
+        },
+        "window": {
+          "type": "string",
+          "description": "The window title or app name from the user's request, or its KWin ID. Use 'current' for an unnamed focused window."
+        }
+      },
+      "required": [
+        "element"
+      ]
+    },
+    "private": true,
+    "allow_repeated_calls": true
+  },
+  "press_keys": {
+    "group": "gui",
+    "risk": "change",
+    "description": "Press keys in a window, as on the keyboard: a shortcut such as 'ctrl+s', or 'Return', 'Tab', 'Escape', 'alt+F4'. The receipt confirms key delivery. Verify any claimed app outcome separately.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Each item is pressed and released before the next. Send Ctrl+S as one item ['ctrl+s']. Use separate items for successive shortcuts."
+        },
+        "window": {
+          "type": "string",
+          "description": "The window title or app name from the user's request, or its KWin ID. Use 'current' for an unnamed focused window."
+        }
+      },
+      "required": [
+        "keys"
+      ]
+    }
+  },
+  "type_text": {
+    "group": "gui",
+    "risk": "change",
+    "description": "Type text at the cursor of an existing window. Pass the requested window title and call this directly; it brings the target into focus. Successful delivery completes an insertion. Preserve surrounding text. Prefer ui_set_text when asked to replace a named field. Typing into a field of a web page asks the user first; for a form on a page, use fill_form.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "window": {
+          "type": "string",
+          "description": "The window title or app name from the user's request, or its KWin ID. Use 'current' for an unnamed focused window."
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  "take_screenshot": {
+    "group": "gui",
+    "risk": "change",
+    "description": "Take a screenshot of the whole screen, the active window, or an area the user drags, saved in Pictures/Screenshots. Pass the file to text_from_image to read text from it.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "area": {
+          "type": "string",
+          "enum": [
+            "screen",
+            "window",
+            "region"
+          ]
+        }
+      },
+      "required": []
+    }
+  },
+  "record_screen": {
+    "group": "gui",
+    "risk": "change",
+    "description": "Open the screen recorder for the screen, a window or an area; the user stops it.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "area": {
+          "type": "string",
+          "enum": [
+            "screen",
+            "window",
+            "region"
+          ]
+        }
+      },
+      "required": []
+    }
+  },
+  "pick_color": {
+    "group": "gui",
+    "risk": "change",
+    "description": "Let the user click anywhere on screen and return that point's colour as #rrggbb.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "list_applications": {
+    "group": "apps",
+    "risk": "read",
+    "description": "Find launchable applications by their desktop menu entries. To check package availability and installed copies, use search_software. For local inventory, use search_software with installed_only=true. For removal commands, use operation=remove.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "launch_application": {
+    "group": "apps",
+    "risk": "change",
+    "description": "Start an installed application by name when the user asks to open or launch it. For questions about which app is installed or what it does, use list_applications.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "open_folder": {
+    "group": "apps",
+    "risk": "change",
+    "description": "Show a folder, or a file selected inside its folder, in the file manager (Dolphin).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Use the absolute path exactly as provided. A path starting with / is already rooted. Use ~ for the user's home."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "open_terminal": {
+    "group": "apps",
+    "risk": "change",
+    "description": "Open a terminal window in a folder for the user to work in.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "open_location": {
+    "group": "apps",
+    "risk": "change",
+    "description": "Open a file or folder with its default application, or a web link in the browser.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "location": {
+          "type": "string",
+          "description": "Absolute path, ~ path, or http(s) URL"
+        }
+      },
+      "required": [
+        "location"
+      ]
+    }
+  },
+  "verify_app_install": {
+    "group": "apps",
+    "risk": "read",
+    "description": "Check an application's installed status and whether it has a visible Plasma launcher entry. Use this to diagnose a missing launcher or find the installed executable path.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The application's name, for example 'Ladybird'"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "refresh_app_menu": {
+    "group": "apps",
+    "risk": "change",
+    "description": "Rebuild the menu index of existing desktop entries. Cannot create a missing launcher. Changes the session cache and may restart the Plasma panel.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The application's name, for example 'Ladybird'"
+        }
+      },
+      "required": []
+    }
+  },
+  "default_applications": {
+    "group": "apps",
+    "risk": "read",
+    "description": "Which application opens each kind of thing (browser, email, PDF, images, ...).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "set_default_application": {
+    "group": "apps",
+    "risk": "change",
+    "description": "Make an application the default for a kind of thing, for example the default browser.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "browser, email, pdf, images, music, video, text, folders, or a MIME type"
+        },
+        "application": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "application"
+      ]
+    }
+  },
+  "list_autostart": {
+    "group": "apps",
+    "risk": "read",
+    "description": "List app startup entries for desktop login, including enabled and disabled autostart entries. Use this to answer which apps are set to run at sign-in.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "add_autostart": {
+    "group": "apps",
+    "risk": "change",
+    "description": "Start an application automatically at login.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "application"
+      ]
+    }
+  },
+  "remove_autostart": {
+    "group": "apps",
+    "risk": "danger",
+    "description": "Stop an application from starting at login (its entry goes to the trash).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "entry": {
+          "type": "string",
+          "description": "Name of the entry from list_autostart"
+        }
+      },
+      "required": [
+        "entry"
+      ]
+    }
+  },
+  "search_software": {
+    "group": "apps",
+    "risk": "read",
+    "description": "Find installed packages and available distribution, AUR and Flatpak software. Use operation=commands for executable paths provided by installed packages. For installed versus available, omit installed_only or set it to false to check both in one lookup. For a removal, use operation=remove with the package name or launcher ID to read its local removal command. For an installation, use operation=install. To request approval, call run_in_terminal with the matching command to start the approval workflow. For a lookup only, report the results. After installing an app use verify_app_install.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "inspect",
+            "commands",
+            "install",
+            "remove"
+          ],
+          "description": "Default inspect returns package facts. Select install or remove to obtain commands for a requested change."
+        },
+        "installed_only": {
+          "type": "boolean",
+          "description": "True limits inspection to local installations. Removal already uses this scope. False (default) checks installed copies and available software sources."
+        },
+        "cached_distribution_only": {
+          "type": "boolean",
+          "description": "Check local installations and the exact package in the cached distribution catalog, without refreshing or contacting online sources. Installed-only takes precedence."
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  "check_updates": {
+    "group": "apps",
+    "risk": "read",
+    "description": "List pending package updates and versions for Flatpak apps, distribution packages or the AUR. Reports unavailable sources and restart requirements. Read-only.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "all",
+            "distribution",
+            "AUR",
+            "Flatpak"
+          ],
+          "description": "Check only this source. Defaults to all."
+        },
+        "include_update_command": {
+          "type": "boolean",
+          "description": "For an all-source check, include the command to apply pending updates."
+        }
+      },
+      "required": []
+    }
+  },
+  "recent_updates": {
+    "group": "apps",
+    "risk": "read",
+    "description": "Read package history to find when an app was installed, upgraded, or removed, or show what the last system update changed and whether a reboot is needed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string",
+          "description": "Package or app name for its dated history."
+        }
+      },
+      "required": []
+    }
+  },
+  "flatpak_permissions": {
+    "group": "apps",
+    "risk": "read",
+    "description": "Check what files and folders an installed Flatpak app can read or write, and whether it has network or device access. A directory listing cannot determine app permissions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "description": "Flatpak application ID, for example org.kde.krita."
+        }
+      },
+      "required": [
+        "app"
+      ]
+    }
+  },
+  "set_flatpak_permission": {
+    "group": "apps",
+    "risk": "change",
+    "description": "Grant or remove one Flatpak permission for an app, for this user only (--reset restores its defaults).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string",
+          "description": "One complete Flatpak override option, including the leading --. For example, --share=network grants network access and --unshare=network removes it.",
+          "pattern": "^(--(?:no)?filesystem=[^\\s;]+|--(?:un)?share=(?:network|ipc)|--(?:no)?socket=[a-z-]+|--(?:no)?device=[a-z]+|--reset)$"
+        }
+      },
+      "required": [
+        "app",
+        "permission"
+      ]
+    }
+  },
+  "firmware_updates": {
+    "group": "apps",
+    "risk": "read",
+    "description": "Firmware updates available for this computer's devices.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "get_volume": {
+    "group": "system",
+    "risk": "read",
+    "description": "Current output volume and whether sound is muted.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "set_volume": {
+    "group": "system",
+    "risk": "change",
+    "description": "Change the output volume or mute state. Supply only the fields the user asks to change.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "percent": {
+          "type": "number",
+          "description": "0 to 150. Omit to keep the volume."
+        },
+        "mute": {
+          "type": "boolean",
+          "description": "True mutes and false unmutes. Omit for a volume-only request to preserve the current mute state."
+        }
+      },
+      "required": []
+    }
+  },
+  "media_control": {
+    "group": "system",
+    "risk": "change",
+    "description": "Control the media player running on this computer: play_pause, play, pause, stop, next, previous. A speaker or TV in a room of the home is a smart-home device: use home_control.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "play_pause",
+            "play",
+            "pause",
+            "stop",
+            "next",
+            "previous"
+          ]
+        },
+        "player": {
+          "type": "string",
+          "description": "Part of the player name, if several run"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  "list_wifi_networks": {
+    "group": "system",
+    "risk": "read",
+    "description": "Wi-Fi networks in range with signal and security; the connected one is starred.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "connect_wifi": {
+    "group": "system",
+    "risk": "change",
+    "description": "Connect to a Wi-Fi network by name. Give the password only for a network that has not been used before.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "ssid": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ssid"
+      ]
+    }
+  },
+  "set_radio": {
+    "group": "system",
+    "risk": "change",
+    "description": "Turn one radio, Wi-Fi or Bluetooth, on or off. Change only radios the user asks to switch. If asked to leave a radio on or off, skip it. Use two calls only when both radios are explicitly requested to change.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "radio": {
+          "type": "string",
+          "enum": [
+            "wifi",
+            "bluetooth"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "radio",
+        "enabled"
+      ]
+    }
+  },
+  "list_displays": {
+    "group": "system",
+    "risk": "read",
+    "description": "Connected displays: name, on or off, resolution, refresh rate, scale, which is primary.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "configure_displays": {
+    "group": "system",
+    "risk": "change",
+    "description": "Turn displays on or off by name. To use only an external monitor, enable it and disable the others.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "enable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "disable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": []
+    }
+  },
+  "set_display_mode": {
+    "group": "system",
+    "risk": "change",
+    "description": "Change one display's scale (1.25 is 125%), resolution and refresh rate, or rotation, as the Display settings page does. list_displays names the displays.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "display": {
+          "type": "string"
+        },
+        "scale": {
+          "type": "number"
+        },
+        "resolution": {
+          "type": "string",
+          "description": "WIDTHxHEIGHT, such as 2560x1440"
+        },
+        "refresh_rate": {
+          "type": "number",
+          "description": "Hz"
+        },
+        "rotation": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "left",
+            "inverted",
+            "right"
+          ]
+        }
+      },
+      "required": []
+    }
+  },
+  "list_color_schemes": {
+    "group": "system",
+    "risk": "read",
+    "description": "The current Plasma colour scheme and the installed ones.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "set_color_scheme": {
+    "group": "system",
+    "risk": "change",
+    "description": "Switch the Plasma colour scheme, for example BreezeDark for dark mode or BreezeLight for light mode.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "scheme": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scheme"
+      ]
+    }
+  },
+  "write_kde_setting": {
+    "group": "system",
+    "risk": "change",
+    "description": "Write one KDE configuration value outside the KDE settings schemas (kwriteconfig6). For a known desktop setting, use change_desktop_setting. Read an outside-schema key first with read_kde_setting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "file",
+        "group",
+        "key",
+        "value"
+      ]
+    }
+  },
+  "set_clipboard": {
+    "group": "system",
+    "risk": "change",
+    "description": "Put text on the clipboard.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  "send_notification": {
+    "group": "system",
+    "risk": "change",
+    "description": "Show a desktop notification.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ]
+    }
+  },
+  "session_action": {
+    "group": "system",
+    "risk": "change",
+    "description": "Lock the screen, suspend, log out, restart or shut down the computer.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "lock",
+            "suspend",
+            "logout",
+            "restart",
+            "shutdown"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  "dbus_call": {
+    "group": "system",
+    "risk": "change",
+    "description": "Call a D-Bus method on the session or system bus for desktop features no other tool covers. Copy the full interface-qualified method exactly when supplied, even when its interface repeats the service name.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "bus": {
+          "type": "string",
+          "enum": [
+            "session",
+            "system"
+          ]
+        },
+        "service": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string",
+          "description": "Complete interface and member, e.g. org.kde.KWin.showDesktop"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": [
+        "service",
+        "path",
+        "method"
+      ]
+    }
+  },
+  "play_music": {
+    "group": "system",
+    "risk": "change",
+    "description": "Play music from the user's Music folder matching an artist, album, song or folder name, in their default player.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  "make_playlist": {
+    "group": "system",
+    "risk": "change",
+    "description": "Save a playlist (.m3u in Music/Playlists) of the tracks matching several artists, albums, songs or folders.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "include"
+      ]
+    }
+  },
+  "download_media": {
+    "group": "system",
+    "risk": "change",
+    "description": "Download a video, or only its sound as MP3, from a web address into Downloads (with the user's yt-dlp).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "audio_only": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ]
+    }
+  },
+  "now_playing": {
+    "group": "system",
+    "risk": "read",
+    "description": "What each media player on this computer (including a connected phone) is playing: status, title, artist, album and position. A speaker or TV in a room of the home is a smart-home device: see home_devices.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "allow_repeated_calls": true
+  },
+  "seek_media": {
+    "group": "system",
+    "risk": "change",
+    "description": "Jump to a position in the playing track.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "position_seconds": {
+          "type": "number"
+        },
+        "player": {
+          "type": "string",
+          "description": "Part of the player's name; default is the first running player"
+        }
+      },
+      "required": [
+        "position_seconds"
+      ]
+    }
+  },
+  "list_audio_devices": {
+    "group": "system",
+    "risk": "read",
+    "description": "Sound outputs and inputs (which is the default) and the applications playing sound with their volume.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "set_default_audio_device": {
+    "group": "system",
+    "risk": "change",
+    "description": "Choose the default sound output (speakers, headphones, HDMI) or input (microphone).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "output",
+            "input"
+          ]
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of its name"
+        }
+      },
+      "required": [
+        "kind",
+        "device"
+      ]
+    }
+  },
+  "set_app_volume": {
+    "group": "system",
+    "risk": "change",
+    "description": "Set one application's volume or mute it, without changing the others.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "type": "string"
+        },
+        "percent": {
+          "type": "number"
+        },
+        "mute": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "application"
+      ]
+    }
+  },
+  "set_microphone_mute": {
+    "group": "system",
+    "risk": "change",
+    "description": "Mute or unmute the microphone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "mute": {
+          "type": [
+            "boolean",
+            "string"
+          ],
+          "description": "Boolean true mutes and boolean false unmutes. Use the string \"toggle\" to reverse the current state."
+        }
+      },
+      "required": [
+        "mute"
+      ]
+    }
+  },
+  "get_brightness": {
+    "group": "system",
+    "risk": "read",
+    "description": "The screen brightness in percent.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "set_brightness": {
+    "group": "system",
+    "risk": "change",
+    "description": "Set the screen brightness in percent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "percent": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "percent"
+      ]
+    }
+  },
+  "get_power_profile": {
+    "group": "system",
+    "risk": "read",
+    "description": "The power profile (power-saver, balanced, performance) and the ones available.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "set_power_profile": {
+    "group": "system",
+    "risk": "change",
+    "description": "Switch the power profile.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "enum": [
+            "power-saver",
+            "balanced",
+            "performance"
+          ]
+        }
+      },
+      "required": [
+        "profile"
+      ]
+    }
+  },
+  "set_night_light": {
+    "group": "system",
+    "risk": "change",
+    "description": "Turn night light (warmer screen colours in the evening) on or off.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    }
+  },
+  "do_not_disturb": {
+    "group": "system",
+    "risk": "change",
+    "description": "Silence notifications for some minutes ('quiet until 3pm': work out the minutes), or turn Do Not Disturb off with minutes 0.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "minutes": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "minutes"
+      ]
+    }
+  },
+  "battery_status": {
+    "group": "system",
+    "risk": "read",
+    "description": "Battery charge, whether it is charging, its health and the time left.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "set_wallpaper": {
+    "group": "system",
+    "risk": "change",
+    "description": "Set the desktop wallpaper: one picture or installed wallpaper package ('image'), or a slideshow of every picture in a folder ('folder'). It applies at once on every screen and checks that it took; no restart is needed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "description": "A picture file"
+        },
+        "folder": {
+          "type": "string",
+          "description": "A folder of pictures, for a slideshow"
+        },
+        "interval_minutes": {
+          "type": "number",
+          "description": "Slideshow only: minutes per picture"
+        }
+      },
+      "required": []
+    }
+  },
+  "wallpaper_choices": {
+    "group": "system",
+    "risk": "read",
+    "description": "Show the user the wallpapers on this computer as thumbnails they can click to set, one per wallpaper (KDE's packages and the user's wallpaper folders), with a button for KDE's Wallpaper settings. Use it whenever the user wants to see, browse or choose a wallpaper, instead of listing files. 'query' keeps those whose name has every word.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Words of a wallpaper's name (optional)"
+        }
+      },
+      "required": []
+    }
+  },
+  "set_accent_color": {
+    "group": "system",
+    "risk": "change",
+    "description": "Set the accent colour used for highlights.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string",
+          "description": "#rrggbb or a colour name"
+        }
+      },
+      "required": [
+        "color"
+      ]
+    }
+  },
+  "list_themes": {
+    "group": "system",
+    "risk": "read",
+    "description": "List installed icon, cursor, global and Plasma themes. Includes the active theme and available cursor theme descriptions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "cursor",
+            "global",
+            "plasma",
+            "icons"
+          ]
+        }
+      },
+      "required": []
+    }
+  },
+  "set_theme": {
+    "group": "system",
+    "risk": "change",
+    "description": "Switch the global theme (colours, Plasma style, icons and cursor together, such as Breeze Dark), the cursor theme, the Plasma (panel and widget) theme, or the icon theme.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "global",
+            "cursor",
+            "plasma",
+            "icons"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ]
+    }
+  },
+  "input_devices": {
+    "group": "system",
+    "risk": "read",
+    "description": "Mice and touchpads with their speed, natural scrolling and tap-to-click.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "set_input_device": {
+    "group": "system",
+    "risk": "change",
+    "description": "Change a mouse's or touchpad's speed, natural scrolling or tap-to-click.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "touchpad, mouse, or part of its name"
+        },
+        "pointer_speed": {
+          "type": "number",
+          "description": "-1 slowest to 1 fastest"
+        },
+        "natural_scroll": {
+          "type": "boolean"
+        },
+        "tap_to_click": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "device"
+      ]
+    }
+  },
+  "set_key_repeat": {
+    "group": "system",
+    "risk": "change",
+    "description": "Set how soon a held key starts repeating and how fast it repeats.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "delay_ms": {
+          "type": "number"
+        },
+        "rate": {
+          "type": "number"
+        }
+      },
+      "required": []
+    }
+  },
+  "keyboard_layouts": {
+    "group": "system",
+    "risk": "read",
+    "description": "The configured keyboard layouts and which one is active.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "set_keyboard_layout": {
+    "group": "system",
+    "risk": "change",
+    "description": "Switch to one of the configured keyboard layouts.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "layout": {
+          "type": "string",
+          "description": "Its name or short code, e.g. de"
+        }
+      },
+      "required": [
+        "layout"
+      ]
+    }
+  },
+  "list_drives": {
+    "group": "system",
+    "risk": "read",
+    "description": "Drives and partitions: size, label, connection transport (such as USB), removability and mount points.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "drive_action": {
+    "group": "system",
+    "risk": "change",
+    "description": "Mount, unmount or safely eject a removable drive (USB stick, external disk).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "mount",
+            "unmount",
+            "eject"
+          ]
+        },
+        "drive": {
+          "type": "string",
+          "description": "The exact /dev path or label from list_drives, without the size, removable status, or mount information"
+        }
+      },
+      "required": [
+        "action",
+        "drive"
+      ]
+    }
+  },
+  "printers": {
+    "group": "system",
+    "risk": "read",
+    "description": "Printers, which is the default, and waiting print jobs.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "allow_repeated_calls": true
+  },
+  "printer_action": {
+    "group": "system",
+    "risk": "change",
+    "description": "Make a printer the default, or cancel a print job (or all).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "set_default",
+            "cancel_job"
+          ]
+        },
+        "printer": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  "vpn_connections": {
+    "group": "system",
+    "risk": "read",
+    "description": "The VPN connections that are set up and which is connected.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "set_vpn": {
+    "group": "system",
+    "risk": "change",
+    "description": "Connect or disconnect a VPN profile, including a named network tunnel. Use vpn_connections to identify configured profiles when the name or type is unclear.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "connect": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "connect"
+      ]
+    }
+  },
+  "bluetooth_devices": {
+    "group": "system",
+    "risk": "read",
+    "description": "List Bluetooth accessories such as paired headphones, earbuds, mice, and keyboards, including pairing, connection, and battery level when reported.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "bluetooth_action": {
+    "group": "system",
+    "risk": "change",
+    "description": "Connect, disconnect or pair a Bluetooth device (headphones, mouse, phone) by name. Use bluetooth_devices to resolve unfamiliar names. Network tunnels use set_vpn.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "connect",
+            "disconnect",
+            "pair"
+          ]
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of its name"
+        }
+      },
+      "required": [
+        "action",
+        "device"
+      ]
+    }
+  },
+  "temperatures": {
+    "group": "system",
+    "risk": "read",
+    "description": "Read CPU, GPU, SSD, and other sensor temperatures and their configured warning and critical thresholds. Use this for temperature alert set points even if the drive is unmounted.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "allow_repeated_calls": true
+  },
+  "find_desktop_setting": {
+    "group": "system",
+    "risk": "read",
+    "description": "Find KDE settings by words (\"animation speed\", \"single click\", \"wobbly windows\", \"lock screen timeout\"): each with its file, group, key, allowed values and current value, from KDE's own settings descriptions, and the matching System Settings pages. Use before change_desktop_setting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "words"
+      ]
+    }
+  },
+  "change_desktop_setting": {
+    "group": "system",
+    "risk": "change",
+    "description": "Preferred for changing KDE settings described by KDE, including single-click opening in kdeglobals. Takes the file, group, key, and value directly when known. The value is checked, applied the way KDE applies it, and read back.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "file",
+        "group",
+        "key",
+        "value"
+      ]
+    }
+  },
+  "open_settings_page": {
+    "group": "system",
+    "risk": "change",
+    "description": "Open System Settings at a page (an id such as kcm_fonts from find_desktop_setting, or words such as \"power management\"), for settings no tool changes or for the user to finish.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "page"
+      ]
+    }
+  },
+  "write_text_file": {
+    "group": "files",
+    "risk": "change",
+    "description": "Create a new text file directly with mode='create'. Its missing parent folders are created automatically. To replace an existing file, use mode='replace'. A bare filename refers to the selected project.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+        },
+        "content": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "create",
+            "replace",
+            "append",
+            "upsert"
+          ],
+          "description": "Create a new file, replace an existing file only, or append to the end. Use upsert only when asked to create or replace."
+        }
+      },
+      "required": [
+        "path",
+        "content",
+        "mode"
+      ]
+    }
+  },
+  "edit_text_file": {
+    "group": "files",
+    "risk": "danger",
+    "description": "Edit one passage of an existing UTF-8 text or source file. Read the file first, then give an exact, unique match and the replacement. The edit can be undone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+        },
+        "old_text": {
+          "type": "string"
+        },
+        "new_text": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "replace"
+          ],
+          "description": "Optional. Replaces only the exact old passage."
+        }
+      },
+      "required": [
+        "path",
+        "old_text",
+        "new_text"
+      ]
+    }
+  },
+  "make_directory": {
+    "group": "files",
+    "risk": "change",
+    "description": "Create a folder, with any missing parent folders.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "move_path": {
+    "group": "files",
+    "risk": "change",
+    "description": "Move or rename a file or folder.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+        },
+        "destination": {
+          "type": "string",
+          "description": "New path, or an existing folder to put it in"
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Replace an existing file. Needs the user's approval."
+        }
+      },
+      "required": [
+        "source",
+        "destination"
+      ]
+    }
+  },
+  "copy_path": {
+    "group": "files",
+    "risk": "change",
+    "description": "Copy a file or folder.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+        },
+        "destination": {
+          "type": "string",
+          "description": "New path, or an existing folder to put it in"
+        },
+        "overwrite": {
+          "type": "boolean",
+          "description": "Replace an existing file. Needs the user's approval."
+        }
+      },
+      "required": [
+        "source",
+        "destination"
+      ]
+    }
+  },
+  "trash_path": {
+    "group": "files",
+    "risk": "danger",
+    "description": "Move a file or folder to the trash. This is how to delete something; it can be restored.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "rename_paths": {
+    "group": "files",
+    "risk": "danger",
+    "description": "Rename or move several files or folders in one step. Use this instead of move_path whenever more than one item changes name or place: the user sees the whole list of old and new names before anything changes. List every item with its full new path.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "renames": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "A filename or relative path in the selected project, or an absolute or ~/ path for a location the user specifies."
+              },
+              "destination": {
+                "type": "string",
+                "description": "New path, or an existing folder to put it in"
+              }
+            },
+            "required": [
+              "source",
+              "destination"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 200
+        }
+      },
+      "required": [
+        "renames"
+      ]
+    }
+  },
+  "create_archive": {
+    "group": "files",
+    "risk": "change",
+    "description": "Pack files and folders into a new .zip or .tar.gz archive.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "archive": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "paths",
+        "archive"
+      ]
+    }
+  },
+  "extract_archive": {
+    "group": "files",
+    "risk": "change",
+    "description": "Unpack a zip or tar archive into a new folder (default: beside it, named after it).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "archive": {
+          "type": "string"
+        },
+        "destination": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "archive"
+      ]
+    }
+  },
+  "list_archive": {
+    "group": "files",
+    "risk": "read",
+    "description": "List what is inside a zip or tar archive, optionally only names containing some text.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "archive": {
+          "type": "string"
+        },
+        "contains": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "archive"
+      ]
+    }
+  },
+  "convert_file": {
+    "group": "files",
+    "risk": "change",
+    "description": "Convert a picture, song or video to another format, as a new file.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string",
+          "description": "png, jpg, webp, pdf, mp3, flac, ogg, wav, mp4, mkv, webm, gif, ..."
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "to"
+      ]
+    }
+  },
+  "edit_images": {
+    "group": "files",
+    "risk": "change",
+    "description": "Resize, rotate or remove the hidden metadata (location, camera) of pictures, saving edited copies.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "resize": {
+          "type": "string",
+          "description": "50% or 1920x or 800x600"
+        },
+        "rotate": {
+          "type": "integer",
+          "enum": [
+            90,
+            180,
+            270,
+            -90
+          ],
+          "description": "Degrees clockwise: 90 turns the picture to the right, -90 or 270 to the left, 180 upside down"
+        },
+        "strip_metadata": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paths"
+      ]
+    }
+  },
+  "pdf_pages": {
+    "group": "files",
+    "risk": "change",
+    "description": "Merge PDFs into one, or save some pages of a PDF as a new PDF.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "extract"
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path": {
+          "type": "string"
+        },
+        "pages": {
+          "type": "string",
+          "description": "e.g. 1-3,5"
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "output"
+      ]
+    }
+  },
+  "find_duplicates": {
+    "group": "files",
+    "risk": "read",
+    "description": "Find files with identical contents in a folder (and its subfolders).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "folder"
+      ]
+    }
+  },
+  "find_files": {
+    "group": "files",
+    "risk": "read",
+    "description": "Find files in a folder by size, age and type: large files, old files, recent files.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "min_size_mb": {
+          "type": "number"
+        },
+        "older_than_days": {
+          "type": "number"
+        },
+        "newer_than_days": {
+          "type": "number"
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "folder"
+      ]
+    }
+  },
+  "list_trash": {
+    "group": "files",
+    "risk": "read",
+    "description": "What is in the trash, with where each item came from.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "contains": {
+          "type": "string"
+        },
+        "mount_point": {
+          "type": "string",
+          "description": "For a specific drive, supply its verified absolute mount point."
+        }
+      },
+      "required": []
+    }
+  },
+  "restore_from_trash": {
+    "group": "files",
+    "risk": "change",
+    "description": "Put a trashed item back where it came from.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "original_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "original_path"
+      ]
+    }
+  },
+  "compare": {
+    "group": "files",
+    "risk": "read",
+    "description": "Compare two files (show the differences) or two folders (what is only in one, what differs).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "first": {
+          "type": "string"
+        },
+        "second": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "first",
+        "second"
+      ]
+    }
+  },
+  "text_from_image": {
+    "group": "files",
+    "risk": "read",
+    "description": "Read the text in a picture or screenshot (OCR).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string",
+          "description": "eng (default), deu, ..."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "set_permissions": {
+    "group": "files",
+    "risk": "change",
+    "description": "Change who may read, change or run one of the user's files.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "description": "private, shared, executable, read-only, or octal like 640"
+        }
+      },
+      "required": [
+        "path",
+        "mode"
+      ]
+    }
+  },
+  "create_spreadsheet": {
+    "group": "files",
+    "risk": "change",
+    "description": "Make a spreadsheet file (.xlsx) from rows of data, optionally with a chart, in the user's office app. For references such as 'those costs', check earlier user messages for the original labels and amounts. A follow-up can clarify what earlier numbers mean. Prefer those user-supplied numbers over earlier assistant guesses. If required amounts are missing, ask before creating the file.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Also the file name"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array"
+          },
+          "description": "Start with the column headers, then one list of cells per row. Copy each item label and its numeric value from the user; the workbook title names the file. Keep labels and numeric amounts in separate cells, for example [[\"Category\",\"Amount\"],[\"Supplies\",12]]."
+        },
+        "chart": {
+          "type": "object",
+          "description": "{\"type\": line|column|bar|area|pie, \"title\"}: charts every numeric column against the first column"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string",
+          "description": "Omit to save in this chat's selected project, or in Documents when there is no project. Give a project-relative subfolder or an explicit full path to save elsewhere."
+        },
+        "open": {
+          "type": "boolean",
+          "description": "Open it afterwards (default true)"
+        }
+      },
+      "required": [
+        "title",
+        "rows"
+      ]
+    }
+  },
+  "create_document": {
+    "group": "files",
+    "risk": "change",
+    "description": "Make a document file (.docx) from Markdown text (headings, bold, italic, lists, tables) in the user's office app.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Also the file name"
+        },
+        "text": {
+          "type": "string",
+          "description": "Markdown"
+        },
+        "folder": {
+          "type": "string",
+          "description": "Omit to save in this chat's selected project, or in Documents when there is no project. Give a project-relative subfolder or an explicit full path to save elsewhere."
+        },
+        "open": {
+          "type": "boolean",
+          "description": "Open it afterwards (default true)"
+        }
+      },
+      "required": [
+        "title",
+        "text"
+      ]
+    }
+  },
+  "create_presentation": {
+    "group": "files",
+    "risk": "change",
+    "description": "Make a presentation file (.pptx) in the user's office app: the first slide is the title slide (its points are subtitle lines), the rest a title with bullet points; any slide can show a picture: a PNG, JPEG or GIF file's full path, or the id of a photo search_photos found.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Also the file name"
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "picture": {
+                "type": "string",
+                "description": "Optional: a picture's full path, or the id of a photo search_photos found"
+              }
+            }
+          }
+        },
+        "folder": {
+          "type": "string",
+          "description": "Omit to save in this chat's selected project, or in Documents when there is no project. Give a project-relative subfolder or an explicit full path to save elsewhere."
+        },
+        "open": {
+          "type": "boolean",
+          "description": "Open it afterwards (default true)"
+        }
+      },
+      "required": [
+        "title",
+        "slides"
+      ]
+    }
+  },
+  "open_office_file": {
+    "group": "files",
+    "risk": "change",
+    "description": "Open a document, spreadsheet or presentation in the user's chosen office app.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "run_command": {
+    "group": "shell",
+    "risk": "change",
+    "description": "Run a shell command (bash) as the user and return its output. Use for anything no other tool covers. Not interactive: no password prompts, no editors. For installs, builds and anything needing a password, use run_in_terminal.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "working_directory": {
+          "type": "string",
+          "description": "Full path to the project or working folder. Omit to use the selected workspace or home."
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "description": "Default 60, max 1800"
+        }
+      },
+      "required": [
+        "command"
+      ]
+    }
+  },
+  "run_in_terminal": {
+    "group": "shell",
+    "risk": "change",
+    "description": "Open a terminal window running a command, for the user to watch and interact with: installing software (yay, pacman, flatpak), builds, long downloads, anything that asks for a password. Waits until the command finishes and returns its exit status and last output; do not check on it or stop it meanwhile.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "working_directory": {
+          "type": "string",
+          "description": "Full path to the project or working folder. Omit to use the selected workspace or home."
+        }
+      },
+      "required": [
+        "command"
+      ]
+    }
+  },
+  "read_journal": {
+    "group": "shell",
+    "risk": "read",
+    "description": "Read the system log (journal): this boot or since a time, optionally one service, a minimum priority (err, warning) and text to look for. Use it to explain what went wrong. A Docker or Podman container keeps its own log: use containers for that.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "since": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "user_unit": {
+          "type": "boolean",
+          "description": "true for one of the user's own services (those user_services lists), false for a system service. Leave it out to look in both."
+        },
+        "priority": {
+          "type": "string"
+        },
+        "contains": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "integer"
+        }
+      },
+      "required": []
+    }
+  },
+  "user_services": {
+    "group": "shell",
+    "risk": "read",
+    "description": "The user's background services: which run and which failed, and the timers that start services on a schedule with their next run. A program that runs in Docker or Podman is not listed here: use containers.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "allow_repeated_calls": true
+  },
+  "user_service_action": {
+    "group": "shell",
+    "risk": "change",
+    "description": "Start, stop, restart or show the status of one of the user's services.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "start",
+            "stop",
+            "restart",
+            "status"
+          ]
+        }
+      },
+      "required": [
+        "unit",
+        "action"
+      ]
+    }
+  },
+  "processes": {
+    "group": "shell",
+    "risk": "read",
+    "description": "The programs using the most CPU or memory.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "sort": {
+          "type": "string",
+          "enum": [
+            "cpu",
+            "memory"
+          ]
+        },
+        "limit": {
+          "type": "integer"
+        }
+      },
+      "required": []
+    },
+    "allow_repeated_calls": true
+  },
+  "stop_process": {
+    "group": "shell",
+    "risk": "danger",
+    "description": "Stop a program of the user's by pid or name. Its unsaved work is lost.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "process": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "process"
+      ]
+    }
+  },
+  "git_summary": {
+    "group": "shell",
+    "risk": "read",
+    "description": "Show the branch, staged, unstaged and untracked paths, and recent or today's commits. To answer a question about staged and unstaged lines or values, inspect them with git_diff scope both. Give terminal instructions when the user asks how to inspect the changes.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "today": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    }
+  },
+  "git_diff": {
+    "group": "shell",
+    "risk": "read",
+    "description": "Read changed lines and values. When comparing staged and unstaged changes, use scope both for the two labeled patches in one call. Use staged for the index alone or unstaged for the working tree alone. Optionally narrow to a file.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "unstaged",
+            "staged",
+            "both"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "description": "Path relative to the repository root"
+        }
+      },
+      "required": []
+    }
+  },
+  "containers": {
+    "group": "shell",
+    "risk": "read",
+    "description": "Docker or Podman containers and their state, or the end of one container's log.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "logs_of": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "network_check": {
+    "group": "shell",
+    "risk": "read",
+    "description": "Check a host: DNS lookup, ping, and optionally whether a TCP port answers.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host"
+      ]
+    }
+  },
+  "open_in_editor": {
+    "group": "shell",
+    "risk": "change",
+    "description": "Open a file in the text editor at a line, or a PDF or e-book in the document viewer at a page (pass the page as 'line').",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "list_phone_devices": {
+    "group": "phone",
+    "risk": "read",
+    "description": "Phones and tablets paired with KDE Connect: each one's type, whether it is reachable or offline, its battery level when it reports one, and its KDE Connect ID. For Bluetooth accessories such as headphones or earbuds, use bluetooth_devices.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "ring_phone": {
+    "group": "phone",
+    "risk": "change",
+    "description": "Make the phone ring loudly so the user can find it.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": []
+    }
+  },
+  "ping_device": {
+    "group": "phone",
+    "risk": "change",
+    "description": "Pop up a notification on the phone, with a short message when one is given, to get attention or check the connection. The message is only displayed there. To deliver a piece of text, a web link or a file to the phone, use send_to_device.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "send_to_device": {
+    "group": "phone",
+    "risk": "change",
+    "description": "Send a file, a web link or a piece of text to the user's phone through KDE Connect's sharing, so the phone receives the item itself. Use this when asked to send or share something to the phone; ping_device only pops up a notification.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        },
+        "file_or_url": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "phone_notifications": {
+    "group": "phone",
+    "risk": "read",
+    "description": "The notifications currently shown on the phone, each with its id and whether it can be answered.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": []
+    }
+  },
+  "reply_to_phone_notification": {
+    "group": "phone",
+    "risk": "danger",
+    "description": "Answer a phone notification that can be answered (a chat message), by its id from phone_notifications. The user approves the exact reply before it is sent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": [
+        "id",
+        "message"
+      ]
+    }
+  },
+  "send_sms": {
+    "group": "phone",
+    "risk": "danger",
+    "description": "Send a text message (SMS) from the user's phone to a phone number. The user approves every message before it is sent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "phone_number": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": [
+        "phone_number",
+        "message"
+      ]
+    }
+  },
+  "set_reminder": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Schedule an alarm, countdown timer or reminder at a time or after some minutes. Use kind=reminder for 'remind me', including reminders specified in minutes. Use kind=alarm only when the user requests an alarm or countdown timer. It works with the assistant closed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "description": "Local time: YYYY-MM-DD HH:MM, or HH:MM for the next time that clock time comes"
+        },
+        "in_minutes": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "alarm",
+            "reminder"
+          ],
+          "description": "Use alarm for an explicit alarm or countdown timer; use reminder for a reminder, even one requested in a number of minutes."
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  "list_reminders": {
+    "group": "schedule",
+    "risk": "read",
+    "description": "Look up already scheduled alarms, reminders and named timers, including the time each is set for and its ID.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "cancel_reminder": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Cancel a reminder or timer by its id from list_reminders.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "list_routines": {
+    "group": "schedule",
+    "risk": "read",
+    "description": "The user's saved routines: name, when they run on their own, and the request.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "save_routine": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Save a named automation, including folder watchers. For 'when this folder changes, do X', put the folder path in watch_folder and X in request. A routine can also run by name, on a schedule (systemd calendar syntax such as 'Mon..Fri 08:30', 'daily', '*-*-01 09:00'), when a drive is plugged in, when a Bluetooth device (such as headphones) connects, on switching to battery power, when a monitor or dock is connected, or at login. Run on their own, routines cannot do anything that needs approval. Omitted fields keep their current value.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "request": {
+          "type": "string"
+        },
+        "schedule": {
+          "type": "string",
+          "description": "'' for none"
+        },
+        "watch_folder": {
+          "type": "string",
+          "description": "Absolute folder path. The routine runs when this folder changes. Use '' to clear the trigger."
+        },
+        "drive_label": {
+          "type": "string",
+          "description": "run when the drive with this label is plugged in; '' for none"
+        },
+        "on_network": {
+          "type": "string",
+          "description": "run on joining this network; '' for none"
+        },
+        "battery_below": {
+          "type": "integer",
+          "description": "run when the battery drops below this percent; 0 for none"
+        },
+        "on_device": {
+          "type": "string",
+          "description": "run when a Bluetooth device whose name contains this connects; '' for none"
+        },
+        "on_battery_power": {
+          "type": "boolean",
+          "description": "run on switching to battery power"
+        },
+        "on_display": {
+          "type": "string",
+          "description": "run when a monitor is connected: 'any', or part of its name or connector such as HDMI; '' for none"
+        },
+        "at_login": {
+          "type": "boolean",
+          "description": "run each time the user logs in"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "false pauses it"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "delete_routine": {
+    "group": "schedule",
+    "risk": "danger",
+    "description": "Delete a saved routine.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "add_note": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Save a quick note in Happy Bot's notes file with the time. For typing in an existing application window, use type_text.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  "find_notes": {
+    "group": "schedule",
+    "risk": "read",
+    "description": "Read the user's quick notes, optionally only those mentioning some words.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "contains": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "add_todo": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Create a task or subtask with optional scheduling details. For a subtask under a named task, call list_todos first, put its ID in parent, and put only the subtask title in text. Set a due date, priority, repeat, or reminder only when the user requests it for the new task. A repeating task given no due date starts today. Subtasks do not inherit these fields from their parent. Preserve literal names and quoted titles.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "due": {
+          "type": "string",
+          "description": "YYYY-MM-DD or empty"
+        },
+        "group": {
+          "type": "string",
+          "description": "Name of the task list this item belongs to. Set it to the destination list to move the item, or empty to ungroup it."
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "none",
+            "low",
+            "normal",
+            "high"
+          ]
+        },
+        "repeat": {
+          "type": "string",
+          "enum": [
+            "none",
+            "daily",
+            "weekly",
+            "monthly"
+          ]
+        },
+        "parent": {
+          "type": "string",
+          "description": "Parent task ID from list_todos. Omit for a top-level task."
+        },
+        "reminder": {
+          "type": "string",
+          "description": "Due-date local time HH:MM or empty"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  "list_todos": {
+    "group": "schedule",
+    "risk": "read",
+    "description": "Find items in the user's task lists. Returns titles, list names (group), stable task IDs and scheduling details.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "include_done": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "description": "Optional exact task title, ignoring case"
+        }
+      },
+      "required": []
+    }
+  },
+  "edit_todo": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Update an existing task by ID from list_todos. To rename a task, set text to the new title. To move an item to another list, set group to that list's name. Omit fields the user didn't ask to change.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "due": {
+          "type": "string",
+          "description": "YYYY-MM-DD or empty"
+        },
+        "group": {
+          "type": "string",
+          "description": "Name of the task list this item belongs to. Set it to the destination list to move the item, or empty to ungroup it."
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "none",
+            "low",
+            "normal",
+            "high"
+          ]
+        },
+        "repeat": {
+          "type": "string",
+          "enum": [
+            "none",
+            "daily",
+            "weekly",
+            "monthly"
+          ]
+        },
+        "parent": {
+          "type": "string",
+          "description": "Parent task ID from list_todos. Omit for a top-level task."
+        },
+        "reminder": {
+          "type": "string",
+          "description": "Due-date local time HH:MM or empty"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "complete_todo": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Mark an existing task as done or complete by ID, list number, or words from its title.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "reopen_todo": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Reopen a completed task by ID. To find a finished task by title, call list_todos with include_done=true.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "delete_todo": {
+    "group": "schedule",
+    "risk": "danger",
+    "description": "Delete a task and its subtasks by ID.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "agenda": {
+    "group": "schedule",
+    "risk": "read",
+    "description": "The user's calendar: events from a day (default today) for some days, each with its individual event id.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "description": "ISO date or date and time, such as 2026-12-03 or 2026-12-03T12:00"
+        },
+        "days": {
+          "type": "integer",
+          "description": "Default 1, at most 62"
+        }
+      },
+      "required": []
+    }
+  },
+  "add_event": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Add a calendar event. For an all-day trip or date range, copy the first date into start and the final date into last_day. Both are included. For one day, give only start. For timed events give a start time and end_time or minutes (default 60).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string",
+          "description": "ISO date or date and time, such as 2026-12-03 or 2026-12-03T12:00"
+        },
+        "last_day": {
+          "type": "string",
+          "description": "All-day events only. Final included date (YYYY-MM-DD), such as a trip's return date."
+        },
+        "end_time": {
+          "type": "string",
+          "description": "Timed events only. Date and time the event finishes, such as 2026-12-03T13:00."
+        },
+        "minutes": {
+          "type": "integer"
+        },
+        "location": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "start"
+      ]
+    }
+  },
+  "change_event": {
+    "group": "schedule",
+    "risk": "danger",
+    "description": "Change a single non-repeating event's title, time or place. For an all-day event, last_day is the final included date. Moving only the start preserves the duration.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Individual event resource path from agenda or a successful add/change result."
+        },
+        "title": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string",
+          "description": "ISO date or date and time, such as 2026-12-03 or 2026-12-03T12:00"
+        },
+        "last_day": {
+          "type": "string",
+          "description": "All-day events only. Final included date (YYYY-MM-DD), such as a trip's return date."
+        },
+        "end_time": {
+          "type": "string",
+          "description": "Timed events only. Date and time the event finishes, such as 2026-12-03T13:00."
+        },
+        "location": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "delete_event": {
+    "group": "schedule",
+    "risk": "danger",
+    "description": "Delete a single event from the calendar (not a repeating one).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Individual event resource path from agenda or a successful add/change result."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "find_contact": {
+    "group": "schedule",
+    "risk": "read",
+    "description": "Look up people in the user's contacts by name, email, phone or organisation.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "words"
+      ]
+    }
+  },
+  "list_mail": {
+    "group": "schedule",
+    "risk": "read",
+    "description": "Search the user's mail or list recent or unread messages. Start with a distinctive name or place. Give the subject and sender as the user's source. Use a match's internal ID yourself to read its details.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "unread": {
+          "type": "boolean",
+          "description": "Omit for a general search of read and unread mail. Set true only when the user asks for unread messages."
+        },
+        "query": {
+          "type": "string",
+          "description": "Mail search terms, such as a place or sender"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Default 10"
+        }
+      },
+      "required": []
+    }
+  },
+  "read_mail": {
+    "group": "schedule",
+    "risk": "read",
+    "description": "Read a message without marking it read. The attachment inventory shows which files actually arrived. If a file mentioned in the body is missing, say so. Read a numbered mailbox attachment for more text or OCR. Attribute dates, times and places to the item the source labels. Say when a requested detail is unspecified.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Mailbox message ID from list_mail"
+        },
+        "attachment": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number in this message's attachment inventory"
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Character offset to continue an attachment"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "draft_mail": {
+    "group": "schedule",
+    "risk": "change",
+    "description": "Save a new message, or a reply (reply_to), in the user's Drafts folder.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cc": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subject": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "reply_to": {
+          "type": "string",
+          "description": "A message id from list_mail, to reply to it"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Full paths of files to attach (20 MB in all at most)"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  "send_mail": {
+    "group": "schedule",
+    "risk": "danger",
+    "description": "Send a message or a reply (reply_to). The user approves the exact message first.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cc": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subject": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "reply_to": {
+          "type": "string",
+          "description": "A message id from list_mail, to reply to it"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Full paths of files to attach (20 MB in all at most)"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  "recent_notifications": {
+    "group": "notifications",
+    "risk": "read",
+    "description": "The desktop notifications that arrived while the user was away (default: since the screen last locked, else the last hour) or in the last hours, grouped by app, each with its id and buttons. For \"what did I miss?\".",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "hours": {
+          "type": "number"
+        },
+        "app": {
+          "type": "string"
+        },
+        "words": {
+          "type": "string"
+        },
+        "include_dismissed": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    }
+  },
+  "open_notification": {
+    "group": "notifications",
+    "risk": "change",
+    "description": "Open a notification by its id (its default action, or its app), or press one of its buttons by label.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "button": {
+          "type": "string",
+          "description": "A button's label; leave out to open it"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "browser_tabs": {
+    "group": "browser",
+    "risk": "read",
+    "description": "The open web browser tabs in each browser window, by title, the showing one marked.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "private": true
+  },
+  "switch_tab": {
+    "group": "browser",
+    "risk": "change",
+    "description": "Switch the browser to the tab whose title contains the words.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Words from the tab's title"
+        }
+      },
+      "required": [
+        "title"
+      ]
+    }
+  },
+  "close_tabs": {
+    "group": "browser",
+    "risk": "change",
+    "description": "Close the browser tab whose title contains the words; with all_matching, every such tab (for \"close my YouTube tabs\").",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Words from the tab's title"
+        },
+        "all_matching": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "title"
+      ]
+    }
+  },
+  "read_page": {
+    "group": "browser",
+    "risk": "read",
+    "description": "The page showing in the web browser, as the user sees it: title, address, text and form fields. For \"summarise this page\" or questions about it.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "A browser window's id or part of its title; default the latest"
+        }
+      },
+      "required": []
+    },
+    "private": true
+  },
+  "fill_form": {
+    "group": "browser",
+    "risk": "danger",
+    "description": "Fill in fields of the form on the page showing in the browser, by their labels (from read_page). The user approves the exact text first; passwords are never filled and nothing is sent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "fields": {
+          "type": "object",
+          "description": "Field label -> text to type",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "window": {
+          "type": "string",
+          "description": "A browser window's id or part of its title; default the latest"
+        }
+      },
+      "required": [
+        "fields"
+      ]
+    }
+  },
+  "home_devices": {
+    "group": "home",
+    "risk": "read",
+    "description": "The user's Home Assistant devices and sensors by area (lights, switches, climate, covers, locks, scenes, media, temperature and humidity), or those the words name.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string",
+          "description": "Optional: an area or kind to narrow to"
+        }
+      },
+      "required": []
+    }
+  },
+  "home_state": {
+    "group": "home",
+    "risk": "read",
+    "description": "The current state of the home devices or sensors the words name, such as 'upstairs temperature' or 'garage door'.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The device, room or both in the user's words, such as 'living room lights' or 'upstairs temperature', or an entity id"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "home_control": {
+    "group": "home",
+    "risk": "change",
+    "description": "Control the home devices the words name: on, off, toggle, brightness (value 0-100), temperature (value in the home's unit), open, close or stop (covers), lock or unlock, scene (activate), play or pause. Locks, alarms and garage doors always ask the user first.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The device, room or both in the user's words, such as 'living room lights' or 'upstairs temperature', or an entity id"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off",
+            "toggle",
+            "brightness",
+            "temperature",
+            "open",
+            "close",
+            "stop",
+            "lock",
+            "unlock",
+            "scene",
+            "play",
+            "pause"
+          ]
+        },
+        "value": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "action"
+      ]
+    }
+  },
+  "index__search": {
+    "group": "assistant",
+    "risk": "read",
+    "description": "Preferred tool for finding the user's local files and documents. search",
+    "parameters": {
+      "type": "object"
+    }
+  },
+  "web__search": {
+    "group": "assistant",
+    "risk": "read",
+    "description": "Preferred tool for current information from the web. search",
+    "parameters": {
+      "type": "object"
+    }
+  },
+  "list_app_tools": {
+    "group": "assistant",
+    "risk": "read",
+    "description": "Discover the operations of connected apps and accounts. For data or actions in an app, pass its ID to list its tools and required arguments. Omit app to list connections. On demand: office: Spreadsheets, worksheets and cell values in connected workbooks.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "description": "App id; omit to list connections"
+        },
+        "search": {
+          "type": "string",
+          "description": "Filter connections or the selected app's tools by a word."
+        }
+      },
+      "required": []
+    }
+  },
+  "use_app_tool": {
+    "group": "assistant",
+    "risk": "danger",
+    "description": "Run an operation in a connected app. Discover its exact name and inputs with list_app_tools first.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "enum": [
+            "office"
+          ],
+          "description": "office: Spreadsheets, worksheets and cell values in connected workbooks"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "object",
+          "description": "The tool's own arguments"
+        }
+      },
+      "required": [
+        "app",
+        "tool"
+      ]
+    }
+  },
+  "research_web": {
+    "group": "assistant",
+    "risk": "read",
+    "description": "Research public questions by reading source pages. For comparisons, provide subjects separately and the shared topic as query. Check likely spellings against each page, follow up on missing subjects, and cite each finding from its primary source.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Public search terms shared by the subjects"
+        },
+        "subjects": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": {
+            "type": "string"
+          },
+          "description": "Names to compare separately"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  "ask_user": {
+    "group": "assistant",
+    "risk": "read",
+    "description": "Show a short question with 2-4 answer buttons when the user wants to choose or you need clarification to act. Use suggest_next when the user asks for ideas about what to do next. Check discoverable facts yourself. For a choice among items the user named in this or an earlier message, make one button per named item and keep the requested action in the question. Avoid substituting generic actions or repeating an earlier card for a different question. Ends your turn until the user replies.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "2 to 4 distinct short answers to this question. For named alternatives, use one button per alternative."
+        }
+      },
+      "required": [
+        "question",
+        "choices"
+      ]
+    },
+    "ends_turn": true
+  },
+  "suggest_next": {
+    "group": "assistant",
+    "risk": "read",
+    "description": "Show 1-3 clickable next steps when the user asks for suggestions or after answering (for example \"Install it\", \"Open it\"), each a short request in the user's words. Only when there is a clear next step. Write your answer first; this ends your turn.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "1 to 3 short requests, a few words each"
+        }
+      },
+      "required": [
+        "suggestions"
+      ]
+    },
+    "ends_turn": true,
+    "follows_answer": true
+  },
+  "select_workspace": {
+    "group": "assistant",
+    "risk": "change",
+    "description": "Set the existing project folder for this chat when the user chooses one. New documents, spreadsheets and presentations are saved here by default. File reads, edits, project searches, Git and terminal commands can use relative paths.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string",
+          "description": "Full project path"
+        }
+      },
+      "required": [
+        "folder"
+      ]
+    }
+  },
+  "delegate_to_model": {
+    "group": "assistant",
+    "risk": "read",
+    "description": "Hand the conversation to another configured model. Call this tool on its own. Honor any requested model or location; if none matches, tell the user. Available models: []",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "enum": []
+        }
+      },
+      "required": [
+        "model"
+      ]
+    },
+    "ends_turn": true,
+    "requires_separate_call": true
+  }
+}

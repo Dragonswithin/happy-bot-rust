@@ -472,6 +472,7 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
         {
             "conversations" => index.delete(None),
             "usage" => accounting::clear_past(),
+            "activity" => super::permissions::clear(),
             "search" => {
                 s.recent.lock().map_err(|_| store::storage())?.clear();
                 Ok(api::ok())
