@@ -152,7 +152,7 @@ ResultsView {
         const request = quick ? {action: hit.action} : { location: link, id: hit.id || null }
         const seq = revision
         opening = true
-        session.request("POST", quick ? "/quick/activate" : web ? "/open/web" : "/open", request, () => {
+        session.request("POST", quick ? "/quick/activate" : "/open", request, () => {
             page.opening = false
             if (seq !== page.revision) return
             page.clearInput()

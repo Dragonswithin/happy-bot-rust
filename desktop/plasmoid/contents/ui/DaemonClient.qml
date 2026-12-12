@@ -45,6 +45,10 @@ QtObject {
         return pipe
     }
     function request(method, path, body, onSuccess, onFailure) {
+        // Preserve the shared controller's openLocation contract while
+        // keeping the filesystem route restricted to local selections.
+        if (method === "POST" && path === "/open" && /^https?:\/\//i.test(body?.location || ""))
+            path = "/open/web"
         return start({operation: "request", method, path, body}, onSuccess, onFailure, null)
     }
     function ask(body, progress, finished, failed) {
