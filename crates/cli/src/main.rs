@@ -1,5 +1,7 @@
 //! Command-line and desktop entry point for the logged-in user.
 #[cfg(target_os = "linux")]
+mod app;
+#[cfg(target_os = "linux")]
 mod client;
 
 // Qt sends one JSON object through a pipe. File names, queries and the daemon
@@ -35,6 +37,9 @@ fn run() -> client::Result<()> {
         [flag, url, rest @ ..] if flag == "--url" => (Some(url.as_str()), rest),
         args => (None, args),
     };
+    if args == ["app"] {
+        return app::start(url);
+    }
     if args == ["ui-request"] {
         let response = ui_request(url).unwrap_or_else(|e| happy_bot_core::error(&e.to_string()));
         println!("{response}");
@@ -61,7 +66,8 @@ fn run() -> client::Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] status | search [--limit N] QUERY | open PATH";
+const USAGE: &str =
+    "usage: happy-bot [--url URL] app | status | search [--limit N] QUERY | open PATH";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {

@@ -1,0 +1,2 @@
+module HappyBot.Bridge
+plugin happybotbridge

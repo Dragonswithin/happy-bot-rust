@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Happy Bot Search
+Comment=Find a file using your existing search index
+Exec=happy-bot app
+Icon=system-search
+Terminal=false
+Categories=Utility;FileTools;
+Keywords=Search;Files;Launcher;

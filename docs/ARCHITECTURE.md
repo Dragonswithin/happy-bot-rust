@@ -127,4 +127,11 @@ After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/ha
 - tempfile isolates test homes.
 - ureq provides bounded session probes, client requests and HTTP MCP calls. Only the Linux daemon needs its rustls support for HTTPS indexes. The locked TLS backend builds AWS-LC with a C toolchain.
 
-The daemon uses both workspace libraries. The CLI reuses platform discovery. The platform crate shares the core broker type. UI dependencies require the maintainer’s toolkit decision.
+The daemon uses both workspace libraries. The CLI reuses platform discovery. The platform crate shares the core broker type. The search prototype uses Qt Quick on both Linux surfaces. This is provisional for the full application.
+
+### Desktop prototype and integration tests
+
+- CMake 3.20 or newer and a C++17 compiler build the small Qt host and QML plugin. Qt 6 Core provides the request pipe and process lifecycle. Qt Qml loads the shared components. Qt Widgets supplies the application host for widget-based styles, with Qt GUI and the native Wayland platform plugin.
+- Qt Quick, Controls, Layouts and their standard QML runtime modules render both surfaces. Only the optional panel imports Plasma 6 and Kirigami. The host and panel share one staged UI directory. No separate QML runner or Python process is needed at runtime.
+- The Linux desktop adapter delegates to the configured Baloo or plocate tools, or to the configured MCP server. Stdio isolation requires bubblewrap. Local open uses xdg-open or GIO. Application and settings results depend on GIO and KDE System Settings respectively. The explicit home-folder fallback has no external index dependency.
+- Bash, Git, Python 3, D-Bus and the reference test_session.sh run the desktop comparisons. The Qt 6 test runner needs QtTest. The reference smoke also uses jq and the original widget modules. The optional Wayland test needs Sway, swaymsg and wtype. plocate-build creates a disposable database when available. See [the desktop plan](WAYLAND.md) for manual checks.
