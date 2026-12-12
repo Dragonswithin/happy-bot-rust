@@ -24,8 +24,8 @@ bin="${CARGO_TARGET_DIR:-target}/debug"
 mkdir -p "$tmp"/{home,target/debug}
 cp -R tests "$tmp/"
 cp "$bin"/{happy-bot,happy-bot-daemon} "$tmp/target/debug/"
+cp -R "$bin/desktop" "$tmp/target/debug/"
 if [[ "$1" == wayland ]]; then
-    cp -R "$bin/desktop" "$tmp/target/debug/"
     action=(tests/desktop/smoke.sh "$kde" --wayland)
 else
     action=(tests/plasma/smoke.sh "$kde")
