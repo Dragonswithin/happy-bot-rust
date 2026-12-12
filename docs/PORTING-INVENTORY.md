@@ -1,7 +1,9 @@
 # Porting inventory · 12 December 2026
 
 This is the scope of the [KDE reference at 82f87f3](https://github.com/Dragonswithin/happy-bot-kde/tree/82f87f383e1e76928f44fd1be10903361851c947).
-Use the [roadmap](ROADMAP.md) to plan a feature and the [review](REVIEW.md) to check known differences.
+The Rust column records the original review. The [search guide](SEARCH.md#session-and-search-contracts)
+tracks the additional search, quick-result and open routes and the current app and CLI.
+Use the [roadmap](ROADMAP.md) to plan the remaining work.
 The counts measure different things. One action can need several handlers and a single assistant request
 can use multiple tools. A feature earns credit when a user can complete it and a test observes the result.
 

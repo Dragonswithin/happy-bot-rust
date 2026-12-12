@@ -1,42 +1,51 @@
 # Happy Bot
 
-Happy Bot is a desktop assistant for a single search field beside the Plasma launcher and a shared
-application on other Linux desktops. This repository contains the Rust rewrite. Linux comes first,
-with Windows platform stubs for future work.
+Happy Bot is a Rust rewrite of the [KDE desktop assistant](https://github.com/Dragonswithin/happy-bot-kde).
+The goal is one install and one setup for the user's model, web tool and existing file index.
 
-**Stage 1 is in progress.** The Rust daemon serves authenticated loopback reads of health and
-settings. The CLI runs `happy-bot status`. Keep using the [KDE project](https://github.com/Dragonswithin/happy-bot-kde)
-for the working application, search, chat, setup and desktop actions.
+**The first search workflow works.** The Plasma panel field and the shared Wayland window
+can find a file in a configured index and open the selected result. Enter opens the first
+match unless you select another. A miss offers Ask and never sends anything automatically.
+Chat, setup, full desktop actions, hardware monitoring and installation still belong to the
+KDE application. Keep using it for day-to-day work.
+
+Linux desktop development targets **native Wayland only**. Plasma and GNOME come first.
+Sway checks for KDE assumptions. COSMIC and Hyprland have separate tests. The daemon and
+command line work without a display. Windows is a later target.
 
 | Start here | What it covers |
 |---|---|
-| [Rewrite review](docs/REVIEW.md) | Current behavior, 14 prioritized findings and the first fixes to make |
-| [Roadmap](docs/ROADMAP.md) | Six stages, Linux desktop targets and acceptance criteria |
-| [Porting inventory](docs/PORTING-INVENTORY.md) | The reference API, commands, tools and guest scenarios |
-| [Verification record](docs/VERIFICATION.md) | Test results, Linux compatibility experiments and remaining gaps |
+| [Current status and search guide](docs/SEARCH.md) | What works, verification, limitations and the next work |
+| [Roadmap](docs/ROADMAP.md) | Six stages, priorities and release criteria |
+| [Wayland test plan](docs/WAYLAND.md) | Per-desktop evidence for the window, panel, shortcuts and window control |
 | [Architecture](docs/ARCHITECTURE.md) | Session design, data adoption, interface decision and dependencies |
+| [Original review](docs/REVIEW.md) and [verification](docs/VERIFICATION.md) | Baseline findings and reproduction steps at `4024ce6` |
+| [Porting inventory](docs/PORTING-INVENTORY.md) | Reference API, commands, tools and guest scenarios |
 
 ## Build and test
 
-Use Rust stable 1.99 or newer. Run these commands from the repository root.
+Use Rust stable 1.99 or newer. The desktop also needs CMake, C++17 and Qt 6.4 or newer
+with Qt Quick Controls and Wayland. The commands below stage files in `target/`. They do
+not install a widget, start a login service or change a user's settings.
 
 ```sh
 cargo fmt --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked
-python3 tests/regenerate_fixtures.py ~/Projects/happy-bot-kde --check
-tests/plasma/smoke.sh ~/Projects/happy-bot-kde
+desktop/build.sh
 ```
 
-Use a disposable reference clone containing both commits below. Keep development and tests in
-isolated HOME and XDG directories. No live installation is required.
+Use an **isolated test environment** and a disposable KDE checkout with both reference
+commits. See the [test prerequisites and results](docs/SEARCH.md#verification).
 
-- Cargo tests use two sets of frozen responses. The separate Python check builds the older
-  reference responses from `5339645` in a detached worktree and verifies source hashes. Omit
-  `--check` only to regenerate the snapshot intentionally.
-- The smoke test was verified with KDE `82f87f3`, which includes floating shortcut recovery.
-  It needs Qt 6 qmltestrunner, Plasma 6 components, jq and the reference private D-Bus wrapper.
-  It runs a temporary daemon on an ephemeral port and exercises the original client and shortcut.
+```sh
+kde=../happy-bot-kde
+python3 -IB tests/regenerate_fixtures.py "$kde" --check
+tests/session.sh
+tests/search.sh "$kde"
+tests/desktop/smoke.sh "$kde" --wayland
+tests/plasma/smoke.sh "$kde"
+```
 
 See [LICENSE](LICENSE) for the MIT terms.

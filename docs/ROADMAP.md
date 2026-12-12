@@ -1,15 +1,15 @@
 # Happy Bot rewrite roadmap
 
-**Stage 1 is in progress.** The first useful milestone is to type a filename, see matches from an
-existing index and open the intended file without a model call. The Rust daemon currently handles
-two reads. The KDE project still supplies the application and the behavior to preserve.
+**File search and open are working in the development build.** The next major stage is
+configured inference and tools. See [current status and the search guide](SEARCH.md) for
+the implemented subset, remaining issues and reproducible checks. The KDE application
+remains the day-to-day build until the migration and release gates pass.
 
 This plan follows [the six stages in the architecture](ARCHITECTURE.md#port-order) and the
 [KDE product decisions](https://github.com/Dragonswithin/happy-bot-kde/blob/82f87f383e1e76928f44fd1be10903361851c947/docs/ROADMAP.md#decisions).
-The work packages, early desktop prototype and test matrix below are recommendations from the
-[12 December review](REVIEW.md). The [inventory](PORTING-INVENTORY.md) tracks the whole port.
-The [verification record](VERIFICATION.md) describes the current evidence. There is no release
-date or supported-desktop claim yet.
+The [original review](REVIEW.md), [inventory](PORTING-INVENTORY.md) and
+[verification record](VERIFICATION.md) preserve the starting point at `4024ce6`.
+No desktop has passed the release gate.
 
 ## Definition of a replacement
 
@@ -32,62 +32,54 @@ acceptance. Apple platforms are outside the current target.
 
 ## Work sequence
 
-| Stage | State at review | Exit evidence |
+| Stage | Development status | Exit evidence |
 |---|---|---|
-| 1. Session and settings | In progress | Reliable private discovery and compatible read-only adoption of existing configuration |
-| 2. Instant search and open | Planned next user workflow | File opens from a real input field without starting an assistant turn |
-| 3. Configured assistant | Planned | A configured model and tools stream, cancel, ask, remember and respect privacy and cost limits |
+| 1. Session and settings | Read path verified on synthetic profiles | Reliable private discovery and compatible read-only adoption of existing configuration |
+| 2. Instant search and open | Working development build | File opens from a real input field without starting an assistant turn |
+| 3. Configured assistant | Next | A configured model and tools stream, cancel, ask, remember and respect privacy and cost limits |
 | 4. Desktop actions | Discovery scaffold only | Authorized changes independently verified in throwaway desktops |
-| 5. Features and shared application | KDE reference only | One complete setup, app and Plasma experience with optional integrations |
-| 6. Distribution and migration | Early Linux binary experiments only | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
+| 5. Features and shared application | Shared search prototype only | One complete setup, app and Plasma experience with optional integrations |
+| 6. Distribution and migration | Distro build and desktop tests, no installer | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
 
-### Stage 1. Complete the read path
+### Stage 1. Session and settings
 
-Use [R1–R8 and R14](REVIEW.md) as the defect list. Keep this first batch independent of the UI decision.
+The read path is ready for instant search. The [finding tracker](SEARCH.md#review-follow-up)
+records intentional differences and remaining checks.
 
-- [ ] Add differential tests for valid settings rejected by Rust. Start with the 10, 20 and 50 million
-  document limits, stale model profiles, duplicate legacy bullets and nullable accounts. Check the
-  entire redacted response, health, CLI and unchanged original bytes.
-- [ ] Separate missing from rejected settings. Remove sensitive values from errors. Define the
-  client-visible degraded state and guard against writes and actions during load failure.
-- [ ] Recover valid usage in partially corrupt ledgers. Define behavior for a missing or unreadable
-  active record, preserve cap precision and test blocked I/O through shutdown and restart.
-- [ ] Align folder, storage and XDG resolution. Share validated runtime discovery across clients.
-  Exercise large UIDs, port collisions, no systemd, stale and ambiguous publication, and concurrent starts.
-- [ ] Close the remaining validator gaps. Retain the old Python fixture baseline. Add an independently
-  reproducible second baseline for KDE `82f87f3` and its UI. Run both in CI.
-- [ ] Distinguish configured roles from ready services. Reading health must not start a model,
-  contact a provider, start a tool server, move a store or modify configuration.
+- [x] Compare redacted settings and health to both Python baselines, including large document
+  limits, stale profiles, duplicate legacy instructions, nullable accounts and unchanged files.
+- [x] Distinguish missing settings from rejected ones. Invalid settings permit recovery only.
+  Keep the source intact, report a safe reason and block settings, searches and actions.
+- [x] Preserve valid costs in partially corrupt ledgers. Mark a capped model unavailable if its
+  own cost is unknown. Check precision, nonregular inputs, timeout, shutdown and restart.
+- [x] Use common private discovery from the CLI, app and panel. Exercise high UIDs, an occupied
+  port, no service manager, a custom runtime, stale files, concurrent starts and daemon restart.
+- [x] Cover the R8 validation cases and add a second baseline for KDE `82f87f3`. Keep `5339645`
+  reproducible. Include both in the CI definition.
+- [x] Distinguish a configured service from an eligible one. Health never probes an index,
+  calls a provider, starts a tool server or changes the settings file.
 
-**Ready to proceed** when copied profiles preserve choices, invalid data cannot unlock actions,
-known cost and privacy limits survive, and both CLI and desktop clients reconnect after a restart.
+### Stage 2. Search and open
 
-### Stage 2. Make the field useful
+- [x] Implement the read-only `file_search` role for stdio and HTTP MCP with configured
+  arguments, eligibility checks, Local Only, bounded requests and stale-reply handling.
+- [x] Use existing Baloo and plocate indexes. Allow a bounded home-folder walk only when
+  explicitly configured. Keep embeddings optional. Exercise an unavailable index and a miss.
+- [x] Expose `/search`, `/quick`, `/quick/recent`, `/open` and `/quick/activate` and CLI
+  `search` and `open`. Check identities, revalidate paths and keep file requests out of a shell.
+- [x] Share the search controls between the Plasma panel and the standalone Wayland window.
+  Test horizontal and vertical panels, keyboard and pointer selection, a late result, fast Enter,
+  a deleted file, appearance changes, an invalid profile and daemon restart.
+- [x] Open the selected synthetic tax-return PDF through a real viewer and verify the exact
+  path and page count. Separately count connections at the configured model during search.
+- [ ] Extend quick results beyond the current app, settings and folder shortcuts. Restore
+  calculator answers, KRunner, opted-in website and history sources, finder pages and recent
+  item management. Repeat installed-session checks in the [Wayland matrix](WAYLAND.md).
 
-1. **Search transport.** Implement the search-facing part of Model Context Protocol (MCP) and
-   the `file_search` role with the configured server, tool, query field and fixed arguments.
-   Check enabled state, read-only classification, allowlist and Local Only. Bound results, timeouts
-   and child lifetimes. Cancel or ignore stale searches. Never start inference for a keystroke.
-2. **Existing indexes.** Exercise a synthetic MCP index first. Add Baloo and an existing plocate
-   database independently. Preserve the explicit simple filename search fallback for people with
-   no index. Keep document embeddings opt-in. Return a useful setup state when no source is ready.
-3. **Results.** Implement `GET /search`, `GET /quick`, `GET /quick/recent`, `POST /open` and
-   `POST /quick/activate` with typed actions, stable identities, deduplication, limits and safe
-   paths. Preserve the distinction between file, application, setting, command and Ask rows.
-   Expose `search` and `open` through the CLI. Never pass user text to a shell as an opener.
-4. **Panel and shared client.** Test the real Plasma input and anchored popup. In parallel with
-   feature development, prototype a launchable application on a non-Plasma desktop using the
-   same client. This early prototype is proposed to catch focus and platform issues while the
-   API is still small. It does not settle the toolkit choice.
-5. **Acceptance.** Seed the tax-return PDF scenario along with similar names, non-ASCII paths,
-   spaces and a removed result. Observe the exact file opened, focus before and after, and zero
-   model calls. Cover fast Enter, selection while results merge, click, keyboard navigation,
-   Escape and provider failure. Run without a configured chat model or network connection.
-
-**Decision before finalizing keyboard tests.** The older specification says Enter asks. The newer
-launcher behavior preselects the top hit and Enter opens it. The recommendation is to follow
-the newer behavior and settle the no-hit fallback explicitly. See [R10](REVIEW.md) for the
-separate empty, recent, finder and chat cases.
+**Keyboard decision.** Enter opens the selected result, initially the first match. Down and
+Enter open the second of two matches. An empty query requires deliberate selection of a recent
+file. A miss or failure never sends a query to a model. The user must choose Ask. Until Stage 3
+that action explains why chat is unavailable and sends nothing.
 
 ### Stage 3. Restore the assistant and its data
 
@@ -98,7 +90,7 @@ separate empty, recent, finder and chat cases.
 - [ ] Implement `POST /ask`, streaming events, `/cancel` and `/approve`. Accept control requests
   while streaming. Cover disconnects, concurrent clients, retries, cancellation during a tool call,
   duplicate actions, plan confirmation, time stamps, choices, suggestions and source citations.
-- [ ] Port MCP stdio and HTTP transports, discovery, catalog, role configuration, on-demand tools,
+- [ ] Extend the search-only MCP transports with discovery, catalog, role configuration, on-demand tools,
   tool serving and plugin boundaries. Test a configured web search, cited answers and a local
   restriction that blocks outbound requests. Distinguish untrusted tool output from instructions.
 - [ ] Implement approved settings writes with a separate private storage format and redacted
@@ -200,9 +192,9 @@ Xwayland fallback are out of scope. No desktop has passed the full release gate 
 | Packaging variants | Debian and Ubuntu LTS families, Fedora and an enterprise-compatible RPM family, openSUSE Leap and Tumbleweed, Arch derivatives, an immutable host | Native libraries, runtime paths, service activation, missing helpers, update, migration and rollback |
 
 Prioritize x86-64 first given the evidence available. Add ARM64 build and device checks before
-advertising that architecture. Test the oldest targeted runtime and a current one. The successful
-older-glibc experiment applies to today's small Rust binaries. Repeat it with the final GUI and
-native dependencies.
+advertising that architecture. Test the oldest targeted runtime and a current one. The original
+older-glibc experiment covered the Stage 1 binaries. Repeat it with the final GUI, TLS backend
+and native dependencies.
 
 ### Portable behavior to verify
 

@@ -46,14 +46,31 @@ attempting a desktop-specific operation.
 
 ## Evidence so far
 
+All checks below used temporary profiles, native Wayland and synthetic data. No entry in this
+table certifies a full installed session. A pending item still needs an independent check.
+
 | Session | Shared search window | Panel or launcher | Global shortcut | Window control |
 |---|---|---|---|---|
-| Plasma / KWin | Pending installed-session check | Private Plasma 6.8.4 horizontal panel passed keyboard and pointer selection beside Kickoff | Pending | Pending |
-| GNOME / Mutter | Pending | Pending | Pending | Pending |
-| Sway | Headless native Wayland passed keyboard selection and live theme switching | Direct launch passed, bar pending | Pending | Pending |
-| COSMIC / cosmic-comp | Pending | Pending | Pending | Pending |
-| Hyprland | Pending | Pending | Pending | Pending |
+| Plasma / KWin 6.8.4 | Launched via GIO and the desktop file. Keyboard search, live Rivet and Native previews, nested control and focus return passed | Private horizontal panel beside Kickoff passed keyboard and click. Vertical panel icon opened the same page. Okular confirmed the PDF from the horizontal field | Pending | Pending |
+| GNOME Shell / Mutter 51.2 | Headless virtual monitor passed keyboard search with a keyboard present before launch. Late keyboard attachment remains open | Direct launch passed. Overview launch and optional integration pending | Pending | Pending |
+| Sway | Headless keyboard search, real plocate, deleted target, miss, recovery, two daemon restarts and zero model connections passed | Direct launch passed without a bar. Configured bar pending | Pending | Pending |
+| COSMIC / cosmic-comp 1.12.0 | Nested compositor passed direct launch and keyboard selection | COSMIC launcher and panel pending | Pending | Pending |
+| Hyprland 0.57.2 | Nested tiled session passed direct launch and keyboard selection without a bar | Bar integration pending | Pending | Pending |
 
-The private tests use synthetic files and a recording opener. They do not certify an installed
-desktop, physical input devices or the desktop's default PDF viewer. See the
-[roadmap](ROADMAP.md#linux-support-targets) for distro coverage.
+The common probe looked for `tax return` and chose the second match with Down and Enter.
+A recording opener received `2025 Tax Return – Café.pdf`. The additional Plasma test used
+`xdg-open` and a real one-page PDF. Okular reported the precise file and page count, and the
+test text was visible. The first viewer attempt exposed a missing ThreadWeaver library in
+the test environment. Adding it to that environment resolved the failure.
+
+In GNOME the virtual keyboard sometimes arrived after the search window. The window got focus
+but the Wayland trace showed no key events. Starting the test keyboard first, dismissing the
+overview, then launching the app passed four consecutive runs. Test input changes on a full
+GNOME login before closing this case. The controlled session lacked GDM and system services.
+COSMIC and Hyprland ran inside virtual KWin. COSMIC reported graphics and session warnings
+despite the visible result. Repeat on each full desktop with its own shell and portals.
+
+For the older KDE floating shortcut, a fresh virtual KWin profile showed a host window with
+a field on the first launch. The docked tab appeared only on the second launch. This repeated
+with Rivet and Native. Keep [R11](REVIEW.md) open independently of the new window tests.
+See the [search verification](SEARCH.md#verification) for builds and distro coverage.

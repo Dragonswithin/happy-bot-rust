@@ -1,14 +1,17 @@
 # Happy Bot rewrite review · 12 December 2026
 
-**The Rust project is a working read-only prototype in Stage 1 of 6. Keep using the KDE application.**
-Rust can start a private session daemon and show its status. It cannot yet take a search query,
-answer a question, open a result, change a setting, run a tool or present its own application.
-Replacing the KDE daemon today would leave most of the existing interface without a backend.
+**Historical review of Rust `4024ce6`.** See the [current status and finding tracker](SEARCH.md#review-follow-up)
+for fixes, remaining work and test results. The subsequent build can search and open files
+in the shared Wayland window and Plasma panel. The full KDE application is still needed.
+
+At the reviewed commit the Rust prototype could start a private session daemon and show
+its status. It had no field, search or open action. The descriptions and line numbers below
+refer to that revision.
 
 This review covers the Rust code and smoke tests at `4024ce6` and the
 [KDE reference at 82f87f3](https://github.com/Dragonswithin/happy-bot-kde/tree/82f87f383e1e76928f44fd1be10903361851c947).
 The two checkpoints include the pending changes from both working trees. The review adds documentation.
-The findings below remain open.
+The findings below preserve what was observed before implementation.
 
 - [Roadmap and Linux support targets](ROADMAP.md) gives the order of work and the release criteria.
 - [Verification record](VERIFICATION.md) distinguishes executed checks, temporary experiments and missing evidence.
@@ -16,7 +19,7 @@ The findings below remain open.
   216 tool names and 29 guest scenarios to account for.
 - [Architecture](ARCHITECTURE.md) records the design, data contracts, toolkit question and direct dependencies.
 
-## Where to start next
+## Original order of work
 
 1. **Protect existing settings.** Add failing process tests for R1 and R2 first. Correct the document
    limit, sanitize errors, and make a rejected configuration unmistakable to clients. Keep writes,
@@ -32,7 +35,7 @@ behavior and missing release evidence. A priority of **P1** means the issue coul
 cost, data handling or access to the app. **P2** means it breaks compatibility, reliability or testing.
 A planned feature has an owning stage in the roadmap. Its absence alone is not a regression.
 
-## What works now
+## What worked at the review checkpoint
 
 | Component | Observed behavior | Limit of the evidence |
 |---|---|---|
@@ -44,7 +47,7 @@ A planned feature has an owning stage in the roadmap. Its absence alone is not a
 | UI bridge | The KDE component reads the Rust responses. Its floating shortcut recovers from a simulated hide with a hidden host. | The test imports KDE files. Rust ships no panel, setup, shared UI or desktop entry. The packaged first-launch case failed independently in R11. |
 | Windows | Workspace type-check for `x86_64-pc-windows-gnu` passed. | Both executables deliberately return failure there. The platform implementation reports no capabilities. No native execution was tested. |
 
-## Current code findings
+## Code findings at the review checkpoint
 
 References beginning with `KDE` use the reference revision above. Python module paths are relative
 to `src/happy_bot/`. QML names are relative to `plasmoid/io.github.dragonswithin.happybot/contents/ui/`.

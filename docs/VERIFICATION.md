@@ -1,7 +1,8 @@
 # Rewrite verification · 12 December 2026
 
-This is a dated record of the [review](REVIEW.md). The [roadmap](ROADMAP.md) describes future
-acceptance. All input data was synthetic. Tests used private copies, disposable HOME and XDG
+This record covers the [original review](REVIEW.md) at `4024ce6`. See the
+[subsequent search and build results](SEARCH.md#verification) and [Wayland tests](WAYLAND.md)
+for the current prototype. The [roadmap](ROADMAP.md) describes release acceptance. All input data was synthetic. Tests used private copies, disposable HOME and XDG
 directories, and the reference `scripts/test_session.sh` for graphical sessions. Package and service
 checks targeted temporary layouts. The live Python daemon, widget, user units and user data were
 left alone. No real model, external account, paid inference or user index was exercised.
@@ -227,7 +228,7 @@ namespaces. Never unset runtime paths for a daemon on a live desktop just to rep
   by keyboard. Both directions passed. No setting was saved. Existing QML tests cover confirmation
   through a fake store. A complete visual contrast and screen-reader audit remains open.
 
-## Still unverified
+## Unverified at the review checkpoint
 
 There was no Rust search, chat, tool execution, app, installer or migration to exercise. No full
 Plasma guest acceptance run, simulated model measurement, authorized hosted pass, external helper,

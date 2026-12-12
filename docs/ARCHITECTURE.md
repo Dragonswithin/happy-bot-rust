@@ -1,8 +1,9 @@
 # Happy Bot on Linux and Windows
 
-This document describes the target architecture. Only the Stage 1 read path is present today.
-See the [review](REVIEW.md) for current limitations, the [roadmap](ROADMAP.md) for work in
-order and the [verification record](VERIFICATION.md) for tested combinations.
+The session read path and first instant-search workflow run today. See the
+[search guide and evidence](SEARCH.md) for the current boundary, the
+[roadmap](ROADMAP.md) for work in order and the [original review](REVIEW.md)
+for the issues that led to these decisions.
 
 One desktop-session daemon owns the user's configuration and exposes authenticated HTTP on IPv4 loopback. The panel, application and CLI are clients. Model aliases, endpoints and tools belong to the user's settings. Reading status never starts an engine, contacts a provider, starts an MCP child or modifies settings.
 
@@ -14,17 +15,28 @@ COSMIC and Hyprland separately. The [desktop test plan](WAYLAND.md) tracks panel
 integration, shortcuts and window control per compositor. Keep these adapters optional and
 the session service independent of display access.
 
-The Plasma panel keeps a small QML applet for inline input, focus negotiation, an anchored popup and KDE styling. Other desktops expose the shared application from a tray icon and global shortcut where available. The [Linux support plan](ROADMAP.md#linux-support-targets) proposes a direct application-menu launch path even when both integrations are unavailable. Package session tools and surfaces together.
+The development build stages one Qt Quick UI for the shared window and the Plasma 6 applet.
+The applet handles inline focus and an anchored popup on a horizontal panel. A vertical panel
+opens the same search page as the app. The staged desktop entry runs `happy-bot app`.
+The CLI checks for a Wayland display, and the Qt host explicitly selects the Wayland plugin.
+Only the panel loads Plasma modules. Global shortcuts, tray support and the installer are pending.
+
+The C++17 plugin sends one JSON request through a pipe to `happy-bot ui-request`. The
+Rust CLI rediscovers the private runtime on every call. The UI never needs the bearer token.
+The client verifies the published session and the PID in the reply. See the [session and
+search contracts](SEARCH.md#session-and-search-contracts) for configuration and limits.
 
 ### Native mode and the toolkit decision
 
-**Maintainer decision pending.** Slint is a candidate for the shared application. On KDE, genuine desktop widget styling requires its Qt backend and Qt widget style. This adds Qt development libraries at build time, Qt libraries and the desktop style plugin at runtime, and software rendering on this backend. Test a nested dialog against the selected KDE style, palette, focus ring, disabled and checked states, then switch between Native and mascot themes with it open. [Qt backend](https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_qt/) and [widget styles](https://docs.slint.dev/latest/docs/slint/reference/std-widgets/style/).
+The search prototype uses Qt Quick Controls with a small Qt host and QML plugin. It reads
+the configured Native or mascot theme and lets the user preview changes in memory. The full
+application toolkit and distribution terms remain open. Slint is another candidate. On KDE, genuine desktop widget styling requires its Qt backend and Qt widget style. This adds Qt development libraries at build time, Qt libraries and the desktop style plugin at runtime, and software rendering on this backend. Test a nested dialog against the selected KDE style, palette, focus ring, disabled and checked states, then switch between Native and mascot themes with it open. [Qt backend](https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_qt/) and [widget styles](https://docs.slint.dev/latest/docs/slint/reference/std-widgets/style/).
 
 Happy Bot's own source can retain MIT. Slint's GPLv3 option requires distributing the combined work under GPLv3. The royalty-free desktop license permits distribution with application attribution and its own conditions. Qt and its plugins have separate distribution obligations. Before adopting Slint, choose the applicable distribution terms and verify native appearance. The alternative is a Qt Quick Controls/Kirigami application backed by Rust, retaining the KDE-native controls and reviewing Qt/KDE library terms independently. [Slint licensing options](https://slint.dev/get-started) and [royalty-free license](https://slint.dev/agreements/slint-royalty-free-license.pdf).
 
 ## Platform boundary
 
-One platform crate owns OS-dependent discovery and actions. The core knows JSON settings and wire types. The daemon coordinates capabilities. Each capability reports availability independently so missing KDE services cannot disable the portable application. The Linux adapter resolves user paths, session identity, folders, terminals and broker metadata for the first read path. Future actions use typed requests on their owning trait and return independently verifiable results. Windows initially reports unavailable for each capability. No Windows support claim precedes a Windows build and native acceptance run.
+One platform crate owns OS-dependent discovery and actions. The core knows JSON settings and wire types. The daemon coordinates capabilities. Each capability reports availability independently so missing KDE services cannot disable the portable application. The Linux adapter resolves user paths, session identity, folders, terminals and broker metadata. It also queries existing indexes, checks local targets and discovers application entries. Future actions use typed requests on their owning trait and return independently verifiable results. Windows initially reports unavailable for each capability. No Windows support claim precedes a Windows build and native acceptance run.
 
 | Capability | Linux adapter and fallback | Windows implementation phase |
 |---|---|---|
@@ -41,7 +53,7 @@ Privileged operations use the external broker. Availability alone never authoriz
 
 ## Adoption of existing data
 
-Read the Python v1/v2 config at XDG_CONFIG_HOME/happy-bot/config.json, falling back to ~/.config. Normalize in memory and redact credentials in the client view. Missing settings use the reference defaults. Invalid settings leave the original file intact and surface the reason in health. Runtime discovery uses XDG_RUNTIME_DIR/happy-bot or the Python UID fallback.
+Read the Python v1/v2 config at XDG_CONFIG_HOME/happy-bot/config.json, falling back to ~/.config. Normalize in memory and redact credentials in the client view. Missing settings use the reference defaults. Invalid settings put the session in recovery. Only authenticated health remains available. Keep the file intact and explain the cause without exposing rejected values. After correcting the file, restart the daemon. Runtime discovery uses XDG_RUNTIME_DIR/happy-bot or the Python UID fallback.
 
 | Store | Adoption and verification before write support |
 |---|---|
@@ -51,7 +63,7 @@ Read the Python v1/v2 config at XDG_CONFIG_HOME/happy-bot/config.json, falling b
 | Spending | Resolve the accounting feature-file anchor and read the current month's per-model cost for health. |
 | Windows | On later import, copy a consistent archive, preserve identifiers and map Linux paths once. Only prompt for unresolved paths. Keep the original available for rollback. |
 
-Any future schema change first backs up the store, validates a migrated copy, and atomically switches on success. Stage 1 owns only its runtime files.
+Any future schema change first backs up the store, validates a migrated copy, and atomically switches on success. The development build writes only its own session files. Recent selections and theme previews stay in memory.
 
 ## Port order
 
@@ -72,13 +84,14 @@ For the native UI acceptance test, disconnect the only display, wait several sec
 
 ## Parity evidence
 
-Each row names a planned Rust integration scenario for the owning phase. None of these scenarios runs in the current Rust suite. Use a controlled provider and seeded tool fixtures for deterministic checks. Repeat the real action in an isolated installed desktop for release acceptance.
+The first row has development evidence. The other rows describe future Rust integration scenarios for the owning phase. Use a controlled provider and seeded tool fixtures for deterministic checks. Repeat the real action in an isolated installed desktop for release acceptance.
 
-The original instant-search specification used Down then Enter to open and plain Enter to ask. The current KDE bar preselects the first hit and Enter opens the selection. Confirm the keyboard and no-hit behavior before freezing the test. [Finding R10](REVIEW.md) records both sources.
+The maintainer resolved [R10](REVIEW.md) for the rewrite. Enter opens the selected result,
+initially the first match. A miss offers Ask. Only an explicit Ask may send a model request.
 
 | Panel request and Python reference | Rust scenario and independently observed result | Stage |
 |---|---|---|
-| tax return 2025 pdf (gate.files.instant-results) | `instant_file_open` checks matching index IDs, zero model calls while typing, keyboard selection and a verified file open. Enter behavior is pending confirmation. | 2 |
+| tax return 2025 pdf (gate.files.instant-results) | `tests/desktop/smoke.sh` covers selection and zero model connections. Private Plasma testing verified the selected path and page count in Okular. See [evidence](SEARCH.md#verification). | 2 |
 | Find the fence quote notes (gate.files.find-notes) | agent_file_search: configured index invoked and returned file opens | 3 |
 | News today about X (gate.web.news) | web_answer: configured search invoked and result links retained | 3 |
 | Firefox left, Konsole right (gate.windows.left-and-right) | tile_windows: read both window rectangles back | 4 |
@@ -97,13 +110,13 @@ Port ASSISTANT-TESTS inventory IDs, tool mappings, fixture seeds, variants and g
 | quick / full | Parameterized assistant integration runner takes case, area, variant, router or pinned model, and fixture seed. Keep offered schemas, tool results, and observed state separate. |
 | measure | Repeated-fixture runner records per-request and per-tool rates, response latency and the first failing turn. A blocked run stays incomplete. |
 | guest gate | Disposable guest driver invokes the Rust daemon over its normal client API. Carry forward the independent probes from gate_cases, gate_desktop_cases and gate_probe. |
-| app | The current Plasma smoke covers authenticated reads and simulated shortcut recovery. Add actual panel focus, instant results and open, plus native focus and theme tests in the shared UI. |
+| app | The reference smoke covers authenticated reads and simulated shortcut recovery. The desktop suite covers search, focus, themes and the Wayland window. Repeat the manual panel and viewer checks against an installed build. |
 | handoff / device | Opt-in configured helper and physical-device tests use synthetic facts, receipts and device readback. Report unavailable devices separately. |
 | resume / continue-matrix | Persistence tests freeze the source and fixture seed, keep the original failure, and link each retry to its build. |
 
-## Stage 1 verification
+## Reference verification
 
-Run the workspace tests with `cargo test --workspace --locked`. The process tests bind ephemeral ports in separate temporary homes. The primary oracle runs Python handlers in a detached worktree of 533964562a3097875a1f2b68d3f54aa0d8f5198a. A fixed fake home and executable path provide folder and terminal discovery. Tests normalize only process identity and ephemeral address. The original Stage 1 snapshots separately pin the later Skynet and provider additions that this upstream revision predates. They include the old model order, remembered facts, customized feature-storage paths, budget availability and all credential classes. Runtime-specific values are checked separately. The invalid-field table pins the Python diagnostic text for representative semantic errors. A syntax error includes the file and parser diagnostic.
+Run the workspace tests with `cargo test --workspace --locked`. The process tests bind ephemeral ports in separate temporary homes. The primary oracle runs Python handlers in a detached worktree of 533964562a3097875a1f2b68d3f54aa0d8f5198a. A fixed fake home and executable path provide folder and terminal discovery. Tests normalize only process identity and ephemeral address. The second oracle pins KDE `82f87f3` including the Skynet and provider additions. Both are verified by `tests/regenerate_fixtures.py` with Python 3.12 or newer. They include the old model order, remembered facts, customized feature-storage paths, budget availability and all credential classes. Runtime-specific values are checked separately. The invalid-field table pins the Python diagnostic text for representative semantic errors. A syntax error includes the file and parser diagnostic.
 
 After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/happy-bot-kde` on a KDE test host with Qt 6's qmltestrunner, the widget's Plasma, Kirigami and LayerShellQt modules, and jq. The harness copies the reference widget into a temporary directory and runs on a private session bus. It obtains the ephemeral address through the Rust CLI and checks authenticated health and settings reads. `tst_FloatingShortcut.qml` loads a docked shortcut using the Rust daemon's settings, simulates surface loss while the host is hidden and clicks the restored shortcut. Stage 5 must repeat this with real display changes on the ported UI.
 
@@ -125,7 +138,7 @@ After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/ha
 - getrandom supplies OS entropy for per-instance bearer credentials.
 - subtle supplies a dedicated constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
 - tempfile isolates test homes.
-- ureq provides bounded session probes, client requests and HTTP MCP calls. Only the Linux daemon needs its rustls support for HTTPS indexes. The locked TLS backend builds AWS-LC with a C toolchain.
+- ureq provides bounded session probes, client requests and HTTP MCP calls. Only the Linux daemon needs its rustls support for HTTPS indexes. The locked TLS backend uses AWS-LC. Check the actual linked libraries when packaging. A source build may require a C toolchain, CMake and Perl.
 
 The daemon uses both workspace libraries. The CLI reuses platform discovery. The platform crate shares the core broker type. The search prototype uses Qt Quick on both Linux surfaces. This is provisional for the full application.
 
@@ -134,4 +147,4 @@ The daemon uses both workspace libraries. The CLI reuses platform discovery. The
 - CMake 3.20 or newer and a C++17 compiler build the small Qt host and QML plugin. Qt 6 Core provides the request pipe and process lifecycle. Qt Qml loads the shared components. Qt Widgets supplies the application host for widget-based styles, with Qt GUI and the native Wayland platform plugin.
 - Qt Quick, Controls, Layouts and their standard QML runtime modules render both surfaces. Only the optional panel imports Plasma 6 and Kirigami. The host and panel share one staged UI directory. No separate QML runner or Python process is needed at runtime.
 - The Linux desktop adapter delegates to the configured Baloo or plocate tools, or to the configured MCP server. Stdio isolation requires bubblewrap. Local open uses xdg-open or GIO. Application and settings results depend on GIO and KDE System Settings respectively. The explicit home-folder fallback has no external index dependency.
-- Bash, Git, Python 3, D-Bus and the reference test_session.sh run the desktop comparisons. The Qt 6 test runner needs QtTest. The reference smoke also uses jq and the original widget modules. The optional Wayland test needs Sway, swaymsg and wtype. plocate-build creates a disposable database when available. See [the desktop plan](WAYLAND.md) for manual checks.
+- Bash, Git, Python 3, D-Bus and the reference `test_session.sh` run the desktop comparisons. Regenerating reference responses requires Python 3.12 or newer. The Qt 6 test runner needs QtTest. The reference smoke also uses jq and the original widget modules. The optional Wayland test needs Sway, swaymsg and wtype. `plocate-build` creates a disposable database when available. Session and index integration tests require bubblewrap and user namespaces. CI uses util-linux `setpriv` for root-owned containers. See [the desktop plan](WAYLAND.md) for manual checks.
