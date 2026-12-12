@@ -4,6 +4,10 @@ set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
 kde=$(cd "${1:-$root/../happy-bot-kde}" && pwd)
+source "$root/tests/qt-runner.sh"
+runner=$(find_qt_runner)
+bin=$(cd "${CARGO_TARGET_DIR:-$root/target}/debug" && pwd)
+unset HAPPY_BOT_DAEMON_URL
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/home" "$tmp/qml" "$tmp/config/happy-bot"
@@ -13,17 +17,17 @@ printf '%s\n' '{"ui":{"floating_docked":true,"floating_x":24,"floating_y":100,"r
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 env -u DBUS_SESSION_BUS_ADDRESS "$kde/scripts/test_session.sh" bash -eu -o pipefail -c '
-    "$1/target/debug/happy-bot-daemon" --foreground --port 0 &
+    "$1/happy-bot-daemon" --foreground --port 0 &
     daemon=$!
     trap "kill -TERM $daemon; wait $daemon" EXIT
     for ((i=0; i<100; i++)); do
         test -s "$XDG_RUNTIME_DIR/happy-bot/daemon.json" && break
         sleep 0.05
     done
-    url=$( "$1/target/debug/happy-bot" status | jq -er .base_url )
+    url=$( "$1/happy-bot" status | jq -er .base_url )
     echo "singleton SessionAddress 1.0 SessionAddress.qml" > "$2/qml/qmldir"
     echo "pragma Singleton
 import QtQml
 QtObject { readonly property string url: \"$url\" }" > "$2/qml/SessionAddress.qml"
-    /usr/lib/qt6/bin/qmltestrunner -input "$2/qml"
-' _ "$root" "$tmp"
+    "$3" -input "$2/qml"
+' _ "$bin" "$tmp" "$runner"
