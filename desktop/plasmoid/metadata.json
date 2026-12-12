@@ -4,7 +4,7 @@
     "Authors": [{"Name": "Dragonswithin"}],
     "Category": "Utilities",
     "Description": "Find and open files using Happy Bot and your existing index.",
-    "Icon": "system-search",
+    "Icon": "tools-wizard",
     "Id": "io.github.dragonswithin.happybot.rust",
     "License": "MIT",
     "Name": "Happy Bot Search",

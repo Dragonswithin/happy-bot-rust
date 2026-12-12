@@ -22,12 +22,19 @@ printf '%s\n' '{"history_days":0,"ui":{"robot_style":"rivet"}}' > "$config"
 cp "$config" /tmp/profile
 installer=/src/scripts/install.sh
 store=$HOME/.local/lib/happy-bot-rust
+id=io.github.dragonswithin.happybot.rust
+icon=$XDG_DATA_HOME/icons/hicolor/scalable/apps/$id.svg
 if "$installer" --from-build --rollback --no-start 2>/dev/null; then exit 1; fi
 if "$installer" --rollback --no-start 2>/dev/null; then exit 1; fi
 printf 'existing client\n' > "$HOME/.local/bin/happy-bot"
 if "$installer" --from-build --no-start 2>/dev/null; then exit 1; fi
 grep -qx 'existing client' "$HOME/.local/bin/happy-bot"
 unlink "$HOME/.local/bin/happy-bot"
+mkdir -p "$(dirname "$icon")"
+printf 'other icon\n' > "$icon"
+if "$installer" --from-build --no-start 2>/dev/null; then exit 1; fi
+grep -qx 'other icon' "$icon"
+unlink "$icon"
 mkdir -p "$XDG_CONFIG_HOME/systemd/user"
 old=$XDG_CONFIG_HOME/systemd/user/app-io.github.dragonswithin.happybot.service
 touch "$old"
@@ -43,8 +50,9 @@ second=$(readlink "$store/current")
 [[ "$first" != "$second" && $(readlink "$store/previous") == "$first" ]]
 "$installer" --rollback --no-start
 [[ $(readlink "$store/current") == "$first" && $(readlink "$store/previous") == "$second" ]]
-id=io.github.dragonswithin.happybot.rust
 cmp "/build/desktop/share/applications/$id.desktop" "$XDG_DATA_HOME/applications/$id.desktop"
+grep -Fxq "Icon=$id" "$XDG_DATA_HOME/applications/$id.desktop"
+cmp "/build/desktop/share/plasma/plasmoids/$id/contents/images/happy-bot.svg" "$icon"
 diff -qr "/build/desktop/share/plasma/plasmoids/$id" "$XDG_DATA_HOME/plasma/plasmoids/$id"
 systemd-analyze --user verify "$XDG_CONFIG_HOME/systemd/user/app-$id.service"
 happy-bot-daemon --foreground --port 0 &

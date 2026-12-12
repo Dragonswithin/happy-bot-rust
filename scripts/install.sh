@@ -33,10 +33,12 @@ if ((start)); then
 fi
 
 # Never take ownership of files from a different installation.
+package=share/plasma/plasmoids/$id
 destinations=("$prefix/bin/happy-bot" "$prefix/bin/happy-bot-daemon" "$prefix/bin/happy-bot-app"
-              "$data/applications/$id.desktop" "$data/plasma/plasmoids/$id")
+              "$data/applications/$id.desktop" "$data/plasma/plasmoids/$id"
+              "$data/icons/hicolor/scalable/apps/$id.svg")
 sources=(bin/happy-bot bin/happy-bot-daemon bin/happy-bot-app
-         "share/applications/$id.desktop" "share/plasma/plasmoids/$id")
+         "share/applications/$id.desktop" "$package" "$package/contents/images/happy-bot.svg")
 for i in "${!destinations[@]}"; do
     path=${destinations[i]}
     if [[ -e "$path" || -L "$path" ]]; then
@@ -94,7 +96,6 @@ else
         mv -T "$stage/app" "$store/$next"
     fi
 fi
-package=share/plasma/plasmoids/$id
 for file in "${sources[@]}" "share/systemd/user/$unit" libexec/happy-bot-ui \
     "$package/metadata.json" "$package/contents/ui/"{App.qml,main.qml} \
     "$package/contents/ui/HappyBot/Bridge/"{qmldir,libhappybotbridge.so}; do
