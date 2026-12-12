@@ -85,7 +85,11 @@ records intentional differences and remaining checks.
   same data. Check Escape in the menu separately from Escape in the field.
 - [x] Restore calculator answers, conversion, opted-in site suggestions, recents, removal and
   the corresponding Home, panel and finder interactions. Exercise the Wayland clipboard.
-- [ ] Finish KRunner and remaining finder sources. Repeat installed-session checks in the
+- [x] Share the configured index, clipboard results and explicit Ask with KRunner. Check
+  sender identity, expired results and duplicate activation on a private session bus.
+- [x] Add the optional document index, model download integrity, controls, matching,
+  stale document checks and an offline fixture for both Potion models.
+- [ ] Finish the remaining finder sources. Repeat installed-session checks in the
   [Wayland matrix](WAYLAND.md).
 
 **Keyboard decision.** Enter opens the selected result, initially the first match. Down and
@@ -108,9 +112,9 @@ client. Keep ordinary search free of model calls. Track history, tools and setup
   while streaming.
 - [ ] Complete coverage of disconnects, concurrent clients, retries, cancellation during a tool call,
   duplicate actions, plan confirmation, time stamps, choices, suggestions and source citations.
-- [ ] Extend the search-only MCP transports with discovery, catalog, role configuration, on-demand tools,
-  tool serving and plugin boundaries. Test a configured web search, cited answers and a local
-  restriction that blocks outbound requests. Distinguish untrusted tool output from instructions.
+- [x] Extend MCP with discovery, catalog, role configuration, on-demand tools and tool
+  serving. Test a configured web search and Local Only refusal.
+- [ ] Finish plugin support and verify cited answers. Distinguish untrusted tool output from instructions.
 - [ ] Implement approved settings writes with a separate private storage format and redacted
   projection. Reopen copied chats, facts, attachments, per-turn timestamps, spending and model
   aliases. Preserve `0600` files, private directories, pinned history, retention and opt-out.

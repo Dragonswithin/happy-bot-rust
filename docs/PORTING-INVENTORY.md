@@ -19,6 +19,18 @@ The table above records the search preview before the first assistant checkpoint
 Use [the parity notes](PARITY.md) to track subsequent changes. Route counts alone
 cannot measure feature completion. See [the roadmap's exit checks](ROADMAP.md#work-sequence).
 
+### Current source coverage
+
+Run `python3 scripts/port-status.py` for a list of missing dispatch cases, or
+add `--brief` for counts. The script reads the Rust sources, the reference names
+in this document and the synthetic tool catalog. It has no session access.
+Use the results to prioritize tests. Some routes have partial behavior or require
+optional software. A dispatch case alone does not establish parity.
+
+At the December search and tool checkpoint, the script found 82 of 179 HTTP
+method and path combinations, 10 of 29 top-level CLI commands and 55 of 216 tool
+names. [Checkpoint notes](PARITY.md) record the exercised behavior.
+
 ## HTTP contract
 
 The reference combines 22 tables in `src/happy_bot/daemon_http.py:143`. Its dispatcher handles
@@ -53,11 +65,11 @@ cancellation, error shapes and side effects before marking a route complete. Rus
 | Home | 5 | `/home` | `/home`, `/home/own/remove`, `/home/remove`, `/home/setup` |
 | Streaming | 1 | — | `/ask` |
 
-Rust handles `GET /health`, `GET /settings`, `GET /search`, `GET /quick`, `GET /quick/recent`,
+The original search preview handled `GET /health`, `GET /settings`, `GET /search`, `GET /quick`, `GET /quick/recent`,
 `POST /open` and `POST /quick/activate`. Compare the [read handlers](../crates/daemon/src/linux.rs)
 and [action handlers](../crates/daemon/src/linux/actions.rs) before depending on a reference field.
-The application also polls app, icon and conversation routes. Completing those polls is a separate
-requirement for substituting Rust behind the whole widget.
+The assistant checkpoints also support app, icon and conversation polling. Inspect
+[the extended dispatch table](../crates/daemon/src/linux/api.rs) for the current routes.
 
 ## Command line
 

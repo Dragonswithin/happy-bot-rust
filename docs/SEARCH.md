@@ -77,7 +77,8 @@ See [the assistant checkpoint](PARITY.md) for UI comparisons and remaining diffe
   diagnostic and a nonzero CLI exit. All other authenticated routes return 503. Correct
   the file and restart the session daemon. A valid `GET /settings` returns a redacted view.
 - Health reports whether a role is configured and eligible. `checked=false` means no
-  connectivity check was made. Only a search may start the configured file tool. With a
+  connectivity check was made. Opening the tool list, choosing or testing a source, an
+  explicit assistant request or a search may start a configured tool. With a
   remote file index and Local Only off, text can go to that index as the user types. **Zero
   model calls does not mean zero index requests.** There is no web or inference fallback.
 - `GET /search?q=…&limit=…` uses the saved `file_search` role and limits results to 20.

@@ -48,7 +48,10 @@ and process ID against the status reply. Reinstalling a healthy unchanged build 
 the daemon running. A new daemon loses the previous session's in-memory recents.
 
 In a Plasma Wayland session, the installer adds a missing field beside a recognized
-launcher. An existing field stays where the user placed it. If the package changed,
+launcher. An existing field stays where the user placed it. The installer also places
+`krunner/dbusplugins/happy-bot.desktop` under the XDG data directory, refusing a
+conflicting file. A rollback to a release predating the KRunner integration removes
+only its managed link. If the panel package changed,
 the installer restarts the managed Plasma shell to reload QML and the bridge. This
 briefly hides the panels. Run `scripts/plasma-panel.sh` to retry placement, or add
 **Happy Bot Search** from the widget list if `qdbus6` is unavailable. Other desktops

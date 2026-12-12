@@ -142,3 +142,43 @@ checks in each of the two builds, 22 desktop checks and the Sway launch and
 recovery checks. `tests/assistant/smoke.sh` runs the real task form, changes a
 control, exercises out-of-order replies and checks account isolation against a
 DAV fixture. Test captures and logs stay outside this checkout.
+
+## File and web sources, documents and connected tools · 12 December 2026
+
+- Plasma exports a session KRunner service from the daemon. It shares quick results,
+  the user's file index and the one-use activation checks. Selecting Ask starts a
+  new turn and sends its response to a notification. Prompts that need confirmation
+  are declined in that path. In a disposable Plasma login, the actual KRunner
+  plugin copied 42 after typing `6*7` and pressing Enter. `tests/plasma/runner.sh`
+  checks the allowed sender, a replay, stale activation, file identity, a Wayland
+  activation token and a notification from a loopback model.
+- Setup lists connected sources, common agent configurations and built-in indexes.
+  Selecting a source probes it before saving. Invalid SearXNG choices leave the
+  prior settings untouched. Use `happy-bot tools discover`, `tools list`, `tools
+  import`, `tools set` and `tools remove` to manage connections. `role set` and
+  `role clear` change assignments. Configurations with credentials in argv need
+  attention before import. Only use trusted tools. A read-only declaration comes
+  from the person configuring the server.
+- Direct and on-demand tools are available to explicit assistant requests.
+  Tool sharing with other programs needs `agent.serve_tools`. Sharing excludes
+  chat state, undo and private memory. A program cannot use a chat's approval
+  to run another action. `tests/search.sh` and `tests/assistant/smoke.sh` cover
+  Local Only, redaction, changed configurations, allowlists and blocked calls.
+- Document search remains separate from filename search. The selected folders,
+  exclusions and OCR preference control the local index. It reuses the original
+  [Potion 2M](https://huggingface.co/minishlab/potion-base-2M) and
+  [Potion 8M](https://huggingface.co/minishlab/potion-base-8M) weights after
+  size and digest checks. Rust stores passages in `file-index/rust.sqlite`,
+  separate from legacy databases. A changed file is excluded until refreshed.
+  The new format needs its own indexing pass. Binary inputs above 256 MiB are
+  skipped. OCR requires English Tesseract data. PDFs use Poppler. Text, DOCX
+  and ODT share a bounded reader with attachment previews where applicable.
+- `tests/meaning.sh` needs no downloads. Pass a test folder containing both
+  model directories for the extended checks. The extended run verified all
+  six document scores against [Model2Vec 0.11](https://pypi.org/project/model2vec/0.11.0/)
+  to three decimals. It also verified pause, restart, clearing, stale files,
+  restricted paths, PDF text and real OCR of a rasterized page.
+- Pending checks include provider package installation in fresh distributions,
+  a clean SearXNG deployment, expired account credentials, large folders and
+  non-English documents. Keep plugin execution and cross-desktop behavior
+  separate from transport and QML test results.
