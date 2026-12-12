@@ -3,7 +3,7 @@
 
 Run with the reference repo path and optionally --check. A temporary detached worktree
 and private fake desktop supply the Python handlers. SHA verification precedes imports.
-The later working-tree wire contracts remain frozen in crates/daemon/tests/fixtures.
+Run both releases in separate interpreters so Python imports cannot cross revisions.
 """
 import argparse
 import hashlib
@@ -17,11 +17,45 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE.parent / "crates/daemon/tests/fixtures"
-MANIFEST = HERE / "reference/source.json"
-OUTPUT = HERE / "reference/python.json"
+REFERENCE = HERE / "reference"
 
 
-def render(checkout, sandbox):
+def inputs(current, suggested):
+    for name in ("missing", "legacy", "current", "custom", "invalid"):
+        raw = json.loads((FIXTURES / (name + ".json")).read_text())["config"]
+        if name == "current" and not current:
+            # The first release predates these Stage 1 extensions.
+            del raw["skynet_mode"]
+            raw["models"]["remote"]["provider"] = "openai_responses"
+        yield name, raw
+    if not current:
+        return
+    for limit in (10_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000):
+        yield f"document-{limit}", {
+            "semantic_search": {"max_chars": limit}, "agent": {"local_only": True},
+            "history_days": 0, "approval_policy": "everything",
+        }
+    model = dict(provider="openai_compatible", model=" demo ", base_url="https://example.invalid/v1/",
+                 api_key="synthetic-secret", headers={"Demo": "synthetic-secret"})
+    yield "migration", {
+        "models": {
+            "stale": dict(model, routing_profile={"identity": ["old"], "reply_ms": "old"}),
+            "extra": dict(model, routing_profile={"other": "test"}),
+            "current": dict(model, routing_profile={
+                "identity": [model["provider"], model["base_url"].rstrip("/"), "demo"],
+                "reply_ms": 150, "other": "old"}),
+        },
+        "model_order": ["stale", "extra", "current"],
+        "agent": {"instructions": suggested + "\n- demo\n- demo", "local_only": True},
+        "pim": {"dav": None, "mail": None},
+        "ui": {"web_pins": ["https://faß.de/a", "http://www.fass.de/b", "https://例子.测试/"]},
+        "storage": {"models": "~//Shelf", "archives": "~/Fotos/../Café"},
+        "history_days": 0,
+    }
+
+
+
+def render(checkout, sandbox, current):
     os.chdir(sandbox)
     os.environ.clear()
     os.environ.update(HOME="/happy-bot-fixture/home", PATH="bin", LOGNAME="test-user",
@@ -41,12 +75,8 @@ def render(checkout, sandbox):
     Path("data/happy-bot/spend.json").write_text(json.dumps(
         {time.strftime("%Y-%m"): {"local": {"cost": 1.0}}}))
     cases = {}
-    for name in ("missing", "legacy", "current", "custom", "invalid"):
-        raw = json.loads((FIXTURES / (name + ".json")).read_text())["config"]
-        if name == "current":
-            # This revision predates these Stage 1 extensions.
-            del raw["skynet_mode"]
-            raw["models"]["remote"]["provider"] = "openai_responses"
+    suggested = settings.default_settings()["agent"]["instructions"]
+    for name, raw in inputs(current, suggested):
         path = Path("config/happy-bot/config.json")
         path.unlink(missing_ok=True)
         if raw is not None:
@@ -81,24 +111,34 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     git = ["git", "-C", str(args.repository.resolve())]
-    manifest = json.loads(MANIFEST.read_text())
+    for label in ("source", "kde"):
+        verify(git, label, args.check)
+
+
+def verify(git, label, check):
+    manifest = json.loads((REFERENCE / f"{label}.json").read_text())
+    output = REFERENCE / ("python.json" if label == "source" else "python-kde.json")
     with tempfile.TemporaryDirectory() as tmp:
         tree = Path(tmp) / "kde"
         subprocess.run([*git, "worktree", "add", "--quiet", "--detach", tree, manifest["commit"]], check=True)
         try:
-            for path, digest in manifest["sha256"].items():
+            for path, digest in manifest.get("git_objects", {}).items():
+                ref = f"{manifest['commit']}:{path}"
+                if subprocess.check_output([*git, "rev-parse", ref], text=True).strip() != digest:
+                    sys.exit(f"KDE reference object mismatch for {path}")
+            for path, digest in manifest.get("sha256", {}).items():
                 if hashlib.sha256((tree / path).read_bytes()).hexdigest() != digest:
                     sys.exit(f"Python reference SHA-256 mismatch for {path}")
             env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-            code = "import runpy,sys,pathlib; m=runpy.run_path(sys.argv[1]); print(m['render'](pathlib.Path(sys.argv[2]),pathlib.Path(sys.argv[3])),end='')"
-            result = subprocess.check_output([sys.executable, "-I", "-B", "-c", code, __file__, tree, tmp], env=env)
+            code = "import runpy,sys,pathlib; m=runpy.run_path(sys.argv[1]); print(m['render'](pathlib.Path(sys.argv[2]),pathlib.Path(sys.argv[3]),sys.argv[4]=='kde'),end='')"
+            result = subprocess.check_output([sys.executable, "-I", "-B", "-c", code, __file__, tree, tmp, label], env=env)
         finally:
             subprocess.run([*git, "worktree", "remove", "--force", tree], check=True)
-    if args.check:
-        if result != OUTPUT.read_bytes():
-            sys.exit("Python response fixtures differ from pinned reference")
+    if check:
+        if result != output.read_bytes():
+            sys.exit(f"Response fixtures differ from {label} reference")
     else:
-        OUTPUT.write_bytes(result)
+        output.write_bytes(result)
 
 
 if __name__ == "__main__":
