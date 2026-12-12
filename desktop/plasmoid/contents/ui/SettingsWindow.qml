@@ -66,7 +66,8 @@ Controls.ApplicationWindow {
                 objectName: "settings-" + modelData.page
                 text: modelData.label
                 icon.name: modelData.icon
-                highlighted: window.category === index
+                checked: window.category === index
+                highlighted: checked && window.controlAppearance?.robot_mascot === false
                 width: navigation.width
                 onClicked: window.category = index
             }

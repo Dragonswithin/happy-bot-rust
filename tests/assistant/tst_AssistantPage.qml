@@ -41,6 +41,8 @@ Item {
             tryCompare(session, "finder", "web")
             tryCompare(session, "searching", false)
             compare(session.hits[0].source, "web")
+            compare(session.hits[0].kind, "link")
+            compare(Happy.Look.hitIcon(session.hits[0]), "internet-web-browser")
             compare(session.hits[0].site_host, "example.invalid")
             compare(session.entries.count, 0)
             session.changeWebSite(session.hits[0].location, "pin")

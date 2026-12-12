@@ -95,7 +95,9 @@ ColumnLayout {
                 }
                 QQC2.Label {
                     text: stepRow.modelData.ready ? Messages.i18n("Set up") : Messages.i18n("Not set up")
-                    color: stepRow.modelData.ready ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.disabledTextColor
+                    objectName: "setupStatus-" + stepRow.modelData.id
+                    color: Look.statusInk(stepRow.modelData.ready ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.disabledTextColor,
+                                          Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor)
                 }
                 ThemedControls.Button {
                     objectName: "openSetupStep-" + stepRow.modelData.id

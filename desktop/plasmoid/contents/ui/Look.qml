@@ -75,6 +75,22 @@ QtObject {
         return useRobotMascot ? robotDesign(style).accent : desktopAccent;
     }
 
+    function relativeLuminance(value: color): real {
+        function linear(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(value.r) + 0.7152 * linear(value.g) + 0.0722 * linear(value.b)
+    }
+    function contrast(a: color, b: color): real {
+        const x = relativeLuminance(a), y = relativeLuminance(b)
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+    }
+    function statusInk(hint: color, background: color, text: color): color {
+        for (let i = 0; i < 10; ++i) {
+            const value = Qt.tint(background, Qt.tint(hint, Qt.alpha(text, i / 10)))
+            if (contrast(value, background) >= 4.5) return value
+        }
+        return text
+    }
+
     function iconInk(foreground: color, accent: color): color {
         return Qt.tint(foreground, Qt.alpha(accent, 0.40));
     }

@@ -15,6 +15,14 @@ Item {
             tryVerify(() => page.settingsVisible)
             const dialog = page.settingsWindow
             tryVerify(() => dialog.navigator.activeFocus)
+            tryVerify(() => !!findChild(dialog.currentPage, "setupStatus-chat"))
+            for (const id of ["chat", "voice"]) {
+                const label = findChild(dialog.currentPage, "setupStatus-" + id)
+                verify(Happy.Look.contrast(label.color, label.palette.window) >= 4.5)
+            }
+            const setupRow = findChild(dialog.navigator, "settings-Setup")
+            verify(setupRow && setupRow.checked)
+            verify(!setupRow.highlighted, "The pale mascot selection uses normal text")
             for (let i = 0; i < dialog.sections.length; ++i) {
                 dialog.category = i
                 const section = dialog.sections[i].page
@@ -34,6 +42,7 @@ Item {
             tryCompare(page, "nativeLook", true)
             verify(nativeButton.checked && !rivetButton.checked)
             verify(!animate.enabled)
+            tryVerify(() => findChild(dialog.navigator, "settings-Appearance")?.highlighted === true)
             mouseClick(findChild(dialog.currentPage, "robot-orbit"))
             tryCompare(page, "robotStyle", "orbit")
             verify(!page.nativeLook && animate.enabled)

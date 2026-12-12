@@ -6,6 +6,9 @@ import org.kde.kirigami as Kirigami
 Controls.ScrollView {
     id: page
     clip: true
+    // Detach implicit geometry from the loaded form's width-dependent wrapping.
+    implicitWidth: Kirigami.Units.gridUnit * 32
+    implicitHeight: Kirigami.Units.gridUnit * 26
     contentWidth: availableWidth
     contentHeight: contentChildren[0]?.implicitHeight ?? 0
     padding: Kirigami.Units.largeSpacing

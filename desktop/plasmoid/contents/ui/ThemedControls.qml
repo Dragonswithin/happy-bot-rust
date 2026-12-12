@@ -85,7 +85,7 @@ QtObject {
         Plate {
             themeOwner: row.themeOwner
             control: row
-            opacity: row.highlighted || row.hovered || row.down || row.visualFocus ? 1 : 0
+            opacity: row.highlighted || row.checked || row.hovered || row.down || row.visualFocus ? 1 : 0
         }
     }
 
