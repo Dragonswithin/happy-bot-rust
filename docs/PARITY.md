@@ -107,3 +107,38 @@ protection of the daemon and an audited request to quit a test child. Real disk
 authorization, third-party hardware and notifications under sustained physical
 load remain unverified. No stress test or system-wide permission change is
 part of the automated suite.
+
+## Answers, controls and organizer · 12 December 2026
+
+- The panel, Home and Calculate use the Rust evaluator for arithmetic, units,
+  dates and times. Characters and calculator answers can be copied. The Qt
+  host owns the clipboard under Wayland. Offline calculations can use qalc
+  when present. Ordinary typing does not fetch exchange rates.
+- Quick Settings reads available controls from the session. The command path
+  shares actions for sound, brightness, media, network, Bluetooth, night light,
+  appearance and session controls. Older replies cannot overwrite a newer
+  change. A missing service may leave a control unavailable. Verify actual
+  effects on each supported desktop before release.
+- The daemon delivers alarms while logged in. Private reminders and Markdown
+  tasks survive a daemon restart. Checklist edits preserve groups and nested
+  tasks, update due reminders and advance recurring items. The notes and task
+  tools share checked writes and reversible edits. A later edit invalidates
+  the corresponding undo.
+- The calendar supports four world clocks, DAV discovery and selection, events,
+  contacts and version-checked changes. The test server runs on loopback.
+  Remote calendar recurrence expansion depends on the server. Mail and local
+  calendar server provisioning remain separate work.
+
+In separate nested Plasma sessions, the original widget and the rewrite used
+the same private daemon, model fixture, mascot and keyboard input. With the
+launcher and panel field in the same order, the panel answer, Home preview and
+Calculate view had matching geometry. The field copied 42. Both versions
+showed 87 on Calculate. The Rust field also retained focus and copied 87 on
+the next Enter. Popup placement follows the actual field. A transient scroll
+bar can reserve extra space until the page closes.
+
+The checkpoint passed 473 reference QML checks, 16 panel checks, 24 assistant
+checks in each of the two builds, 22 desktop checks and the Sway launch and
+recovery checks. `tests/assistant/smoke.sh` runs the real task form, changes a
+control, exercises out-of-order replies and checks account isolation against a
+DAV fixture. Test captures and logs stay outside this checkout.

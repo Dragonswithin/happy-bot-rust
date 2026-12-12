@@ -45,7 +45,7 @@ without KDE libraries. Record any differences and missing controls before callin
 | 1. Session and settings | Read path verified on synthetic profiles | Reliable private discovery and compatible read-only adoption of existing configuration |
 | 2. Instant search and open | Working development build | File opens from a real input field without starting an assistant turn |
 | 3. Configured assistant | Explicit Ask, Stop, tools and archives under test | A configured model and tools stream, cancel, ask, remember and respect privacy and cost limits |
-| 4. Desktop actions | Discovery scaffold only | Authorized changes independently verified in throwaway desktops |
+| 4. Desktop actions | System, desktop and organizer actions under test | Authorized changes independently verified in throwaway desktops |
 | 5. Features and shared application | Shared KDE screens, partial backend support | One complete setup, app and Plasma experience with optional integrations |
 | 6. Distribution and migration | User-local preview and one installed Plasma pilot | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
 
@@ -83,14 +83,15 @@ records intentional differences and remaining checks.
 - [x] Restore the KDE panel field, mascot and Native icon, compact grouped results, recent
   chips, selected-result actions and the separate Ask row. Compare both panels on the
   same data. Check Escape in the menu separately from Escape in the field.
-- [ ] Extend quick results beyond the current app, settings and folder shortcuts. Restore
-  calculator answers, KRunner, opted-in website and history sources, finder pages and recent
-  item management. Repeat installed-session checks in the [Wayland matrix](WAYLAND.md).
+- [x] Restore calculator answers, conversion, opted-in site suggestions, recents, removal and
+  the corresponding Home, panel and finder interactions. Exercise the Wayland clipboard.
+- [ ] Finish KRunner and remaining finder sources. Repeat installed-session checks in the
+  [Wayland matrix](WAYLAND.md).
 
 **Keyboard decision.** Enter opens the selected result, initially the first match. Down and
 Enter open the second of two matches. An empty query requires deliberate selection of a recent
-file. A miss or failure never sends a query to a model. The user must choose Ask. Until Stage 3
-that action explains why chat is unavailable and sends nothing.
+file. A miss or failure never sends a query to a model. The user must choose Ask.
+That action starts an explicit assistant request.
 
 ### Stage 3. Restore the assistant and its data
 
@@ -103,8 +104,9 @@ client. Keep ordinary search free of model calls. Track history, tools and setup
   order, routing profiles, vision and context limits, Local Only, optional handoff, streaming
   usage and cache prices. Exercise compatible chat, Responses and Anthropic Messages with
   deterministic providers. Keep actual external calls opt-in.
-- [ ] Implement `POST /ask`, streaming events, `/cancel` and `/approve`. Accept control requests
-  while streaming. Cover disconnects, concurrent clients, retries, cancellation during a tool call,
+- [x] Implement `POST /ask`, streaming events, `/cancel` and `/approve`. Accept control requests
+  while streaming.
+- [ ] Complete coverage of disconnects, concurrent clients, retries, cancellation during a tool call,
   duplicate actions, plan confirmation, time stamps, choices, suggestions and source citations.
 - [ ] Extend the search-only MCP transports with discovery, catalog, role configuration, on-demand tools,
   tool serving and plugin boundaries. Test a configured web search, cited answers and a local
@@ -125,8 +127,12 @@ the result. No secrets appear in responses, errors, logs or exports.
 - [ ] Replace the first-match executable check with operation-specific adapters for the active
   session. Track available, unavailable, denied and temporarily disconnected states. Recheck after
   service, permission or display changes. Retain all suitable package backends.
-- [ ] Port file and document operations, software discovery, package actions, developer tools,
-  shell classification, notes, tasks, reminders, timers, routines, audit and undo. Require a complete
+- [x] Implement the checklist, notes, persistent reminders and undo for supported edits. Add
+  DAV calendars and contacts, calendar changes with version checks and world clocks.
+- [x] Connect Quick Settings to per-session adapters. Exercise stale state, confirmation
+  and unsupported controls. Add model-specific thermal policy and process identity checks.
+- [ ] Port further file and document operations, software discovery, package actions, developer tools,
+  shell classification, timers, routines and the remaining audit and undo operations. Require a complete
   preview for multi-file operations. Keep privileged actions behind an external broker.
 - [ ] Add clipboard, selection, notifications, audio, media, power, screens, network, Bluetooth,
   autostart and hardware readback. Add window and workspace control, browser actions, AT-SPI,

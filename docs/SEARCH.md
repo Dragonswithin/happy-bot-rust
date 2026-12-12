@@ -87,8 +87,9 @@ See [the assistant checkpoint](PARITY.md) for UI comparisons and remaining diffe
   in Local Only. The tool can still read other user-accessible files. Configure trusted tools.
   Local Only restricts HTTP to loopback with no proxy or redirects. HTTP supports JSON and
   event-stream responses. The daemon limits concurrent searches, response size and duration.
-- `GET /quick` currently offers registered applications, KDE settings entries and six folder
-  shortcuts. `GET /quick/recent` returns session recents. `POST /quick/activate` rechecks
+- `GET /quick` offers registered applications, KDE settings entries, folder shortcuts,
+  local calculations, characters and configured suggestions. `GET /quick/recent` returns
+  session recents. `POST /quick/recent/remove` removes one. `POST /quick/activate` rechecks
   typed actions. `POST /open` rechecks the selected path and the identity supplied by the
   UI. Open uses `xdg-open` or GIO. The default handler may continue after the request
   returns. An accepted launch alone cannot prove that the viewer showed the document.
