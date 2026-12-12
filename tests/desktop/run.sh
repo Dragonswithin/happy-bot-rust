@@ -39,7 +39,7 @@ for ((i=0; i<150; ++i)); do
     sleep 0.03
 done
 happy-bot status >/dev/null
-"$1" -input "$PWD/qml"
+"$1" -import "$PWD/ui" -input "$PWD/qml"
 cmp paths "$HOME/opened"
 cmp original.json config/happy-bot/config.json
 if [[ "$2" == --wayland ]]; then

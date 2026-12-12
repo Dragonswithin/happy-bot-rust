@@ -1,5 +1,5 @@
 import QtQuick
-import "bridge" as Bridge
+import "HappyBot/Bridge" as Bridge
 
 Item {
     id: session
