@@ -302,3 +302,35 @@ fn local_only_and_provider_secrets_are_checked_before_model_io() {
         "private"
     );
 }
+#[test]
+fn quick_titles_track_replaced_deleted_and_invalid_chats() {
+    let (_, root, _) = mock();
+    let d = Daemon::start(root);
+    let folder = d.root.path().join("data/happy-bot/conversations");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("myid.json");
+    let write = |title: &str| {
+        let tmp = folder.join("new");
+        fs::write(&tmp,json!({"version":1,"id":"myid","title":title,"created":12,"updated":4000000000u64,"events":[],"messages":[]}).to_string()).unwrap();
+        fs::rename(tmp, &file).unwrap();
+    };
+    write("First title");
+    assert_eq!(
+        d.get("/conversations")["conversations"][0]["title"],
+        "First title"
+    );
+    write("Other title");
+    assert_eq!(
+        d.get("/quick?q=Other%20title")["results"][0]["action"]["type"],
+        "conversation"
+    );
+    fs::write(&file, "{}").unwrap();
+    assert_eq!(d.get("/conversations")["conversations"], json!([]));
+    write("Third title");
+    assert_eq!(
+        d.get("/conversations")["conversations"][0]["title"],
+        "Third title"
+    );
+    fs::remove_file(file).unwrap();
+    assert_eq!(d.get("/conversations")["conversations"], json!([]));
+}

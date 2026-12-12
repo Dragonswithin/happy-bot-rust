@@ -209,8 +209,26 @@ struct Active {
     ephemeral: bool,
     pin: Option<bool>,
 }
+// Search needs titles and timestamps. Keep only those fields for stored
+// conversations, and invalidate the entry on edit, replacement or deletion.
+#[derive(PartialEq, Eq)]
+struct Stamp(u64, u64, u64, i64, i64);
+fn stamp(file: &Path) -> Option<Stamp> {
+    use std::os::unix::fs::MetadataExt;
+    let info = fs::symlink_metadata(file).ok()?;
+    info.is_file().then(|| {
+        Stamp(
+            info.dev(),
+            info.ino(),
+            info.size(),
+            info.ctime(),
+            info.ctime_nsec(),
+        )
+    })
+}
 #[derive(Default)]
 struct Index {
+    summaries: BTreeMap<String, (Stamp, Value)>,
     memory: BTreeMap<String, Chat>,
     active: BTreeMap<String, Active>,
     watching: BTreeMap<String, (String, Instant)>,
@@ -244,11 +262,34 @@ impl Index {
         }
         Ok(ids)
     }
-    fn summaries(&self) -> Result<Vec<Value>> {
-        let mut items: Vec<_> = self
-            .ids()?
+    fn stored_summary(&mut self, id: &str) -> Option<Value> {
+        let file = path(id).ok()?;
+        let current = stamp(&file)?;
+        if let Some((old, summary)) = self.summaries.get(id)
+            && *old == current
+        {
+            return Some(summary.clone());
+        }
+        self.summaries.remove(id);
+        let summary = Chat::from_disk(id).ok()?.summary();
+        if stamp(&file)? != current {
+            return None;
+        }
+        self.summaries
+            .insert(id.to_owned(), (current, summary.clone()));
+        Some(summary)
+    }
+    fn summaries(&mut self) -> Result<Vec<Value>> {
+        let ids = self.ids()?;
+        self.summaries.retain(|k, _| ids.contains(k));
+        let mut items: Vec<_> = ids
             .iter()
-            .filter_map(|id| self.get(id).ok().map(|c| c.summary()))
+            .filter_map(|id| {
+                self.memory
+                    .get(id)
+                    .map(Chat::summary)
+                    .or_else(|| self.stored_summary(id))
+            })
             .collect();
         items.sort_by(|a, b| {
             b["pinned"]
@@ -269,10 +310,14 @@ impl Index {
             if days > 0 && self.active.contains_key(&id) {
                 continue;
             }
-            if let Ok(chat) = Chat::from_disk(&id)
-                && (days == 0 || (!chat.pinned && chat.updated > 0. && chat.updated < cutoff))
+            if let Some(summary) = self.stored_summary(&id)
+                && let Some(updated) = summary["updated"].as_f64()
+                && (days == 0 || (summary["pinned"] == false && updated > 0. && updated < cutoff))
+                && let Some((old, _)) = self.summaries.get(&id)
+                && stamp(&path(&id)?).as_ref() == Some(old)
             {
                 fs::remove_file(path(&id)?).map_err(|_| store::storage())?;
+                self.summaries.remove(&id);
             }
         }
         if days > 0 {
@@ -305,6 +350,7 @@ impl Index {
                 active.cancel.notify_one();
                 found = true;
             }
+            self.summaries.remove(&id);
             if self.memory.remove(&id).is_some() || found {
                 deleted += 1;
             }
@@ -314,7 +360,7 @@ impl Index {
         }
         Ok(json!({"ok":true,"deleted":deleted}))
     }
-    fn export(&self, r: &Input) -> Result {
+    fn export(&mut self, r: &Input) -> Result {
         let dest = Path::new(r.arg("path"));
         if r.flag("all") == !r.arg("id").is_empty()
             || !dest.is_absolute()
@@ -411,7 +457,16 @@ impl Archive {
         }
         chat.updated = store::now();
         let save = if days > 0 { chat.save() } else { Ok(()) };
-        index.memory.insert(chat.id.clone(), chat);
+        if days <= 0 || save.is_err() {
+            index.memory.insert(chat.id.clone(), chat);
+        } else {
+            index.memory.remove(&chat.id);
+            if let Some(current) = stamp(&path(&chat.id)?) {
+                index
+                    .summaries
+                    .insert(chat.id.clone(), (current, chat.summary()));
+            }
+        }
         while index.memory.len() > 20 {
             let Some(id) = index
                 .memory
