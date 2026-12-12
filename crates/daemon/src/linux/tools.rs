@@ -42,7 +42,7 @@ pub(super) fn registry(
         let mut description = info["description"].as_str().unwrap_or_default().to_owned();
         let mut alias = name.as_str();
         match name.as_str() {
-            "calculate" => (),
+            "calculate" | "select_workspace" => (),
             "search_documents"
                 if !c.semantic_search.folders.is_empty()
                     && !c.agent.disabled_tool_groups.iter().any(|g| g == "files") => {}
