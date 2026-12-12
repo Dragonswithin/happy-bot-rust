@@ -1,6 +1,6 @@
 //! Desktop routes beyond health and settings. Only the two POSTs can start
 //! a desktop application. Recent selections are private to this process.
-use super::{Session, bounded, search};
+use super::{Session, bounded, browsers, platform, search, store, web};
 use axum::{
     body::{Body, to_bytes},
     http::{Method, Request},
@@ -36,7 +36,7 @@ struct Activate {
     action: Action,
 }
 
-async fn launch(cmd: Command) -> Outcome<()> {
+pub(super) async fn launch(cmd: Command) -> Outcome<()> {
     let failed = Problem::new(
         "unavailable",
         "The desktop application could not open this result.",
@@ -144,12 +144,18 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Outcome<Value>
                     return Err(Problem::invalid("Unknown quick search scope."));
                 }
                 let lookup = text.clone();
-                let results = bounded(&QUICK, WAIT, move || quick::gather(&lookup, &scope))
+                let results = bounded(&QUICK, WAIT, move || gather(&s, &lookup, &scope))
                     .await
                     .map_err(|_| BUSY)?;
                 return Ok(json!({"ok":true,"query":text,"results":results}));
             }
-            "/quick/recent" => return Ok(json!({"ok":true,"results":recent(&s).await?})),
+            "/quick/recent" => {
+                let selected = recent(&s).await?;
+                let rows = bounded(&QUICK, WAIT, move || suggestions(&s, selected))
+                    .await
+                    .map_err(|_| BUSY)?;
+                return Ok(json!({"ok":true,"results":rows}));
+            }
             _ => {}
         }
     } else if req.method() == Method::POST && matches!(path, "/open" | "/quick/activate") {
@@ -165,4 +171,127 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Outcome<Value>
         };
     }
     Err(Problem::new("unknown", "unknown endpoint"))
+}
+
+fn chats(s: &Session, text: &str, since: f64) -> Vec<Value> {
+    if s.settings().value.history_days <= 0 {
+        return vec![];
+    }
+    let mut items = s.archive.suggestions().unwrap_or_default();
+    if text.is_empty() {
+        items.sort_by(|a, b| {
+            b["updated"]
+                .as_f64()
+                .partial_cmp(&a["updated"].as_f64())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+    }
+    let lower = text.to_lowercase();
+    items.iter().filter(|v|{
+        let title=v["title"].as_str().unwrap_or_default().to_lowercase();
+        v["updated"].as_f64().unwrap_or_default()>since&&lower.split_whitespace().all(|w|title.contains(w))
+    }).take(3).map(|v|json!({"kind":"quick","title":v["title"],"subtitle":"Earlier conversation","icon":"view-history","action":{"type":"conversation","target":v["id"]}})).collect()
+}
+
+fn gather(s: &Session, text: &str, scope: &str) -> Vec<Value> {
+    let mut out: Vec<_> = quick::gather(text, scope)
+        .iter()
+        .map(|v| json!(v))
+        .collect();
+    if matches!(scope, "all" | "files") && text.chars().count() >= 2 {
+        let since = web::revision();
+        let hits = browsers::find(s, text, since);
+        if since == web::revision() {
+            out.extend(hits)
+        }
+        out.extend(chats(s, text, 0.));
+    }
+    out.truncate(20);
+    out
+}
+fn suggestions(s: &Session, selected: Vec<Hit>) -> Vec<Value> {
+    let cfg = &s.settings().value;
+    if cfg.history_days <= 0 {
+        return Vec::new();
+    }
+    let since = web::revision();
+    let cutoff = since.max(store::now() - cfg.history_days as f64 * 86400.);
+    let removed = web::removed();
+    let mut apps = Vec::new();
+    let mut docs: Vec<_> = selected.iter().map(|v| json!(v)).collect();
+    let mut settings = Vec::new();
+    let mut sites = Vec::new();
+    let data = platform::data_root();
+    let db = data
+        .parent()
+        .unwrap_or(&data)
+        .join("kactivitymanagerd/resources/database");
+    if db.is_file() {
+        let all = quick::registered();
+        let runtime = platform::runtime_root();
+        browsers::snapshot(&db, |conn| {
+            let mut stmt=conn.prepare("SELECT c.targettedResource,COALESCE(i.title,''),max(c.lastUpdate) as used FROM ResourceScoreCache c LEFT JOIN ResourceInfo i ON i.targettedResource=c.targettedResource GROUP BY c.targettedResource ORDER BY used DESC LIMIT 250")?;
+            let mut rows = stmt.query([])?;
+            while let Some(r) = rows.next()? {
+                let target: String = r.get(0)?;
+                let title: String = r.get(1)?;
+                let used: f64 = r.get(2)?;
+                let file = target.strip_prefix("file://").unwrap_or(&target);
+                if used <= cutoff || used <= removed[file].as_f64().unwrap_or_default() {
+                    continue;
+                }
+                if let Some(id) = target.strip_prefix("applications:") {
+                    if apps.len() < 6
+                        && !id.contains("io.github.dragonswithin.happybot")
+                        && let Some(row) = all.iter().find(|q| {
+                            q.action.kind == ActionType::Launch
+                                && q.action.target.ends_with(&format!("/{id}"))
+                        })
+                    {
+                        apps.push(json!(row))
+                    }
+                } else if let Some(id) = target.strip_prefix("kcm:") {
+                    if settings.len() < 3
+                        && let Some(row) = all.iter().find(|q| {
+                            q.action.kind == ActionType::Settings && q.action.target == id
+                        })
+                    {
+                        settings.push(json!(row))
+                    }
+                } else if file.starts_with('/') && docs.len() < 6 {
+                    let path = std::path::Path::new(file);
+                    if ["/tmp", "/run", "/proc", "/dev"]
+                        .iter()
+                        .any(|d| path.starts_with(d))
+                        || runtime.parent().is_some_and(|p| {
+                            p != std::path::Path::new("/tmp") && path.starts_with(p)
+                        })
+                        || docs.iter().any(|v| v["location"] == file)
+                    {
+                        continue;
+                    }
+                    if let Some(hit) = files::hits(vec![Candidate::from(path.to_owned())], 1).pop()
+                    {
+                        docs.push(json!(hit))
+                    }
+                } else if sites.len() < 4
+                    && cfg.ui.search_history
+                    && let Some((host, _)) = happy_bot_core::site_identity(&target)
+                {
+                    sites.push(json!({"kind":"quick","title":if title.is_empty(){&host}else{&title},"icon":"internet-web-browser","subtitle":format!("Visited · {host}"),"site_host":host,"action":{"type":"visited","target":target}}))
+                }
+            }
+            Ok(())
+        });
+    }
+    apps.extend(docs);
+    apps.extend(settings);
+    if s.settings().value.ui.search_history {
+        apps.extend(sites)
+    }
+    apps.extend(chats(s, "", since));
+    if since != web::revision() || s.settings().value.history_days <= 0 {
+        return vec![];
+    }
+    apps
 }

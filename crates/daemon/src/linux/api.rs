@@ -151,12 +151,30 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             "/models/probe" | "/models/discover" | "/models/own-server" | "/models/use"
             | "/models/test" | "/models/check",
         ) => super::models::route(&s, &r).await,
+        ("POST", "/open/web") => match super::platform::files::web_opener(r.arg("location")) {
+            Ok(cmd) => super::actions::launch(cmd)
+                .await
+                .map(|()| ok())
+                .map_err(Into::into),
+            Err(e) => Err(e.into()),
+        },
+        ("GET", "/web/start")
+        | ("POST", "/web/site" | "/web/search/remember" | "/quick/recent/remove") => {
+            blocking(move || super::web::route(&s, &r)).await
+        }
         ("GET", "/search/web") => {
             super::search::web(&s, r.arg("q"), r.arg("limit").parse().unwrap_or(8))
                 .await
                 .map(|mut hits| {
                     for hit in &mut hits {
                         hit["location"] = hit["url"].clone();
+                        hit["kind"] = "web".into();
+                        hit["source"] = "web".into();
+                        if let Some((key, _)) =
+                            hit["url"].as_str().and_then(happy_bot_core::site_identity)
+                        {
+                            hit["site_host"] = key.into();
+                        }
                     }
                     json!({"ok":true,"hits":hits,"query":r.arg("q")})
                 })

@@ -12,6 +12,7 @@ mod actions;
 mod api;
 mod assistant;
 mod attachments;
+mod browsers;
 mod context;
 mod engine;
 mod history;
@@ -25,6 +26,7 @@ mod provider;
 mod search;
 mod store;
 mod tools;
+mod web;
 use axum::{
     Router,
     body::Body,

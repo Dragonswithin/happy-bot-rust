@@ -151,7 +151,9 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - base64 encodes the random credential in the existing URL-safe, unpadded token format.
 - getrandom supplies OS entropy for per-instance bearer credentials.
 - subtle supplies a dedicated constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
-- tempfile isolates test homes.
+- tempfile isolates test homes and private, short-lived database copies.
+- rusqlite with bundled SQLite reads copies of opted-in browser and desktop history.
+  Its hooks bound query runtime. The bundle avoids a distribution-specific SQLite ABI.
 - ureq provides bounded session probes, client requests and HTTP MCP calls. Only the Linux daemon needs its rustls support for HTTPS indexes. The locked TLS backend uses AWS-LC. Check the actual linked libraries when packaging. A source build may require a C toolchain, CMake and Perl.
 
 The daemon uses both workspace libraries. The CLI reuses platform discovery. The platform crate shares the core broker type. Both Linux surfaces use Qt Quick.

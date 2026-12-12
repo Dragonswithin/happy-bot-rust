@@ -128,6 +128,10 @@ pub fn opener(location: &str, selected: Option<&str>) -> Outcome<(Command, Hit)>
             "That result changed. Search again before opening it.",
         ));
     }
+    Ok((desktop_opener(&hit.location)?, hit))
+}
+
+fn desktop_opener(location: &str) -> Outcome<Command> {
     let mut cmd = if let Some(path) = program("xdg-open") {
         Command::new(path)
     } else if let Some(path) = program("gio") {
@@ -140,8 +144,15 @@ pub fn opener(location: &str, selected: Option<&str>) -> Outcome<(Command, Hit)>
             "Install xdg-open or GIO to open files.",
         ));
     };
-    cmd.arg(&hit.location);
-    Ok((cmd, hit))
+    cmd.arg(location);
+    Ok(cmd)
+}
+
+pub fn web_opener(location: &str) -> Outcome<Command> {
+    if location.len() > 8192 || happy_bot_core::site_identity(location).is_none() {
+        return Err(Problem::invalid("Choose an HTTP or HTTPS web address."));
+    }
+    desktop_opener(location)
 }
 
 // These are the three index selectors saved by the KDE setup flow.

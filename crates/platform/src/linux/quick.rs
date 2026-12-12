@@ -143,6 +143,11 @@ const FOLDERS: [&str; 6] = [
     "Pictures",
     "Videos",
 ];
+/// Resolve desktop usage records back through the installed application catalog.
+pub fn registered() -> Vec<Quick> {
+    entries().iter().map(|e| e.result.clone()).collect()
+}
+
 pub fn gather(text: &str, scope: &str) -> Vec<Quick> {
     let mut results = Vec::new();
     let query = caseless::default_case_fold_str(text);

@@ -1073,3 +1073,122 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
 
 #[path = "contract/turns.rs"]
 mod turns;
+
+#[test]
+fn web_suggestions_are_opt_in_local_and_respect_clear_after_restart() {
+    let mut d = folder_daemon(1);
+    let root = d.root.path();
+    let ff = root.join("home/.mozilla/firefox/test/places.sqlite");
+    let ch = root.join("config/chromium/Default/Bookmarks");
+    let db = root.join("data/kactivitymanagerd/resources/database");
+    for f in [&ff, &ch, &db] {
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+    }
+    fs::write(&ch,r#"{"roots":{"folder":{"children":[{"type":"url","url":"https://example.net/a","name":"Testweb mark"}]}}}"#).unwrap();
+    rusqlite::Connection::open(&ff).unwrap().execute_batch("
+        CREATE TABLE moz_places(id,url,title,visit_count,last_visit_date,hidden);
+        CREATE TABLE moz_bookmarks(fk,title,type);
+        CREATE TABLE moz_historyvisits(place_id,visit_date);
+        INSERT INTO moz_places VALUES(1,'https://www.example.org/login?private','Testweb private',8,unixepoch()*1000000,0);
+        INSERT INTO moz_places VALUES(2,'https://www.example.org/','Testweb home',1,unixepoch()*1000000,0);
+        INSERT INTO moz_bookmarks VALUES(2,'Testweb bookmark',1);").unwrap();
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "
+        CREATE TABLE ResourceScoreCache(targettedResource,lastUpdate);
+        CREATE TABLE ResourceInfo(targettedResource,title);
+        INSERT INTO ResourceScoreCache VALUES('https://demo.test/recent',unixepoch());",
+        )
+        .unwrap();
+    let before = fs::read(&ff).unwrap();
+    let lookup = |d: &Daemon| d.get("/quick?q=testweb")["results"].clone();
+    assert_eq!(lookup(&d), json!([]));
+    assert_eq!(d.get("/quick/recent")["results"], json!([]));
+    assert_eq!(d.get("/web/start")["sites"], json!([]));
+    d.post(
+        "/ui",
+        json!({"changes":{"search_history":true,"search_bookmarks":true}}),
+        200,
+    );
+    let hits = lookup(&d);
+    assert_eq!(hits.as_array().unwrap().len(), 3, "{hits}");
+    assert_eq!(hits[2]["action"]["type"], "visited");
+    let sites = d.get("/web/start");
+    assert_eq!(sites["sites"][0]["title"], "Testweb home");
+    assert_eq!(sites["sites"][0]["location"], "https://www.example.org/");
+    assert!(!sites.to_string().contains("private"));
+    let visitor = d.get("/quick/recent")["results"][0].clone();
+    assert_eq!(visitor["action"]["type"], "visited");
+    for target in [&visitor["action"]["target"], &hits[2]["action"]["target"]] {
+        d.post(
+            "/quick/recent/remove",
+            json!({"kind":"website","target":target}),
+            200,
+        );
+    }
+    assert_eq!(d.get("/quick/recent")["results"], json!([]));
+    assert_eq!(lookup(&d).as_array().unwrap().len(), 2);
+    let pin = d.post(
+        "/web/site",
+        json!({"url":"https://example.net/path#secret","action":"pin"}),
+        200,
+    );
+    assert_eq!(pin["sites"][0]["location"], "https://example.net/");
+    d.post(
+        "/web/site",
+        json!({"url":"https://example.org/","action":"hide"}),
+        200,
+    );
+    for text in ["test", "Hello world", "TEST", " hello    World "] {
+        d.post(
+            "/web/search/remember",
+            json!({"query":text,"revision":0}),
+            200,
+        );
+    }
+    let v = d.get("/web/start");
+    assert_eq!(v["searches"], json!(["hello World", "TEST"]));
+    assert_eq!(v["sites"].as_array().unwrap().len(), 1);
+    d.post("/history/clear", json!({"kind":"search"}), 200);
+    d.post(
+        "/web/search/remember",
+        json!({"query":"late","revision":0}),
+        200,
+    );
+    assert_eq!(fs::read(&ff).unwrap(), before);
+    d.stop();
+    let root = std::mem::replace(&mut d.root, tempfile::tempdir().unwrap());
+    let mut cmd = command(root.path(), "0");
+    cmd.env("HOME", root.path().join("home"));
+    let d = Daemon::start_command(root, cmd);
+    let v = d.get("/web/start");
+    assert_eq!(v["searches"], json!([]));
+    assert_eq!(v["sites"][0]["pinned"], true);
+    assert_eq!(lookup(&d).as_array().unwrap().len(), 2);
+    assert_eq!(d.get("/quick/recent")["results"], json!([]));
+    assert_eq!(fs::read(&ff).unwrap(), before);
+}
+#[test]
+fn web_opener_rejects_local_and_credential_urls() {
+    let d = folder_daemon(0);
+    for bad in [
+        "file:///tmp/a",
+        "https://example.test/@k\nrun",
+        "https://username:pass@example.test",
+        "data:text/html,aaa",
+        "-h",
+        "javascript:alert(1)",
+        "http://example.test/\\a",
+    ] {
+        d.post("/open/web", json!({"location":bad}), 400);
+    }
+    let url = "https://example.test/results?q=hello&part=two#section";
+    d.post("/open/web", json!({"location":url}), 200);
+    assert_eq!(
+        fs::read_to_string(d.root.path().join("home/opened")).unwrap(),
+        format!("1\n{url}\n")
+    );
+    d.post("/web/search/remember", json!({"query":"off"}), 200);
+    assert_eq!(d.get("/web/start")["searches"], json!([]));
+}

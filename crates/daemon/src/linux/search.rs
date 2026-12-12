@@ -297,7 +297,7 @@ fn links(data: &Value, hits: &mut Vec<Value>, limit: usize, depth: usize) {
                     .unwrap_or_default()
             };
             let link = get(&["url", "href", "link", "uri"]);
-            if link.len() <= 4096 && super::network::endpoint(link).is_ok() {
+            if link.len() <= 4096 && happy_bot_core::site_identity(link).is_some() {
                 if !hits.iter().any(|v| v["url"] == link) {
                     let title = get(&["title", "name", "label"]).trim();
                     hits.push(json!({"kind":"link","url":link,"title":if title.is_empty(){link}else{title}.chars().take(320).collect::<String>(),"snippet":get(&["snippet","description","content","text"]).chars().take(1200).collect::<String>()}));

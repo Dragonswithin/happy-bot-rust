@@ -4,6 +4,13 @@
 use super::{Checked, Choices, valid};
 use crate::schema::*;
 use std::collections::BTreeSet;
+/// Canonical site key and root URL for trusted browser preferences.
+/// Never store an individual page, query string or fragment as a pin.
+pub fn site_identity(value: &str) -> Option<(String, String)> {
+    let mut list = vec![value.to_owned()];
+    let seen = sites(&mut list).ok()?;
+    Some((seen.into_iter().next()?, list.pop()?))
+}
 fn sites(list: &mut Vec<String>) -> Checked<BTreeSet<String>> {
     let mut seen = BTreeSet::new();
     let mut sites = Vec::new();

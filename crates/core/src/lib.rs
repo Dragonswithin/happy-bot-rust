@@ -11,7 +11,7 @@ mod settings;
 use schema::{Config, InputEngine, Ui};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-pub use settings::Settings;
+pub use settings::{Settings, site_identity};
 use std::collections::BTreeMap;
 pub const SCHEMA: &str = "happy_bot_daemon.v1";
 pub fn defaults() -> Value {

@@ -430,6 +430,9 @@ impl Archive {
     pub fn busy(&self) -> bool {
         self.lock().is_ok_and(|v| !v.active.is_empty())
     }
+    pub fn suggestions(&self) -> Result<Vec<Value>> {
+        self.lock()?.summaries()
+    }
     pub fn watching(&self, id: &str) -> bool {
         self.lock().is_ok_and(|index| {
             index
@@ -476,10 +479,7 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
             "conversations" => index.delete(None),
             "usage" => accounting::clear_past(),
             "activity" => super::permissions::clear(),
-            "search" => {
-                s.recent.lock().map_err(|_| store::storage())?.clear();
-                Ok(api::ok())
-            }
+            "search" => super::web::clear(s),
             _ => Err(Fault::invalid("Choose one type of saved data to clear.")),
         },
         "/chat/viewing" => {

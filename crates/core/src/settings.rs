@@ -2,6 +2,7 @@
 //! tool arguments and upgrades legacy inputs in memory. Only an absent file uses defaults.
 //! An invalid file never produces an actionable snapshot. Loading never writes user data.
 mod appearance;
+pub use appearance::site_identity;
 mod decode;
 mod validation;
 use crate::schema::*;
