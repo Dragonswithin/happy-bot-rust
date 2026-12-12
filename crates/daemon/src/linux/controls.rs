@@ -94,6 +94,20 @@ async fn media(a: &Value) -> Result<String> {
 async fn reverse(s: &Session, id: &str) -> Result<String> {
     let entry = undo::target(id)?;
     let name = match entry["kind"].as_str() {
+        Some("file_created" | "file_replaced") => {
+            let tool = entry["data"]["tool"]
+                .as_str()
+                .ok_or_else(|| Fault::invalid("Unknown change."))?;
+            if !tools::enabled(&s.settings().value, tool) {
+                return Err(Fault::denied("This tool is switched off."));
+            }
+            let msg = super::documents::restore(&entry)?;
+            undo::mark(&entry["id"])?;
+            if tool.ends_with("_todo") {
+                super::tasks::resync(s)?
+            }
+            return Ok(msg);
+        }
         Some("volume") => "set_volume",
         Some("brightness") => "set_brightness",
         Some("color_scheme") => "set_color_scheme",

@@ -38,6 +38,7 @@ pub(super) fn record(kind: &str, summary: &str, data: Value) -> Result<()> {
 }
 pub(super) fn clear() -> Result<()> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
+    super::documents::clear_backups()?;
     if path().exists() {
         std::fs::remove_file(path()).map_err(|_| store::storage())?
     }

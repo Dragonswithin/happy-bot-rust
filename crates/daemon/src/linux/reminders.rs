@@ -18,12 +18,14 @@ pub(super) const NAMES: &[&str] = &["set_reminder", "list_reminders", "cancel_re
 static LOCK: Mutex<()> = Mutex::new(());
 static CHANGED: Notify = Notify::const_new();
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 struct Item {
     id: String,
     kind: String,
     text: String,
     when: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    task: Option<(String, String)>,
 }
 fn path() -> PathBuf {
     platform::data_root().join("reminders.json")
@@ -109,6 +111,7 @@ pub(super) fn run(name: &str, a: &Value) -> Result<String> {
                 kind: kind.into(),
                 text: text.into(),
                 when,
+                task: None,
             };
             let report = format!(
                 "{heading} {id} set for {}: {text}",
@@ -118,11 +121,12 @@ pub(super) fn run(name: &str, a: &Value) -> Result<String> {
             save(&items)?;
             Ok(report)
         }
-        "list_reminders" => Ok(if items.is_empty() {
+        "list_reminders" => Ok(if items.iter().all(|i| i.task.is_some()) {
             "No reminders are set.".into()
         } else {
             items
                 .iter()
+                .filter(|i| i.task.is_none())
                 .map(|i| format!("{}  {}  {}", i.id, local(i, "%a %d %b %H:%M"), i.text))
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -130,7 +134,7 @@ pub(super) fn run(name: &str, a: &Value) -> Result<String> {
         "cancel_reminder" => {
             let index = items
                 .iter()
-                .position(|e| e.id == a["id"])
+                .position(|e| e.task.is_none() && e.id == a["id"])
                 .ok_or_else(|| Fault::invalid("No matching reminder is scheduled."))?;
             let item = items.remove(index);
             save(&items)?;
@@ -146,8 +150,41 @@ pub(super) fn route(r: &Input) -> Result {
     }
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
     Ok(
-        json!({"ok":true,"reminders":read()?.iter().map(|i|json!({"id":i.id,"when":local(i,"%Y-%m-%d %H:%M"),"text":i.text,"kind":i.kind})).collect::<Vec<_>>()}),
+        json!({"ok":true,"reminders":read()?.iter().filter(|i|i.task.is_none()).map(|i|json!({"id":i.id,"when":local(i,"%Y-%m-%d %H:%M"),"text":i.text,"kind":i.kind})).collect::<Vec<_>>()}),
     )
+}
+pub(super) fn sync_tasks(tasks: &[super::tasks::Task]) -> Result<()> {
+    let _guard = LOCK.lock().map_err(|_| store::storage())?;
+    let current = read()?;
+    let mut queue: Vec<_> = current
+        .iter()
+        .filter(|v| v.task.is_none())
+        .cloned()
+        .collect();
+    let now = Utc::now();
+    for t in tasks.iter().filter(|v| !v.done && !v.reminder.is_empty()) {
+        let stamp = format!("{} {}", t.due, t.reminder);
+        let local = NaiveDateTime::parse_from_str(&stamp, "%Y-%m-%d %H:%M")
+            .ok()
+            .and_then(|d| Local.from_local_datetime(&d).earliest())
+            .ok_or_else(|| Fault::invalid("A task reminder needs a valid date and time."))?;
+        let when = local.with_timezone(&Utc);
+        let task = Some((t.id.clone(), stamp));
+        if when > now || current.iter().any(|v| v.task == task) {
+            queue.push(Item {
+                id: format!("task-{}-{}", t.id, when.timestamp()),
+                task,
+                when,
+                text: String::new(),
+                kind: "reminder".into(),
+            });
+        }
+    }
+    queue.sort_by_key(|e| e.when);
+    if queue != current {
+        save(&queue)?
+    }
+    Ok(())
 }
 fn next() -> Result<Option<Item>> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
@@ -187,7 +224,19 @@ pub(super) async fn watch(s: Arc<Session>) {
         if let Ok(Ok(Some(item))) = next {
             let remaining = (item.when - Utc::now()).num_milliseconds();
             if remaining <= 0 {
-                if deliver(&s, &item.kind, &item.text).await.is_ok() && finish(&item.id).is_ok() {
+                let message = if let Some((id, stamp)) = item.task {
+                    let session = s.clone();
+                    super::api::blocking(move || super::tasks::scheduled(&session, &id, &stamp))
+                        .await
+                } else {
+                    Ok(Some(item.text))
+                };
+                let delivered = match message {
+                    Ok(Some(text)) => deliver(&s, &item.kind, &text).await.is_ok(),
+                    Ok(None) => true,
+                    Err(_) => false,
+                };
+                if delivered && finish(&item.id).is_ok() {
                     continue;
                 }
             } else {

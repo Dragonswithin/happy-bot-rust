@@ -138,6 +138,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         ("GET", "/quick-settings") | ("POST", "/quick-settings" | "/quick-settings/session") => {
             super::controls::route(&s, &r).await
         }
+        ("GET" | "POST", "/tasks") => blocking(move || super::tasks::route(&s, &r)).await,
         ("GET", "/reminders") | ("POST", "/reminders/cancel") => {
             blocking(move || super::reminders::route(&r)).await
         }

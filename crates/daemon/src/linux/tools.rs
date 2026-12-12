@@ -42,7 +42,9 @@ pub(super) fn registry(
         let mut alias = name.as_str();
         match name.as_str() {
             "calculate" => (),
-            n if super::controls::NAMES.contains(&n) || super::reminders::NAMES.contains(&n) => (),
+            n if super::controls::NAMES.contains(&n)
+                || super::reminders::NAMES.contains(&n)
+                || super::tasks::NAMES.contains(&n) => {}
             "ask_user" | "suggest_next" if buttons && !dry => (),
             "delegate_to_model" if !candidates.is_empty() && !dry => {
                 args["properties"]["model"]["enum"] = json!(candidates);
@@ -161,6 +163,14 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
             Ok(super::controls::run(&turn.session, n, args).await?.into())
         }
         n if super::reminders::NAMES.contains(&n) => Ok(super::reminders::run(n, args)?.into()),
+        n if super::tasks::NAMES.contains(&n) => {
+            let (s, n, args) = (turn.session.clone(), n.to_owned(), args.clone());
+            Ok(
+                super::api::blocking(move || super::tasks::run(&s, &n, &args))
+                    .await?
+                    .into(),
+            )
+        }
         "select_workspace" => {
             turn.chat.workspace = workspace(required(args, "folder")?)?;
             Ok(format!("Project folder for this chat: {}", turn.chat.workspace).into())
@@ -255,12 +265,35 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
     let mut denied = false;
     for call in calls {
         let name = call["name"].as_str().unwrap_or_default();
+        // Bind "undo the latest" before displaying the prompt. A different
+        // action can land in the journal while the person is deciding.
+        let entry = (name == "undo_change")
+            .then(|| super::undo::target(call["arguments"]["id"].as_str().unwrap_or("")).ok())
+            .flatten();
+        let bound;
+        let call = if name == "undo_change" && call["arguments"].is_object() {
+            let mut exact = call.clone();
+            exact["arguments"]["id"] = entry
+                .as_ref()
+                .map(|v| v["id"].clone())
+                .unwrap_or_else(|| json!("unavailable"));
+            bound = exact;
+            &bound
+        } else {
+            call
+        };
         let args = &call["arguments"];
         let settings = turn.session.settings();
         let config = &settings.value;
         let info = &CATALOG[catalog_name(name)];
         let spec = specs.iter().find(|s| s["name"] == name);
-        let risk = if super::controls::danger(name, args) {
+        let risk = if super::controls::danger(name, args)
+            || entry.as_ref().is_some_and(|e| {
+                matches!(
+                    e["kind"].as_str(),
+                    Some("file_created" | "file_replaced" | "copied" | "file_appended")
+                )
+            }) {
             "danger"
         } else {
             info["risk"].as_str().unwrap_or("danger")
@@ -270,6 +303,8 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         });
         let label = if private {
             "Protected data".into()
+        } else if let Some(undo) = entry.as_ref() {
+            format!("Undo {}", undo["summary"].as_str().unwrap_or("change"))
         } else {
             summary(name, args)
         };

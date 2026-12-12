@@ -482,3 +482,116 @@ fn reminder_cancel_restart_delivery_and_sound_preview() {
     assert_eq!(notice.lines().count(), 1);
     assert!(notice.contains("Time is up"));
 }
+
+#[test]
+fn tasks_repeat_reminders_and_undo_are_bound_to_actual_content() {
+    let (server, root, mut c) = mock();
+    let file = root.path().join("personal").join("My tasks.md");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let original = "# Things to do\r\n* [ ] Walk the dog (due 2024-03-01)\r\n+ [X] Finished\r\n";
+    fs::write(&file, original).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+    c["personal"] = json!({"todo_file":file,"notes_file":file.with_file_name("Notes.md")});
+    let d = launch(root, c);
+    let legacy = d.get("/tasks")["tasks"].clone();
+    assert_eq!(legacy[0]["due"], "2024-03-01");
+    assert_eq!(legacy[1]["done"], true);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let add=d.post("/tasks",json!({"action":"create","text":"Water plants","due":"2096-02-29","reminder":"08:15","repeat":"weekly","group":"Home"}),200);
+    assert_eq!(add["tasks"][0]["id"], legacy[0]["id"]);
+    let parent = &add["task"]["id"];
+    let child = d.post(
+        "/tasks",
+        json!({"action":"create","parent":parent,"due":"2096-03-01","text":"Fill can"}),
+        200,
+    );
+    let unchanged = fs::read(&file).unwrap();
+    d.post(
+        "/tasks",
+        json!({"action":"edit","id":child["task"]["id"],"repeat":"daily"}),
+        400,
+    );
+    d.post(
+        "/tasks",
+        json!({"action":"edit","id":parent,"parent":child["task"]["id"]}),
+        400,
+    );
+    d.post(
+        "/tasks",
+        json!({"action":"edit","id":parent,"reminder":"24:00"}),
+        400,
+    );
+    assert_eq!(unchanged, fs::read(&file).unwrap());
+    assert_eq!(d.get("/reminders")["reminders"], json!([]));
+    let saved = d.root.path().join("data/happy-bot/reminders.json");
+    let due = || serde_json::from_slice::<Value>(&fs::read(&saved).unwrap()).unwrap();
+    assert_eq!(due()[0]["task"][1], "2096-02-29 08:15");
+    let items = d.post("/tasks", json!({"action":"complete","id":parent}), 200)["tasks"].clone();
+    assert_eq!(items[4]["due"], "2096-03-07");
+    assert_eq!(items[5]["due"], "2096-03-08");
+    assert_eq!(items[5]["parent"], items[4]["id"]);
+    assert_eq!(due()[0]["task"][1], "2096-03-07 08:15");
+    assert_eq!(due().as_array().unwrap().len(), 1);
+    for action in ["reopen", "complete", "complete"] {
+        assert_eq!(
+            d.post("/tasks", json!({"action":action,"id":parent}), 200)["tasks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            6
+        )
+    }
+    d.post(
+        "/tasks",
+        json!({"action":"delete","id":items[4]["id"]}),
+        200,
+    );
+    assert_eq!(due(), json!([]));
+    assert_eq!(d.get("/tasks")["tasks"].as_array().unwrap().len(), 4);
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.starts_with(
+            "# Things to do\r\n* [ ] Walk the dog (due 2024-03-01) <!-- happy-bot-task "
+        )
+    );
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o640);
+    let mut stream = ask(&d, json!({"message":"Undo the task deletion"}));
+    let (mut s, _) = request(&server);
+    tool(&mut s, "undo_change", json!({}));
+    let e = stream.find(|v| v["type"] == "approval_required").unwrap();
+    assert_eq!(e["risk"], "danger");
+    assert!(e["summary"].as_str().unwrap().contains("Water plants"));
+    let latest = d.post(
+        "/tasks",
+        json!({"action":"create","text":"Do not undo me"}),
+        200,
+    );
+    assert_eq!(latest["tasks"].as_array().unwrap().len(), 5);
+    d.post("/approve", json!({"id":e["id"],"decision":"allow"}), 200);
+    let (response, _) = request(&server);
+    answer(response, "Changed since then");
+    assert_eq!(stream.last().unwrap()["actions"][0]["outcome"], "failed");
+    assert_eq!(d.get("/tasks")["tasks"][4]["text"], "Do not undo me");
+    let mut stream = ask(&d, json!({"message":"Undo last"}));
+    let (mut s, _) = request(&server);
+    tool(&mut s, "undo_change", json!({}));
+    let e = stream.find(|v| v["type"] == "approval_required").unwrap();
+    d.post("/approve", json!({"id":e["id"],"decision":"allow"}), 200);
+    let (response, _) = request(&server);
+    answer(response, "Undone");
+    assert_eq!(stream.last().unwrap()["actions"][0]["outcome"], "done");
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
+}
+
+#[test]
+fn private_stores_and_links_are_not_task_files() {
+    let (_, root, mut c) = mock();
+    let file = root.path().join("other.md");
+    let linked = root.path().join("linked.md");
+    fs::write(&file, "# preserve\n").unwrap();
+    symlink(&file, &linked).unwrap();
+    c["personal"] = json!({"todo_file":linked});
+    let d = launch(root, c);
+    d.post("/tasks", json!({"action":"create","text":"new"}), 400);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "# preserve\n");
+}
