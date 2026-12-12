@@ -73,3 +73,22 @@ fn named_user_expansion_needs_no_folder_access() {
         );
     }
 }
+
+#[test]
+fn sensor_preferences_survive_reads_without_invented_temperature_limits() {
+    let ui = validate(&json!({})).unwrap().value.ui;
+    assert!(ui.notify_temperature);
+    assert!(ui.sensor_rules.is_empty());
+
+    let rules = json!({
+        "hwmon:cpu/k10temp/temp1": {"mode":"recommended","note":"Cooling control"},
+        "hwmon:cpu/k10temp/temp2": {"mode":"custom","high":97,"critical":101,"offset":-2.5},
+        "hwmon:cpu/k10temp/temp3": {"mode":"ignore"}
+    });
+    let ui = validate(&json!({"ui":{"notify_temperature":false,"sensor_rules":rules}}))
+        .unwrap()
+        .value
+        .ui;
+    assert!(!ui.notify_temperature);
+    assert_eq!(serde_json::to_value(ui.sensor_rules).unwrap(), rules);
+}

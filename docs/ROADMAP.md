@@ -148,6 +148,15 @@ hardware with an independent recovery path. Keep unsafe or unsupported cases mar
 - [ ] Restore local engines, provider presets, downloads, hardware-aware setup, draft tuning,
   catalog updates, storage placement, feature service management, diagnostics and recovery.
   Optional services must remain optional in a minimal installation.
+- [ ] Port the [KDE CPU alert rules](https://github.com/Dragonswithin/happy-bot-kde/blob/11cf125968a2257c3f2f70ecffd0edfc561bc50e/docs/USAGE.md#cpu-temperature-alerts)
+  and its synthetic load tests. Rust already preserves the notification switch, recommended,
+  custom and ignored modes, notes and offsets. It has no background hardware monitor yet.
+  Keep uncalibrated readings visible without assigning a universal 90/100 °C alarm. Use each
+  channel's own limits, hardware flags and faults. Prefer a die reading among equal sources.
+  Never compare AMD `Tctl`, chiplets or board probes to a die limit. With a matching Ryzen AI
+  Max 385 or Max+ 395 and a `Tdie` reading without an upper limit, check for one normal
+  advisory after a continuous minute **above** 100 °C. Test cooling, sampling gaps, missing
+  channels, an unknown model, disabled notifications and immediate device alarms separately.
 
 **Toolkit decision remains open.** Compare Slint with its Qt backend against Qt Quick Controls
 and Kirigami backed by Rust. Demonstrate the same launcher, keyboard flow and nested settings
