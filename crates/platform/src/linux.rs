@@ -4,7 +4,9 @@
 //! and the local calendar month's usage ledger. Each discovery read reflects the current
 //! session. Missing integrations and inaccessible spending records are handled separately.
 //! The UID-derived port is checked for overflow and a broker presence check grants no authority.
+mod discovery;
 use super::*;
+pub use discovery::*;
 use happy_bot_core::{Broker, MonthlyCosts, read_regular};
 use nix::unistd::{Gid, Group, Uid, User};
 use std::io;
@@ -20,9 +22,11 @@ pub fn runtime_root() -> PathBuf {
         .map(|p| p.join("happy-bot"))
         .unwrap_or_else(|| PathBuf::from(format!("/tmp/happy-bot-{}", uid())))
 }
-pub fn default_port() -> Result<u16, String> {
-    u16::try_from(u64::from(uid().saturating_sub(1000)) + 19000)
-        .map_err(|_| "UID-derived port exceeds 65535; set HAPPY_BOT_DAEMON_PORT".into())
+pub fn default_port() -> u16 {
+    port_for_uid(uid())
+}
+fn port_for_uid(id: u32) -> u16 {
+    u16::try_from(u64::from(id.saturating_sub(1000)) + 19000).unwrap_or(0)
 }
 pub fn username() -> String {
     ["LOGNAME", "USER", "LNAME", "USERNAME"]

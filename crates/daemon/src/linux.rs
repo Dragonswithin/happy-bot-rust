@@ -72,7 +72,11 @@ async fn authorize(
     if let Some((status, msg)) = rejected {
         return reply(status, error(msg));
     }
-    next.run(req).await
+    let mut response = next.run(req).await;
+    response
+        .headers_mut()
+        .insert("x-happy-bot-pid", s.state.pid.into());
+    response
 }
 
 // A timed-out filesystem call may still be running. Keep its slot until the
@@ -147,7 +151,7 @@ fn make_token() -> Result<String> {
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
-fn port() -> Result<u16> {
+fn port() -> Result<Option<u16>> {
     let mut host = env::var("HAPPY_BOT_DAEMON_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let mut value = env::var("HAPPY_BOT_DAEMON_PORT").ok();
     let mut foreground = false;
@@ -167,8 +171,8 @@ fn port() -> Result<u16> {
         return Err("only 127.0.0.1 is supported".into());
     }
     match value {
-        Some(s) => Ok(s.parse()?),
-        None => Ok(platform::default_port()?),
+        Some(s) => Ok(Some(s.parse()?)),
+        None => Ok(None),
     }
 }
 pub fn run() -> Result<()> {
@@ -182,7 +186,14 @@ pub fn run() -> Result<()> {
     result
 }
 async fn serve() -> Result<()> {
-    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port()?)).await?;
+    let requested = port()?;
+    let preferred = requested.unwrap_or_else(platform::default_port);
+    let listener = match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, preferred)).await {
+        Err(e) if requested.is_none() && e.kind() == std::io::ErrorKind::AddrInUse => {
+            tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?
+        }
+        result => result?,
+    };
     let port = listener.local_addr()?.port();
     // Install signal handlers before token/state become visible to clients.
     use tokio::signal::unix::{SignalKind, signal};

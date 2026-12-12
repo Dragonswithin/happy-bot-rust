@@ -443,6 +443,11 @@ fn large_settings_keep_content_length() {
     );
 }
 
+fn mark_private(directory: &Path) {
+    for name in ["token", "daemon.json"] {
+        fs::set_permissions(directory.join(name), fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
 #[test]
 fn foreign_live_owner_is_probed_and_preserved() {
     let root = make_root();
@@ -452,6 +457,7 @@ fn foreign_live_owner_is_probed_and_preserved() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("token"), "foreign").unwrap();
     fs::write(dir.join("daemon.json"), &state).unwrap();
+    mark_private(&dir);
     let responder = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut request = [0; 1024];
@@ -543,6 +549,7 @@ fn stale_exited_owner_can_be_replaced() {
         json!({"pid":pid,"base_url":"http://127.0.0.1:1"}).to_string(),
     )
     .unwrap();
+    mark_private(&dir);
     let daemon = Daemon::start(root);
     assert_ne!(daemon.token, "stale");
 }

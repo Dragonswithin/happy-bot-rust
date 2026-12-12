@@ -211,6 +211,7 @@ dependencies = [
 name = "happy-bot"
 version = "0.1.0"
 dependencies = [
+ "happy-bot-core",
  "happy-bot-platform",
  "serde_json",
  "ureq",
