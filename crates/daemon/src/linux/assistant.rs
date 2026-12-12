@@ -34,7 +34,7 @@ pub(super) struct Turn {
     pub session: Arc<Session>,
     pub chat: Chat,
     tx: Events,
-    dry: bool,
+    pub(super) dry: bool,
     buttons: bool,
     files: Files,
     model: String,

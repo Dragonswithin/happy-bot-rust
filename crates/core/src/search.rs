@@ -228,6 +228,11 @@ pub enum ActionType {
     Launch,
     Settings,
     Command,
+    Copy,
+    Character,
+    Reveal,
+    Bookmark,
+    Visited,
     Ask,
 }
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]

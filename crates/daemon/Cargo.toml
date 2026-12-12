@@ -28,3 +28,8 @@ rustix = { version = "1", features = ["param","process"] }
 tempfile.workspace = true
 sha2 = "0.11"
 rusqlite = { version = "0.44.0", features = ["bundled", "hooks"] }
+chrono-tz = "0.10.4"
+regex = "1.13.2"
+flate2 = "1.1.11"
+emojis = "0.9.1"
+unicode_names2 = "4.0.0"

@@ -41,6 +41,7 @@ pub(super) fn registry(
         let mut description = info["description"].as_str().unwrap_or_default().to_owned();
         let mut alias = name.as_str();
         match name.as_str() {
+            "calculate" => (),
             "ask_user" | "suggest_next" if buttons && !dry => (),
             "delegate_to_model" if !candidates.is_empty() && !dry => {
                 args["properties"]["model"]["enum"] = json!(candidates);
@@ -149,6 +150,12 @@ impl From<String> for Answer {
 }
 async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
     match name {
+        "calculate" => Ok(super::answers::tool(
+            required(args, "expression")?,
+            turn.dry || turn.session.settings().value.agent.local_only,
+        )
+        .await?
+        .into()),
         "select_workspace" => {
             turn.chat.workspace = workspace(required(args, "folder")?)?;
             Ok(format!("Project folder for this chat: {}", turn.chat.workspace).into())

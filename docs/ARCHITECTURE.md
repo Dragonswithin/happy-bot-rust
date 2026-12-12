@@ -148,6 +148,8 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - oncalendar parses routine schedules in memory on all desktops. Its optional scheduler and system time zone lookup are disabled.
 - futures-util adapts bounded turn event channels for the streaming HTTP response and supplies the deterministic concurrency test.
 - reqwest with rustls drives asynchronous, cancelable provider calls. The synchronous ureq client remains for short CLI and index requests. Model requests disable redirects and proxies to keep credentials bound to the selected origin.
+- The daemon uses chrono-tz for city clocks and regex for bounded instant answer patterns. flate2 reads compressed Plasma emoji dictionaries. emojis supplies names when Plasma is absent and unicode_names2 supplies the Unicode names of symbols.
+- qalc (libqalculate) is optional for conversions and advanced calculations. Panel lookups disable exchange rate updates. Only an explicit assistant currency calculation outside Local Only and dry runs can request a rate update. Wayland clipboard and file reveal requests use Qt in the window, wl-copy or Klipper for daemon copies, and FileManager1 through gdbus for reveal.
 - chrono formats local request times, calendar dates and usage periods. sha2 checks attachment and settings snapshots for changes before use.
 - axum routes authenticated loopback requests and supports streaming response bodies.
 - tokio drives concurrent HTTP connections, bounded discovery, child process pipes, deadlines and shutdown.

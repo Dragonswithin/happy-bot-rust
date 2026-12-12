@@ -79,7 +79,78 @@ async fn open(s: &Session, request: Open) -> Outcome<Value> {
 }
 async fn activate(s: &Session, request: Activate) -> Outcome<Value> {
     let action = request.action;
-    if action.kind == ActionType::Open {
+    if action.target.is_empty() || action.target.len() > 8192 || action.target.contains('\0') {
+        return Err(INVALID);
+    }
+    if matches!(action.kind, ActionType::Copy | ActionType::Character) {
+        use tokio::io::AsyncWriteExt;
+        let failed = Problem::failed("Could not copy that to the clipboard.");
+        if let Some(binary) = files::program("wl-copy") {
+            let mut child = tokio::process::Command::new(binary)
+                .args(["--type", "text/plain;charset=utf-8"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .kill_on_drop(true)
+                .spawn()
+                .map_err(|_| failed)?;
+            timeout(WAIT, async {
+                let mut input = child.stdin.take().ok_or(failed)?;
+                input
+                    .write_all(action.target.as_bytes())
+                    .await
+                    .map_err(|_| failed)?;
+                drop(input);
+                child
+                    .wait()
+                    .await
+                    .map_err(|_| failed)?
+                    .success()
+                    .then_some(())
+                    .ok_or(failed)
+            })
+            .await
+            .map_err(|_| failed)??;
+        } else {
+            super::process::text(
+                "qdbus6",
+                &[
+                    "org.kde.klipper",
+                    "/klipper",
+                    "org.kde.klipper.klipper.setClipboardContents",
+                    &action.target,
+                ],
+            )
+            .await
+            .map_err(|_| failed)?;
+        }
+        return Ok(json!({"ok":true,"message":"Copied"}));
+    } else if matches!(action.kind, ActionType::Bookmark | ActionType::Visited) {
+        launch(files::web_opener(&action.target)?).await?;
+    } else if action.kind == ActionType::Reveal {
+        let (_, hit) = bounded(&OPENS, WAIT, move || files::opener(&action.target, None))
+            .await
+            .map_err(|_| BUSY)??;
+        let uri = url::Url::from_file_path(&hit.location).map_err(|_| INVALID)?;
+        let list = serde_json::to_string(&[uri.as_str()]).map_err(|_| INVALID)?;
+        super::process::text(
+            "gdbus",
+            &[
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.FileManager1",
+                "--object-path",
+                "/org/freedesktop/FileManager1",
+                "--method",
+                "org.freedesktop.FileManager1.ShowItems",
+                &list,
+                "",
+            ],
+        )
+        .await
+        .map_err(|_| Problem::failed("Could not show that item in the file manager."))?;
+    } else if action.kind == ActionType::Open {
         open(
             s,
             Open {
@@ -143,6 +214,11 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Outcome<Value>
                 ) {
                     return Err(Problem::invalid("Unknown quick search scope."));
                 }
+                if matches!(scope.as_str(), "all" | "start" | "calculate")
+                    && let Some(item) = super::answers::row(&text).await
+                {
+                    return Ok(json!({"ok":true,"query":text,"results":[item]}));
+                }
                 let lookup = text.clone();
                 let results = bounded(&QUICK, WAIT, move || gather(&s, &lookup, &scope))
                     .await
@@ -194,10 +270,12 @@ fn chats(s: &Session, text: &str, since: f64) -> Vec<Value> {
 }
 
 fn gather(s: &Session, text: &str, scope: &str) -> Vec<Value> {
-    let mut out: Vec<_> = quick::gather(text, scope)
-        .iter()
-        .map(|v| json!(v))
-        .collect();
+    let mut out = if matches!(scope, "all" | "calculate" | "start") {
+        super::characters::find(text)
+    } else {
+        vec![]
+    };
+    out.extend(quick::gather(text, scope).iter().map(|v| json!(v)));
     if matches!(scope, "all" | "files") && text.chars().count() >= 2 {
         let since = web::revision();
         let hits = browsers::find(s, text, since);
