@@ -3,37 +3,37 @@
 //! Sorting stays stable when equivalent scores retain a user's configured order.
 use crate::schema::{Config, Model, ToolRating};
 use std::net::IpAddr;
+pub fn loopback(address: &str) -> bool {
+    let Some((scheme, tail)) = address.split_once("://") else {
+        return false;
+    };
+    let authority = tail.split(['/', '?', '#']).next().unwrap_or("");
+    if !matches!(scheme, "http" | "https")
+        || authority.contains(['@', '%', '\\'])
+        || authority.ends_with(':')
+        || address.chars().any(|c| c.is_control())
+    {
+        return false;
+    }
+    let Ok(url) = url::Url::parse(address) else {
+        return false;
+    };
+    if url.port() == Some(0) {
+        return false;
+    }
+    // Parse the literal host: WHATWG normalization accepts shortened IPv4 forms
+    // that Python's ipaddress rejects.
+    let host = if let Some(v) = authority.strip_prefix('[') {
+        v.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
 impl Model {
     pub fn private(&self) -> bool {
-        if self.own_server {
-            return true;
-        }
-        let Some((scheme, tail)) = self.base_url.split_once("://") else {
-            return false;
-        };
-        let authority = tail.split(['/', '?', '#']).next().unwrap_or("");
-        if !matches!(scheme, "http" | "https")
-            || authority.contains(['@', '%', '\\'])
-            || authority.ends_with(':')
-            || self.base_url.chars().any(|c| c.is_control())
-        {
-            return false;
-        }
-        let Ok(url) = url::Url::parse(&self.base_url) else {
-            return false;
-        };
-        if url.port() == Some(0) {
-            return false;
-        }
-        // Parse the literal host: WHATWG normalization accepts shortened IPv4 forms
-        // that Python's ipaddress rejects.
-        let host = if let Some(v) = authority.strip_prefix('[') {
-            v.split(']').next().unwrap_or("")
-        } else {
-            authority.split(':').next().unwrap_or("")
-        };
-        host.eq_ignore_ascii_case("localhost")
-            || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+        self.own_server || loopback(&self.base_url)
     }
     pub fn capped(&self) -> bool {
         self.priced() && self.monthly_cap.as_f64().is_some_and(|cap| cap > 0.)

@@ -219,6 +219,11 @@ fn golden_case(name: &str, f: &Value, reference: &Value, clean: bool) {
     let mut health = d.get("/health?from=panel");
     assert_eq!(health["pid"], d.child.id());
     let source = health.as_object_mut().unwrap().remove("settings_source");
+    let services = health.as_object_mut().unwrap().remove("services").unwrap();
+    for key in ["file_search", "web_search"] {
+        assert_eq!(services[key]["configured"], health["setup"][key]);
+        assert_eq!(services[key]["checked"], false);
+    }
     assert_eq!(health["uid"], happy_bot_platform::uid());
     assert_eq!(health["base_url"], d.state["base_url"]);
     for key in ["pid", "uid", "base_url"] {

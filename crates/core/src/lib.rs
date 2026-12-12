@@ -5,6 +5,7 @@ mod accounting;
 pub use accounting::MonthlyCosts;
 mod models;
 pub mod schema;
+pub mod search;
 mod settings;
 use schema::{Config, InputEngine, Ui};
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,7 @@ pub struct Health<'a> {
     #[serde(flatten)]
     state: SessionState,
     setup: Setup,
+    services: search::Services,
     models: Vec<PickerModel<'a>>,
     ui: &'a Ui,
     voice: VoiceStatus,
@@ -136,6 +138,7 @@ impl Settings {
             accounting_error,
             state,
             models,
+            services: search::Services::inspect(s),
             setup: Setup {
                 file_search: s.roles.contains_key("file_search"),
                 web_search: s.roles.contains_key("web_search"),
