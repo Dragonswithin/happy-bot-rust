@@ -95,6 +95,30 @@ fn ask(d: &Daemon, args: Value) -> impl Iterator<Item = Value> + use<> {
         })
 }
 #[test]
+fn private_failure_requires_permission_before_hosted_handoff() {
+    let (server, root, mut config) = mock();
+    config["models"]["Hosted"] = json!({"model":"paid","provider":"openai_compatible",
+        "base_url":"https://example.invalid/v1","context_window":16384});
+    config["model_order"] = json!(["bot", "Hosted"]);
+    config["auto_rank_models"] = json!(false);
+    let d = launch(root, config);
+    let mut events = ask(&d, json!({"message":"private request"}));
+    let (mut peer, _) = request(&server);
+    write!(
+        peer,
+        "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    drop(peer);
+    let event = events.find(|e| e["type"] == "approval_required").unwrap();
+    assert_eq!(event["tool"], "switch_to_hosted_model");
+    assert_eq!(event["can_remember"], false);
+    assert!(!event.to_string().contains("private request"));
+    d.post("/approve", json!({"id":event["id"],"decision":"deny"}), 200);
+    assert!(events.any(|e| e["type"] == "error" && e["code"] == "denied"));
+}
+
+#[test]
 fn chunks_are_live_stop_is_independent_and_deleted_chats_stay_deleted() {
     let (server, root, c) = mock();
     let d = launch(root, c);

@@ -155,6 +155,11 @@ impl Turn {
         let settings = self.session.settings();
         let config = &settings.value;
         let mut attempts = 0;
+        let mut private_turn = self.chat.model.is_empty()
+            && config
+                .ranked()
+                .first()
+                .is_some_and(|name| config.models[*name].private());
         while !chain.is_empty() {
             let name = chain.remove(0);
             self.model = name.clone();
@@ -168,6 +173,17 @@ impl Turn {
                     self.emit(json!({"type":"notice","message":reason})).await?;
                 }
             }
+            // A timeout, capability mismatch or routing tool must not silently
+            // move a private transcript or its attachments to a hosted model.
+            if private_turn && !m.private() {
+                let request = json!({"name":"switch_to_hosted_model","id":super::store::random_id()?,
+                    "arguments":{"model":name,"attachments":self.files.previews.len()}});
+                let detail = format!(
+                    "Send this conversation and its attachments to {name}, a hosted model? Usage charges may apply."
+                );
+                super::permissions::check(self, &request, "change", &detail, true).await?;
+            }
+            private_turn = m.private();
             attempts += 1;
             let mut step = 0;
             let reason = loop {
