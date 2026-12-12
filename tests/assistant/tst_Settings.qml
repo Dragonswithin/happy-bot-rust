@@ -20,6 +20,12 @@ Item {
                 const label = findChild(dialog.currentPage, "setupStatus-" + id)
                 verify(Happy.Look.contrast(label.color, label.palette.window) >= 4.5)
             }
+            dialog.width = 420
+            tryVerify(() => dialog.narrow)
+            compare(dialog.navigator.currentIndex, 0)
+            dialog.width = 1140
+            tryVerify(() => !dialog.narrow)
+            tryVerify(() => !!findChild(dialog.navigator, "settings-Setup"))
             const setupRow = findChild(dialog.navigator, "settings-Setup")
             verify(setupRow && setupRow.checked)
             verify(!setupRow.highlighted, "The pale mascot selection uses normal text")
