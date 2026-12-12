@@ -189,8 +189,7 @@ ResultsView {
         if (hit.source === "library") { session.reader.open(hit.location, hit.title, hit.archive); return }
         if (hit.action?.type === "conversation") { resumeChat(hit.action.target); return }
         if (["character", "copy"].includes(hit.action?.type)) {
-            presentation.copyText(hit.action.target)
-            session.recentAnswers = [hit].concat(session.recentAnswers.filter(h => h.action.target !== hit.action.target)).slice(0, 6)
+            session.activateQuick(hit)
             return
         }
         const link = ["bookmark", "visited"].includes(hit.action?.type) ? hit.action.target : hit.immich_url || hit.location

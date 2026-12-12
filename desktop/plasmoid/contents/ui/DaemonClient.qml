@@ -8,6 +8,7 @@ QtObject {
     id: client
     property string configuredUrl: ""
     property int nextId: 0
+    readonly property Bridge.Presentation presentation: Bridge.Presentation {}
     readonly property Component transport: Component {
         Bridge.Request {
             id: pipe
@@ -45,6 +46,14 @@ QtObject {
         return pipe
     }
     function request(method, path, body, onSuccess, onFailure) {
+        // Clipboard ownership belongs to the Wayland client with keyboard focus.
+        // Route all copies through the same session so recent answers stay in sync.
+        if (method === "POST" && path === "/quick/activate"
+            && ["copy", "character"].includes(body?.action?.type)) {
+            presentation.copyText(body.action.target)
+            if (onSuccess) onSuccess({ok: true})
+            return null
+        }
         // Preserve the shared controller's openLocation contract while
         // keeping the filesystem route restricted to local selections.
         if (method === "POST" && path === "/open" && /^https?:\/\//i.test(body?.location || ""))

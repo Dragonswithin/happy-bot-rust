@@ -1007,7 +1007,7 @@ AssistantSurface {
         answers: matchShown ? view.session.startMatch.answers : []
         apps: matchShown ? view.session.startMatch.apps : []
         accent: view.accent
-        onAnswerChosen: hit => view.resultActivated(hit)
+        onAnswerChosen: hit => view.session.activateQuick(hit)
         onEnterChosen: view.acceptField()  // its "Search" or "Do it" button: Enter in the box
         onAppChosen: hit => {
             view.setInput("");
@@ -1339,6 +1339,7 @@ AssistantSurface {
 
                     QuickSettings {
                         id: quickSettingsPage
+                        objectName: "assistantQuickSettings"
                         x: view.inset
                         y: view.inset
                         width: parent.width - view.inset * 2

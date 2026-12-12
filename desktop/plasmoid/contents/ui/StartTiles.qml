@@ -582,7 +582,7 @@ ColumnLayout {
                 }
                 Item {
                     id: labelContent
-                    visible: tile.modelData.mascot !== true
+                    visible: tile.modelData.mascot !== true && tile.modelData.field !== true
                     // On the grid: a large icon, centred, over the label, centred, in the middle of the card.
                     ColumnLayout {
                         visible: tiles.columns > 1
