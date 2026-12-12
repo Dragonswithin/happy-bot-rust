@@ -25,7 +25,7 @@ use subtle::ConstantTimeEq;
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Session {
-    settings: Settings,
+    settings: std::result::Result<Settings, String>,
     state: SessionState,
     token: String,
     hosts: [String; 2],
@@ -75,27 +75,42 @@ async fn authorize(
 }
 
 async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl IntoResponse {
-    // Desktop discovery and ledger reads can block on user-mounted filesystems.
-    let job = match (req.method(), req.uri().path()) {
-        (&Method::GET, "/health") => tokio::task::spawn_blocking(move || {
+    let health = req.method() == Method::GET && req.uri().path() == "/health";
+    if let Err(reason) = &s.settings {
+        if health {
+            let mut body = serde_json::to_value(&s.state).expect("state serializes");
+            body["status"] = "recovery".into();
+            body["settings_error"] = reason.as_str().into();
+            body["settings_source"] = "invalid".into();
+            body["recovery"] = "Correct config.json and restart the session daemon.".into();
+            return reply(StatusCode::OK, body);
+        }
+        return reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            serde_json::json!({
+                "ok":false, "code":"invalid_settings", "error":reason
+            }),
+        );
+    }
+    if !health && (req.method() != Method::GET || req.uri().path() != "/settings") {
+        return reply(StatusCode::NOT_FOUND, error("unknown endpoint"));
+    }
+    let job = tokio::task::spawn_blocking(move || {
+        let settings = s.settings.as_ref().expect("validated snapshot");
+        if health {
             let mut state = s.state.clone();
             state.root_broker = platform::broker();
             reply(
                 StatusCode::OK,
-                s.settings.health(state, &platform::monthly_costs()),
+                settings.health(state, &platform::monthly_costs()),
             )
-        }),
-        (&Method::GET, "/settings") => tokio::task::spawn_blocking(move || {
+        } else {
             reply(
                 StatusCode::OK,
-                s.settings.response(
-                    Native.folders(&s.settings.value.folders),
-                    Native.terminals(),
-                ),
+                settings.response(Native.folders(&settings.value.folders), Native.terminals()),
             )
-        }),
-        _ => return reply(StatusCode::NOT_FOUND, error("unknown endpoint")),
-    };
+        }
+    });
     match job.await {
         Ok(response) => response,
         Err(_) => reply(StatusCode::INTERNAL_SERVER_ERROR, error("internal error")),
@@ -140,11 +155,13 @@ pub async fn run() -> Result<()> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut runtime = crate::runtime::Published::open(platform::runtime_root())?;
     let config = platform::config_root().join(Path::new("happy-bot/config.json"));
+    let settings = Settings::load(&config, &platform::home());
+    let status = if settings.is_ok() { "idle" } else { "recovery" };
     let session = Session {
-        settings: Settings::load(&config, &platform::home()),
+        settings,
         state: SessionState {
             schema: SCHEMA.into(),
-            status: "idle".into(),
+            status: status.into(),
             user: platform::username(),
             uid: platform::uid(),
             pid: std::process::id(),

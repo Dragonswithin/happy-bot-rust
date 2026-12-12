@@ -78,6 +78,7 @@ pub struct Health<'a> {
     skynet: bool,
     photos: bool,
     settings_error: &'a str,
+    settings_source: &'static str,
 }
 impl Settings {
     pub fn response(
@@ -136,7 +137,51 @@ impl Settings {
             }),
             skynet: s.skynet_mode,
             photos: s.photos.enabled,
-            settings_error: &self.error,
+            settings_error: "",
+            settings_source: if self.from_file { "file" } else { "defaults" },
         }
     }
+}
+
+/// Bound inputs before decoding them. Follow supported user storage links, but never
+/// wait for a pipe writer or consume an unbounded device stream.
+pub fn read_regular(path: &std::path::Path, limit: u64) -> std::io::Result<Vec<u8>> {
+    use std::{
+        fs,
+        io::{self, Read},
+    };
+    fn check(m: fs::Metadata, limit: u64) -> io::Result<()> {
+        if !m.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected a regular file",
+            ));
+        }
+        if m.len() > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "file exceeds size limit",
+            ));
+        }
+        Ok(())
+    }
+    check(fs::metadata(path)?, limit)?;
+    let mut options = fs::File::options();
+    options.read(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_NOCTTY);
+    }
+    let file = options.open(path)?;
+    check(file.metadata()?, limit)?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            "file exceeds size limit",
+        ));
+    }
+    Ok(bytes)
 }

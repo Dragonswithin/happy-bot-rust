@@ -11,11 +11,27 @@ pub(super) fn path(value: &str, home: &Path, normalize: bool) -> String {
     let expanded = if value == "~" {
         home.to_owned()
     } else if let Some(v) = value.strip_prefix("~/") {
-        home.join(v)
+        home.join(v.trim_start_matches('/'))
     } else {
+        #[cfg(target_os = "linux")]
+        if let Some(named) = value.strip_prefix('~') {
+            let (name, tail) = named.split_once('/').unwrap_or((named, ""));
+            if let Ok(Some(user)) = nix::unistd::User::from_name(name)
+                && user.dir.is_absolute()
+            {
+                let mut base = user.dir;
+                if !tail.is_empty() {
+                    base.push(tail.trim_start_matches('/'));
+                }
+                return normalized(&base, normalize);
+            }
+        }
         PathBuf::from(value)
     };
-    if !normalize {
+    normalized(&expanded, normalize)
+}
+fn normalized(expanded: &Path, normalize: bool) -> String {
+    if !normalize || !expanded.is_absolute() {
         return expanded.display().to_string();
     }
     let mut p = PathBuf::new();
@@ -118,15 +134,20 @@ impl Agent {
                 .lines()
                 .all(|l| l.trim().is_empty() || l.starts_with("- "))
         {
-            self.remembered_facts = Some(
-                tail.lines()
-                    .filter_map(|l| l.strip_prefix("- "))
-                    .map(|s| FactInput::Legacy(s.into()))
-                    .collect(),
-            );
-            self.instructions = suggested;
+            let mut candidates: Vec<_> = tail
+                .lines()
+                .filter_map(|l| l.strip_prefix("- "))
+                .map(|s| FactInput::Legacy(s.into()))
+                .collect();
+            if Self::validate_facts(&mut candidates).is_ok() {
+                self.remembered_facts = Some(candidates);
+                self.instructions = suggested;
+                return Ok(());
+            }
         }
-        let facts = self.remembered_facts.get_or_insert_default();
+        Self::validate_facts(self.remembered_facts.get_or_insert_default())
+    }
+    fn validate_facts(facts: &mut [FactInput]) -> Checked<()> {
         let mut seen = BTreeSet::new();
         let mut prompts = BTreeSet::new();
         valid(
@@ -155,8 +176,17 @@ impl Agent {
                     f.prompt.is_empty() || prompts.insert(f.prompt.clone()),
                     "This prompt already has a saved answer.",
                 )?;
+                let prefix = match f.prompt.as_str() {
+                    "name" => "Preferred name: ",
+                    "language" => "Preferred language: ",
+                    "units" => "Preferred measurement units: ",
+                    _ => "",
+                };
                 valid(
-                    seen.insert((f.prompt.clone(), f.text.to_lowercase())),
+                    seen.insert(caseless::default_case_fold_str(&format!(
+                        "{prefix}{}",
+                        f.text
+                    ))),
                     "That fact is already remembered.",
                 )?;
             }
@@ -473,9 +503,13 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
         )?;
     }
     let idx = &mut s.semantic_search;
+    valid(
+        idx.folders.len() <= 32,
+        "Choose at most 32 document folders.",
+    )?;
     unique(&mut idx.folders);
     valid(
-        (10000..=5000000).contains(&idx.max_chars),
+        (10_000..=50_000_000).contains(&idx.max_chars),
         "Choose how much text to read from each document.",
     )?;
     valid(
@@ -483,11 +517,9 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
         "Choose a largest file size from 0 (no limit) to 100000 MB.",
     )?;
     valid(
-        idx.folders.len() <= 32
-            && idx
-                .folders
-                .iter()
-                .all(|p| p.starts_with('/') && !p.contains('\0'))
+        idx.folders
+            .iter()
+            .all(|p| p.starts_with('/') && !p.contains('\0'))
             && (idx.model.is_empty() && idx.folders.is_empty()
                 || c.index_models.contains(&idx.model) && !idx.folders.is_empty()),
         "Choose document folders and a supported file search model.",

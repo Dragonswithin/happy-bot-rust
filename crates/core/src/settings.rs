@@ -1,15 +1,16 @@
 //! Loads a single private config snapshot for the daemon. Deserialization preserves dynamic
-//! tool arguments and upgrades legacy inputs in memory. Missing or invalid files yield safe
-//! defaults, with a diagnostic for invalid files. This module never writes user configuration.
+//! tool arguments and upgrades legacy inputs in memory. Only an absent file uses defaults.
+//! An invalid file never produces an actionable snapshot. Loading never writes user data.
 mod appearance;
+mod decode;
 mod validation;
 use crate::schema::*;
 use serde::Deserialize;
-use std::{fs, io, path::Path};
+use std::{io, path::Path};
 
 pub struct Settings {
     pub value: Config,
-    pub error: String,
+    pub(crate) from_file: bool,
 }
 type Checked<T> = Result<T, String>;
 fn valid(ok: bool, message: impl Into<String>) -> Checked<()> {
@@ -26,66 +27,27 @@ struct Choices {
     office_suites: Vec<String>,
     index_models: Vec<String>,
 }
-fn decode(bytes: &[u8], path: &Path) -> Checked<Config> {
-    let mut de = serde_json::Deserializer::from_slice(bytes);
-    let s = serde_path_to_error::deserialize(&mut de).map_err(|err| {
-        let key = err.path().to_string();
-        let msg = err.inner().to_string();
-        let loc = key.split('.').collect::<Vec<_>>();
-        if !err.inner().is_data() {
-            return format!("could not read {}: {msg}", path.display());
-        }
-        if let Some(field) = msg
-            .split("unknown field `")
-            .nth(1)
-            .and_then(|s| s.split('`').next())
-        {
-            return match loc.as_slice() {
-                ["tool_servers", name, ..] => {
-                    format!("tool server '{name}': unknown setting '{field}'")
-                }
-                [group, ..] if *group != field => format!("'{group}': unknown setting '{field}'"),
-                _ => format!("unknown setting '{field}'"),
-            };
-        }
-        match loc.as_slice() {
-            ["tool_servers", name, "env", ..] => {
-                format!("tool server '{name}': 'env' must map names to text values")
-            }
-            ["tool_servers", name, "enabled"] => {
-                format!("tool server '{name}': 'enabled' must be true or false")
-            }
-            ["voice", "input_engine"] => "Choose a supported speech input.".into(),
-            _ => format!("{key}: {msg}"),
-        }
-    })?;
-    de.end()
-        .map_err(|e| format!("could not read {}: {e}", path.display()))?;
-    Ok(s)
-}
 pub fn default_config() -> Config {
     serde_json::from_str(include_str!("defaults.json")).expect("typed bundled defaults")
 }
 impl Settings {
-    pub fn load(path: &Path, home: &Path) -> Self {
-        let result = match fs::read(path) {
-            Ok(bytes) => decode(&bytes, path).and_then(|mut s| {
-                s.normalize(home)?;
-                Ok(s)
-            }),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(default_config()),
-            Err(e) => Err(format!("could not read {}: {e}", path.display())),
-        };
-        match result {
-            Ok(value) => Self {
-                value,
-                error: String::new(),
-            },
-            Err(error) => Self {
+    pub fn load(path: &Path, home: &Path) -> Checked<Self> {
+        match crate::read_regular(path, 8 * 1024 * 1024) {
+            Ok(bytes) => Self::parse(&bytes, home),
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !path.is_symlink() => Ok(Self {
                 value: default_config(),
-                error,
-            },
+                from_file: false,
+            }),
+            Err(e) => Err(format!("could not read config.json: {e}")),
         }
+    }
+    pub fn parse(bytes: &[u8], home: &Path) -> Checked<Self> {
+        let mut value = decode::config(bytes)?;
+        value.normalize(home)?;
+        Ok(Self {
+            value,
+            from_file: true,
+        })
     }
 }
 impl Config {
@@ -185,6 +147,10 @@ impl Config {
             .get_or_insert_with(|| self.wikipedia.take().map(Library::from).unwrap_or_default());
         validation::unique(&mut library.books);
         validation::unique(&mut library.folders);
+        valid(
+            library.books.len() <= 200,
+            "library.books may contain at most 200 different books",
+        )?;
         if !self.tool_servers.contains_key(&library.server) {
             library.server.clear()
         }

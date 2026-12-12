@@ -39,10 +39,11 @@ fn status() -> Result<(), Box<dyn std::error::Error>> {
         .call()?
         .body_mut()
         .read_to_string()?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&serde_json::from_str::<serde_json::Value>(&data)?)?
-    );
+    let health: serde_json::Value = serde_json::from_str(&data)?;
+    println!("{}", serde_json::to_string_pretty(&health)?);
+    if health["status"] == "recovery" {
+        return Err("fix config.json and restart the session daemon".into());
+    }
     Ok(())
 }
 #[cfg(target_os = "linux")]

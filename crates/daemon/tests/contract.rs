@@ -163,6 +163,10 @@ fn golden(name: &str, fixture: &str, clean: bool) {
     } else {
         serde_json::from_str(fixture).unwrap()
     };
+    golden_case(name, &f, &reference[name], clean);
+}
+
+fn golden_case(name: &str, f: &Value, reference: &Value, clean: bool) {
     let root = make_root();
     let config = root.path().join("config/happy-bot/config.json");
     if !f["config"].is_null() {
@@ -182,9 +186,14 @@ fn golden(name: &str, fixture: &str, clean: bool) {
     )
     .unwrap();
     let d = Daemon::start(root);
+    if name == "invalid" {
+        assert_recovery(&d, Some(f["health"]["settings_error"].as_str().unwrap()));
+        assert_eq!(fs::read(&config).ok(), original);
+        return;
+    }
     let mut expected = f["settings"].clone();
     for key in ["effective_folders", "terminals"] {
-        expected[key] = reference[name]["settings"][key].clone();
+        expected[key] = reference["settings"][key].clone();
     }
     let mut result = d.get("/settings");
     if clean {
@@ -200,6 +209,7 @@ fn golden(name: &str, fixture: &str, clean: bool) {
     assert!(!result.to_string().contains("synthetic-secret"));
     let mut health = d.get("/health?from=panel");
     assert_eq!(health["pid"], d.child.id());
+    let source = health.as_object_mut().unwrap().remove("settings_source");
     let uid = Command::new("id").arg("-u").output().unwrap();
     assert_eq!(
         health["uid"],
@@ -213,7 +223,7 @@ fn golden(name: &str, fixture: &str, clean: bool) {
     for key in ["pid", "uid", "base_url"] {
         health[key] = json!(format!("${key}"));
     }
-    let mut expected = reference[name]["health"].clone();
+    let mut expected = reference["health"].clone();
     if clean {
         assert_eq!(
             health.as_object_mut().unwrap().remove("skynet"),
@@ -226,6 +236,14 @@ fn golden(name: &str, fixture: &str, clean: bool) {
             .extend(f["health"].as_object().unwrap().clone());
     }
     compare(&health, &expected, "/health");
+    assert_eq!(
+        source,
+        Some(json!(if original.is_some() {
+            "file"
+        } else {
+            "defaults"
+        }))
+    );
     assert_eq!(d.state["pid"], d.child.id());
     assert_eq!(d.state["schema"], "happy_bot_daemon.v1");
     assert_eq!(d.state["status"], "idle");
@@ -260,7 +278,7 @@ fn malformed_config() {
             .unwrap()
             .starts_with("could not read ")
     );
-    assert_eq!(d.get("/settings")["settings"], happy_bot_core::defaults());
+    assert_recovery(&d, None);
     assert_eq!(fs::read(config).unwrap(), b"[");
 }
 #[test]
@@ -392,10 +410,11 @@ fn invalid_field_diagnostics() {
     for case in cases {
         fs::write(&path, case["config"].to_string()).unwrap();
         let settings = happy_bot_core::Settings::load(&path, root.path());
-        assert_eq!(settings.error, case["message"], "{}", case["config"]);
         assert_eq!(
-            serde_json::to_value(settings.value).unwrap(),
-            happy_bot_core::defaults()
+            settings.err().unwrap(),
+            case["message"],
+            "{}",
+            case["config"]
         );
     }
 }
@@ -550,4 +569,86 @@ fn stale_exited_owner_can_be_replaced() {
     .unwrap();
     let daemon = Daemon::start(root);
     assert_ne!(daemon.token, "stale");
+}
+
+#[test]
+fn kde_reference_including_migrations() {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../tests/reference/python-kde.json")).unwrap();
+    for (name, f) in cases.as_object().unwrap() {
+        golden_case(name, f, f, false);
+    }
+}
+
+fn assert_recovery(d: &Daemon, reason: Option<&str>) {
+    let health = d.get("/health");
+    assert_eq!(health["status"], "recovery");
+    assert_eq!(health["settings_source"], "invalid");
+    assert!(health["models"].is_null());
+    assert!(health["setup"].is_null());
+    let message = health["settings_error"].as_str().unwrap();
+    assert!(!message.is_empty());
+    if let Some(reason) = reason {
+        assert_eq!(message, reason);
+    }
+    let auth = format!("Authorization: Bearer {}\r\n", d.token);
+    for (method, path) in [
+        ("GET", "/settings"),
+        ("GET", "/search?q=file"),
+        ("GET", "/quick"),
+        ("GET", "/quick/recent"),
+        ("POST", "/quick/activate"),
+        ("POST", "/open"),
+    ] {
+        let (status, body) = d.raw(method, path, d.addr(), &auth);
+        assert_eq!(status, 503, "{path}");
+        assert_eq!(body["ok"], false);
+        assert!(body.get("settings").is_none());
+        assert_eq!(body["code"], "invalid_settings");
+        assert_eq!(body["error"], message);
+    }
+}
+
+#[test]
+fn rejected_credentials_never_echo_values_or_unlock_actions() {
+    const SECRET: u64 = 7543526789;
+    let model = json!({"provider":"openai_compatible","base_url":"https://example.invalid/v1","model":"demo"});
+    for (key, config) in [
+        ("api_key", json!({"models":{"test":{ "api_key":SECRET }}})),
+        (
+            "headers",
+            json!({"models":{"test":{"headers":{"Demo":SECRET}}}}),
+        ),
+        (
+            "headers",
+            json!({"tool_servers":{"demo":{"command":"index","headers":{"Example":SECRET}}}}),
+        ),
+        (
+            "env",
+            json!({"tool_servers":{"demo":{"command":"index","env":{"Example":SECRET}}}}),
+        ),
+        ("api_key", json!({"voice":{"api_key":SECRET}})),
+        ("api_key", json!({"pictures":{"api_key":SECRET}})),
+        ("api_key", json!({"photos":{"api_key":SECRET}})),
+        ("password", json!({"pim":{"dav":{"password":SECRET}}})),
+        ("password", json!({"pim":{"mail":{"password":SECRET}}})),
+        ("token", json!({"home":{"token":SECRET}})),
+    ] {
+        let mut input = config;
+        if let Some(m) = input.pointer_mut("/models/test") {
+            m.as_object_mut()
+                .unwrap()
+                .extend(model.as_object().unwrap().clone());
+        }
+        let root = make_root();
+        let path = root.path().join("config/happy-bot/config.json");
+        let bytes = input.to_string();
+        fs::write(&path, &bytes).unwrap();
+        let d = Daemon::start(root);
+        let health = d.get("/health");
+        assert!(!health.to_string().contains(&SECRET.to_string()));
+        assert!(health["settings_error"].as_str().unwrap().contains(key));
+        assert_recovery(&d, None);
+        assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
+    }
 }

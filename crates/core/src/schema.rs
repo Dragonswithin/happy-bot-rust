@@ -61,13 +61,13 @@ pub enum ToolRating {
     #[serde(rename = "limited")]
     Limited,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum FactInput {
     Legacy(String),
     Fact(Fact),
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Fact {
     pub text: String,
     #[serde(default = "yes")]
@@ -78,25 +78,25 @@ pub struct Fact {
 fn yes() -> bool {
     true
 }
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Sound {
     pub enabled: Option<bool>,
     pub theme: Option<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SensorRule {
     Smart(SmartRule),
     Temperature(TemperatureRule),
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SmartRule {
     pub enabled: bool,
     pub error_step: u64,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct TemperatureRule {
     pub mode: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,7 +104,7 @@ pub struct TemperatureRule {
     #[serde(flatten)]
     pub thresholds: Map<String, Option<Number>>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Window {
     pub app: String,
     pub x: i64,
@@ -113,7 +113,7 @@ pub struct Window {
     pub height: i64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Agent {
     pub instructions: String,
@@ -155,7 +155,7 @@ fallback_model:"".into(),
 monthly_spend_cap:None}
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Ui {
     pub robot_mascot: bool,
@@ -266,7 +266,7 @@ impl Default for Ui {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Voice {
     pub enabled: bool,
@@ -301,7 +301,7 @@ impl Default for Voice {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Personal {
     pub notes_file: String,
@@ -315,7 +315,7 @@ impl Default for Personal {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Photos {
     pub enabled: bool,
@@ -338,7 +338,7 @@ impl Default for Photos {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Pictures {
     pub enabled: bool,
@@ -373,7 +373,7 @@ impl Default for Pictures {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Office {
     pub suite: String,
@@ -383,7 +383,7 @@ impl Default for Office {
         Self { suite: "".into() }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Home {
     pub url: String,
@@ -398,7 +398,7 @@ impl Default for Home {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SemanticSearch {
     pub folders: Vec<String>,
@@ -418,7 +418,7 @@ impl Default for SemanticSearch {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Library {
     pub server: String,
@@ -438,7 +438,7 @@ impl Default for Library {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Wikipedia {
     pub server: String,
@@ -459,7 +459,7 @@ impl Default for Wikipedia {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Storage {
     pub large_downloads: String,
@@ -480,7 +480,7 @@ impl Default for Storage {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Dav {
     pub url: String,
@@ -505,7 +505,7 @@ impl Default for Dav {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Mail {
     pub read_only: bool,
@@ -538,14 +538,16 @@ impl Default for Mail {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[derive(Default)]
 pub struct Pim {
+    #[serde(deserialize_with = "null_default")]
     pub dav: Dav,
+    #[serde(deserialize_with = "null_default")]
     pub mail: Mail,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Role {
     pub server: String,
@@ -563,7 +565,7 @@ impl Default for Role {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ToolServer {
     pub command: String,
@@ -598,7 +600,7 @@ impl Default for ToolServer {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Routine {
     pub request: String,
@@ -630,8 +632,8 @@ impl Default for Routine {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 #[derive(Default)]
 pub struct Profile {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -651,7 +653,7 @@ pub struct Profile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cold_first_text_ms: Option<i64>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Model {
     pub provider: String,
@@ -705,7 +707,7 @@ impl Default for Model {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub version: i64,

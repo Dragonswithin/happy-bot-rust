@@ -13,7 +13,13 @@ fn sites(list: &mut Vec<String>) -> Checked<BTreeSet<String>> {
             !raw.chars().any(|c| c.is_ascii_control() || c == '\\'),
             error,
         )?;
-        let url = url::Url::parse(raw).map_err(|_| error)?;
+        // Python's legacy IDNA codec folds domain names (e.g. ß becomes ss).
+        // Only the authority survives in a homepage preference.
+        let (scheme, rest) = raw.split_once("://").ok_or(error)?;
+        let authority = rest.split(['/', '?', '#']).next().ok_or(error)?;
+        valid(!authority.contains(['@', '%']), error)?;
+        let authority = caseless::default_case_fold_str(authority);
+        let url = url::Url::parse(&format!("{scheme}://{authority}")).map_err(|_| error)?;
         valid(
             matches!(url.scheme(), "http" | "https")
                 && url.username().is_empty()
@@ -21,6 +27,19 @@ fn sites(list: &mut Vec<String>) -> Checked<BTreeSet<String>> {
             error,
         )?;
         let host = url.host_str().ok_or(error)?.trim_end_matches('.');
+        valid(
+            host.starts_with('[')
+                || host.len() <= 253
+                    && host.split('.').all(|label| {
+                        (1..=63).contains(&label.len())
+                            && !label.starts_with('-')
+                            && !label.ends_with('-')
+                            && label
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    }),
+            error,
+        )?;
         let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
         let key = if host.matches('.').count() > 1 {
             host.strip_prefix("www.").unwrap_or(host)
@@ -124,6 +143,15 @@ impl Ui {
         )?;
         self.imported.sort();
         self.imported.dedup();
+        let mut zones = BTreeSet::new();
+        valid(
+            self.clock_zones.len() <= 4
+                && self
+                    .clock_zones
+                    .iter()
+                    .all(|name| zones.insert(name) && name.parse::<chrono_tz::Tz>().is_ok()),
+            "'ui': 'clock_zones' must list up to 4 time zone names, each once",
+        )?;
         valid(
             sites(&mut self.web_pins)?.is_disjoint(&sites(&mut self.web_hidden)?),
             "'ui': a site cannot be both pinned and hidden",
