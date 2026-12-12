@@ -1,9 +1,10 @@
 import QtQuick
 import QtTest
+import "../contents/ui" as HappyBot
 
 TestCase {
     name: "RustDaemonReads"
-    DaemonClient { id: client; configuredUrl: SessionAddress.url }
+    HappyBot.DaemonClient { id: client; configuredUrl: SessionAddress.url }
     property var result
     function read(path) {
         result = null;

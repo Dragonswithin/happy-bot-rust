@@ -52,6 +52,14 @@ Any future schema change first backs up the store, validates a migrated copy, an
 5. Optional services and product surfaces. Port the remaining domain families with their routes: semantic search and indexing, offline library, web and photo search, pictures, voice, PIM, office, home, local engines, catalog, feature storage, and hardware monitoring. Port setup, app control, icon activity, quick actions and shared surfaces to the chosen UI. Verify first run, migration, accessibility and appearance.
 6. Package across mainstream Linux distributions, then implement the Windows adapters and native tray/shortcut. Run the platform gate separately on each supported target.
 
+### Stage 5 – Keep the floating shortcut reachable after display changes
+
+Carry forward the KDE fix from 2026-12-12. KWin closed the shortcut's surface when its display disconnected. Qt then waited for the hidden application host to appear before showing the shortcut again. The process kept running with no visible way to open it.
+
+Give the shortcut an independent window lifetime. When its surface closes, wait for a display with usable dimensions and show it there without opening the chat or taking focus. Keep the saved position and docking preference, fitting the shortcut to the available screen. In the KDE reference, `FloatingButton.qml` sets `transientParent: null` and skips Qt's zero-sized placeholder screen.
+
+For the native UI acceptance test, disconnect the only display, wait several seconds, reconnect it and repeat. Also unplug one display with another connected. In both docked and free-floating modes, verify that exactly one shortcut returns, responds to a click and survives closing the chat. The app and daemon must keep their original process IDs. Use `tests/tst_FloatingDock.qml` in the KDE checkout as the reference for the hidden host case.
+
 ## Parity evidence
 
 Each row names a Rust integration scenario for the owning phase. Use a controlled provider and seeded tool fixtures for deterministic checks. Repeat the real action in an isolated installed desktop for release acceptance.
@@ -85,7 +93,7 @@ Port ASSISTANT-TESTS inventory IDs, tool mappings, fixture seeds, variants and g
 
 Run the workspace tests with `cargo test --workspace --locked`. The process tests bind ephemeral ports in separate temporary homes. The primary oracle runs Python handlers in a detached worktree of 533964562a3097875a1f2b68d3f54aa0d8f5198a. A fixed fake home and executable path provide folder and terminal discovery. Tests normalize only process identity and ephemeral address. The original Stage 1 snapshots separately pin the later Skynet and provider additions that this upstream revision predates. They include the old model order, remembered facts, customized feature-storage paths, budget availability and all credential classes. Runtime-specific values are checked separately. The invalid-field table pins the Python diagnostic text for representative semantic errors. A syntax error includes the file and parser diagnostic.
 
-After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/happy-bot-kde` on a KDE test host with Qt's qmltestrunner and jq. The harness copies the unmodified DaemonClient.qml, obtains the ephemeral address through the Rust CLI and makes both GET requests over a private bus. Its temporary directories contain all runtime artifacts.
+After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/happy-bot-kde` on a KDE test host with Qt 6's qmltestrunner, the widget's Plasma, Kirigami and LayerShellQt modules, and jq. The harness copies the reference widget into a temporary directory and runs on a private session bus. It obtains the ephemeral address through the Rust CLI and checks authenticated health and settings reads. `tst_FloatingShortcut.qml` loads a docked shortcut using the Rust daemon's settings, simulates surface loss while the host is hidden and clicks the restored shortcut. Stage 5 must repeat this with real display changes on the ported UI.
 
 ## Direct dependency ledger
 
