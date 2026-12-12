@@ -36,6 +36,16 @@ TestCase {
         results.move(-1)
         compare(results.selected.id, app.id)
     }
+    function test_oneHeadingPerKind() {
+        const items = ["settings", "launch", "settings", "launch"].map(
+            (type, i) => ({id: String(i), kind: "quick", action: {type: type}}))
+        results.receive(results.revision, false, items, "")
+        compare(results.matches.map(hit => hit.id), ["0", "2", "1", "3"])
+        results.move(1)
+        results.receive(results.revision, true, [first], "")
+        compare(results.selected.id, "2")
+        compare(results.selectedIndex, 2)
+    }
     function test_ignoreLateRepliesAndForgetPendingActivation() {
         const old = results.revision
         results.accept()

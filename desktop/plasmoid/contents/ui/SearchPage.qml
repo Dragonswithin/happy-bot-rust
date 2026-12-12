@@ -116,6 +116,11 @@ SearchSurface {
         anchors.right: parent.right
         visible: !page.homeVisible
         session: page.session
+        // Qt 6.4 can leave focus in the popup's parent after Escape.
+        onMenuClosed: Qt.callLater(function() {
+            if (page.visible && !options.visible)
+                bar.input.forceActiveFocus(Qt.PopupFocusReason)
+        })
     }
     Item {
         id: bottom

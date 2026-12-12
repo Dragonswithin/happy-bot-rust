@@ -19,7 +19,20 @@ QtObject {
     property var quick: []
     readonly property bool searching: waitingFiles || waitingQuick
     readonly property bool recent: query.length === 0
-    readonly property var matches: files.concat(quick)
+    readonly property var matches: {
+        // Show each heading once. Preserve the first-ranked quick result even
+        // when the index interleaves settings pages and desktop applications.
+        const groups = []
+        for (const item of quick) {
+            const type = item.action?.type
+            const group = groups.find(items => items[0].action?.type === type)
+            if (group)
+                group.push(item)
+            else
+                groups.push([item])
+        }
+        return groups.reduce((rows, group) => rows.concat(group), files)
+    }
     readonly property var rows: recent || !active ? matches : matches.concat([{
         id: "ask", kind: "ask", title: qsTr("Ask Happy Bot"),
         subtitle: qsTr("Chat is unavailable in this build")

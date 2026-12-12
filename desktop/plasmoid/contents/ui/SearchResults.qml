@@ -7,6 +7,7 @@ Item {
     objectName: "searchResults"
     required property var session
     property bool panel: false
+    signal menuClosed()
     readonly property var stateModel: session.state
     readonly property var theme: session.theme
     readonly property string problem: stateModel.notice || session.problem || stateModel.fileError || stateModel.quickError
@@ -230,6 +231,7 @@ Item {
     Controls.Menu {
         id: actions
         objectName: "resultActions"
+        onClosed: surface.menuClosed()
         property var hit: ({})
         palette.highlight: surface.theme.focusColor
         palette.highlightedText: surface.theme.readable(surface.theme.text, surface.theme.focusColor, 4.5)

@@ -50,9 +50,9 @@ PlasmoidItem {
         }
     }
     onExpandedChanged: {
-        if (!horizontal && expanded)
+        if (!root.horizontal && root.expanded)
             focusBar()
-        else if (!horizontal)
+        else if (!root.horizontal)
             dismiss()
     }
 

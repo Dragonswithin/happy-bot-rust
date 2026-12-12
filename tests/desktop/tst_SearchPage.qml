@@ -200,6 +200,7 @@ Item {
             compare(menu.hit.id, client.state.files[2].id)
             mouseClick(menu.itemAt(1))
             tryCompare(menu, "visible", false)
+            tryCompare(page.bar.input, "activeFocus", true)
             clipboardCheck.paste()
             compare(clipboardCheck.text, client.state.files[2].location)
             compare(opened.count, 0)
