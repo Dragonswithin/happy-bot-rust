@@ -24,6 +24,7 @@ mod documents;
 mod downloads;
 mod engine;
 mod history;
+mod jobs;
 mod managed;
 mod meaning;
 mod models;
@@ -37,6 +38,7 @@ mod reminders;
 mod runner;
 mod search;
 mod sounds;
+mod storage;
 mod store;
 mod system;
 mod tasks;
@@ -62,6 +64,7 @@ use tokio::{sync::Semaphore, time::timeout};
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Session {
+    jobs: jobs::Jobs,
     meaning: meaning::Index,
     windows: desktop::Windows,
     monitor: system::Monitor,
@@ -288,6 +291,7 @@ async fn serve() -> Result<()> {
             root_broker: platform::broker(),
         },
         token: make_token()?,
+        jobs: Default::default(),
         meaning: Default::default(),
         windows: Default::default(),
         monitor: Default::default(),
@@ -387,6 +391,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let session = Session {
             settings: preferences::Profile::load(&home.path().join("config.json"), home.path()),
+            jobs: Default::default(),
             meaning: Default::default(),
             windows: Default::default(),
             monitor: Default::default(),

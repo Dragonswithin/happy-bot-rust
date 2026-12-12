@@ -11,9 +11,12 @@ use std::{
 };
 
 pub(super) fn hash(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+pub(super) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
-    let mut output = String::with_capacity(64);
-    for b in Sha256::digest(bytes) {
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
         write!(output, "{b:02x}").expect("String write");
     }
     output

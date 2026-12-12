@@ -159,7 +159,8 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - roxmltree parses bounded CalDAV and CardDAV XML responses with document types disabled. Accounts use the existing HTTPS client. Server-provided links and redirects must remain on the configured origin.
 - chrono formats local request times, calendar dates and usage periods. sha2 checks attachment and settings snapshots for changes before use.
 - axum routes authenticated loopback requests and supports streaming response bodies.
-- tokio drives concurrent HTTP connections, bounded discovery, child process pipes, deadlines and shutdown.
+- tokio drives concurrent HTTP connections, bounded discovery, child process pipes, streaming file writes, deadlines and shutdown.
+- tar and zstd extract checksum-pinned Ollama engine archives into private staging directories. The Linux model installer uses the existing user service manager and a loopback-only engine. The optional accelerated backend is selected from the published builds. No system package installation is performed.
 - url normalizes saved website shortcuts, including internationalized hostnames, and decodes search queries and local file URLs.
 - base64 encodes the random credential in the existing URL-safe, unpadded token format.
 - getrandom supplies OS entropy for per-instance bearer credentials.

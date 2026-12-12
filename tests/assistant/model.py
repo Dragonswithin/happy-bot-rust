@@ -82,15 +82,16 @@ class Model(BaseHTTPRequestHandler):
             pass
 
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
-base = "http://127.0.0.1:" + str(server.server_port)
-config = {"models": {"Demo": {"provider": "openai_compatible", "model": "demo", "base_url": base + "/v1", "context_window": 32768}},
-          "ui": {"robot_style": "rivet", "first_run_skipped": True},
-          "tool_servers": {"web": {"command": "happy-bot", "args": ["web-search-serve", "--searxng", base], "read_only": True},
-                           "index": {"command": "happy-bot", "args": ["file-index-serve", "--index", "folders"], "read_only": True}},
-          "roles": {"file_search": {"server": "index", "tool": "find_files"}, "web_search": {"server": "web", "tool": "search"}}}
-root = Path(os.environ['XDG_CONFIG_HOME']) / 'happy-bot'
-root.mkdir(parents=True, exist_ok=True)
-(root / 'new.json').write_text(json.dumps(config))
-(root / 'new.json').rename(root / 'config.json')
-server.serve_forever()
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
+    base = "http://127.0.0.1:" + str(server.server_port)
+    config = {"models": {"Demo": {"provider": "openai_compatible", "model": "demo", "base_url": base + "/v1", "context_window": 32768}},
+              "ui": {"robot_style": "rivet", "first_run_skipped": True},
+              "tool_servers": {"web": {"command": "happy-bot", "args": ["web-search-serve", "--searxng", base], "read_only": True},
+                               "index": {"command": "happy-bot", "args": ["file-index-serve", "--index", "folders"], "read_only": True}},
+              "roles": {"file_search": {"server": "index", "tool": "find_files"}, "web_search": {"server": "web", "tool": "search"}}}
+    root = Path(os.environ['XDG_CONFIG_HOME']) / 'happy-bot'
+    root.mkdir(parents=True, exist_ok=True)
+    (root / 'new.json').write_text(json.dumps(config))
+    (root / 'new.json').rename(root / 'config.json')
+    server.serve_forever()

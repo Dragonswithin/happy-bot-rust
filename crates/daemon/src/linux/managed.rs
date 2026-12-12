@@ -18,6 +18,19 @@ pub(super) static CHAT_LOCK: Mutex<()> = Mutex::const_new(());
 static WEB_LOCK: Mutex<()> = Mutex::const_new(());
 static PICTURE_LOCK: Mutex<()> = Mutex::const_new(());
 
+pub(super) fn quoted(path: &std::path::Path, exec: bool) -> Result<String> {
+    let mut encoded = path
+        .to_str()
+        .filter(|raw| path.is_absolute() && !raw.chars().any(char::is_control))
+        .ok_or_else(|| Fault::invalid("Choose an absolute path without control characters."))?
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('%', "%%");
+    if exec {
+        encoded = encoded.replace('$', "$$")
+    }
+    Ok(encoded)
+}
 pub(super) fn dir() -> PathBuf {
     platform::config_root().join("systemd/user")
 }

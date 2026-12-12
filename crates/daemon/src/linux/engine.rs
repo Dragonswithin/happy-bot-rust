@@ -1,5 +1,6 @@
 //! Local chat engine inventory and memory estimates. Management is limited to
 //! Happy Bot's marked user unit. Inventory reads only configured loopback services.
+pub(super) mod tuning;
 use super::{
     Session,
     api::{self, Fault, Input, Result},
@@ -140,17 +141,28 @@ fn plan(mut result: Value, info: &Value, weights: f64, memory: f64) -> Value {
     result
 }
 async fn details(c: &Config, name: &str) -> Result {
-    let (addr, unit) = owned()?;
+    let (addr, _) = owned()?;
     let model = c
         .models
         .get(name)
         .filter(|m| origin(&m.base_url).as_ref() == Some(&addr))
         .ok_or_else(|| Fault::invalid("Choose a model on Happy Bot’s local engine."))?;
-    managed::ensure(CHAT, &addr).await?;
-    let info = query(&addr, "/api/show", Some(json!({"model":model.model}))).await?;
-    let tags = query(&addr, "/api/tags", None).await?;
-    let loaded = query(&addr, "/api/ps", None).await.unwrap_or_default();
-    let has = |item: &&Value| item["name"] == model.model || item["model"] == model.model;
+    estimate(&addr, &model.model).await
+}
+pub(super) async fn estimate(addr: &str, model: &str) -> Result {
+    let (expected, unit) = owned()?;
+    if expected != addr {
+        return Err(Fault::invalid("The local chat service has changed."));
+    }
+    let (info, tags, loaded) = tokio::join!(
+        query(addr, "/api/show", Some(json!({"model":model}))),
+        query(addr, "/api/tags", None),
+        query(addr, "/api/ps", None)
+    );
+    let info = info.unwrap_or_default();
+    let tags = tags.unwrap_or_default();
+    let loaded = loaded.unwrap_or_default();
+    let has = |item: &&Value| item["name"] == model || item["model"] == model;
     let size = tags["models"]
         .as_array()
         .and_then(|a| a.iter().find(has))
@@ -171,8 +183,7 @@ async fn details(c: &Config, name: &str) -> Result {
     value["cpu_threads"] = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .into();
-    value["tune"] = json!({"state":"idle"});
-    value["tuning_summary"] = "".into();
+
     Ok(value)
 }
 
@@ -206,8 +217,10 @@ fn drop_in(mut old: Value, patch: &Value) -> Result<String> {
         return Err(Fault::invalid("Nothing to change."));
     }
     let mode = if save { "q8_0" } else { "f16" };
+    let threads = old["threads"].as_u64().unwrap_or(0);
+    let overrides = tuning::environment(threads, old["backend"] == "vulkan");
     Ok(format!(
-        "{HEADER}Environment=OLLAMA_CONTEXT_LENGTH={}\nEnvironment=OLLAMA_KEEP_ALIVE={keep}\nEnvironment=OLLAMA_FLASH_ATTENTION={save}\nEnvironment=OLLAMA_KV_CACHE_TYPE={mode}\n",
+        "{HEADER}{overrides}Environment=OLLAMA_CONTEXT_LENGTH={}\nEnvironment=OLLAMA_KEEP_ALIVE={keep}\nEnvironment=OLLAMA_FLASH_ATTENTION={save}\nEnvironment=OLLAMA_KV_CACHE_TYPE={mode}\n",
         old["current"]
     ))
 }
@@ -219,7 +232,7 @@ async fn reload(addr: &str, running: bool) -> Result<()> {
     }
     Ok(())
 }
-async fn apply(s: &Session, changes: &Value) -> Result {
+pub(super) async fn apply(s: &Session, changes: &Value) -> Result {
     let _guard = managed::CHAT_LOCK.lock().await;
     let (addr, unit) = owned()?;
     let old = overrides()?;
@@ -264,8 +277,28 @@ async fn apply(s: &Session, changes: &Value) -> Result {
 }
 
 pub(super) async fn route(s: &Session, r: &Input) -> Result {
+    let _change = if r.method == "POST" {
+        Some(s.jobs.start(
+            "engine",
+            &["starter", "storage", "tune", "delete-model"],
+            json!({}),
+        )?)
+    } else {
+        None
+    };
+    if r.method == "POST" && (s.archive.busy() || s.jobs.busy(&["tune"])) {
+        return Err(Fault::new(
+            "busy",
+            "Wait for the current operation to finish.",
+        ));
+    }
     match (r.method.as_str(), r.path.as_str()) {
-        ("GET", "/models/local-engine") => details(&s.settings().value, r.arg("name")).await,
+        ("GET", "/models/local-engine") => {
+            let mut value = details(&s.settings().value, r.arg("name")).await?;
+            value["tune"] = s.jobs.status("tune");
+            value["tuning_summary"] = tuning::summary(s).into();
+            Ok(value)
+        }
         ("POST", "/models/local-engine") => apply(s, &r.body).await,
         ("POST", "/models/local-engine/restart") => {
             let _guard = managed::CHAT_LOCK.lock().await;

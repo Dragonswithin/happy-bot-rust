@@ -1,6 +1,9 @@
 //! User-initiated connection checks and model setup. Discovery contacts only
 //! configured loopback services and common local model endpoints.
+mod catalog;
 mod checks;
+pub(super) mod installed;
+mod starter;
 use super::{
     Session,
     api::{Fault, Input, Result},
@@ -278,7 +281,7 @@ fn name(c: &Config, preset: &str, id: &str, base: &str) -> String {
     }
     candidate
 }
-async fn add(s: &Session, r: &Input) -> Result {
+async fn add(s: &Session, r: &Input, runtime_window: Option<u64>) -> Result {
     let job = match r.arg("job") {
         "" => "main",
         v @ ("main" | "backup" | "none" | "router") => v,
@@ -370,6 +373,9 @@ async fn add(s: &Session, r: &Input) -> Result {
             }
         }
     }
+    if let Some(window) = runtime_window {
+        m.context_window = window as i64;
+    }
     let mut doc = json!(m);
     doc["api_key"] = json!(m.api_key);
     doc["headers"] = json!(m.headers);
@@ -421,14 +427,19 @@ async fn add(s: &Session, r: &Input) -> Result {
     output["settings"] = json!(updated.value);
     Ok(output)
 }
-pub(super) async fn route(s: &Session, r: &Input) -> Result {
+pub(super) async fn route(s: &std::sync::Arc<Session>, r: &Input) -> Result {
     let c = &s.settings().value;
     match r.path.as_str() {
+        "/setup/options" | "/setup/options/refresh" => {
+            catalog::options(s, r.method == "POST", r.flag("force")).await
+        }
+        "/models/installed" | "/models/installed/delete" => installed::route(s, r).await,
+        "/models/starter" | "/models/starter/stop" => starter::route(s.clone(), r).await,
         "/models/presets" => Ok(json!({"ok":true,"presets":*PRESETS})),
         "/models/probe" => probe(c, r, false).await,
         "/models/discover" => discover(c).await,
         "/models/own-server" => probe(c, r, true).await,
-        "/models/use" => add(s, r).await,
+        "/models/use" => add(s, r, None).await,
         _ => {
             let name = if r.arg("name").is_empty() {
                 c.ranked().first().copied().unwrap_or_default()

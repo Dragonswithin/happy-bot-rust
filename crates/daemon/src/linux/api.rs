@@ -157,11 +157,23 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             .await
             .map(|files| json!({"ok":true,"items":files.previews})),
         ("GET", "/context/usage") => blocking(move || super::context::preview(&s, &r)).await,
+        ("GET" | "POST", "/models/local-engine/tune") => super::engine::tuning::route(s, &r),
         ("GET", "/models/local-engine")
         | ("POST", "/models/local-engine" | "/models/local-engine/restart") => {
             super::engine::route(&s, &r).await
         }
-        ("GET", "/models/presets" | "/models/thinking")
+        (
+            "GET",
+            "/models/presets" | "/models/thinking" | "/setup/options" | "/models/installed"
+            | "/models/starter",
+        )
+        | (
+            "POST",
+            "/setup/options/refresh"
+            | "/models/installed/delete"
+            | "/models/starter"
+            | "/models/starter/stop",
+        )
         | (
             "POST",
             "/models/probe" | "/models/discover" | "/models/own-server" | "/models/use"

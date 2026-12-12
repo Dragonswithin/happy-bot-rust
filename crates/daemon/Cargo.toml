@@ -10,7 +10,7 @@ happy-bot-platform.workspace = true
 serde_json.workspace = true
 serde = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "1", features = ["rt-multi-thread", "signal", "macros", "net", "sync", "time", "process", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "signal", "macros", "net", "sync", "time", "process", "io-util", "fs"] }
 base64 = "0.22"
 getrandom = "0.3"
 subtle = "2"
@@ -38,3 +38,5 @@ zbus = { version = "5", default-features = false, features = ["tokio"] }
 roxmltree = "0.21.1"
 unicode-normalization = "0.1.26"
 zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tar = { version = "0.4", default-features = false }
+zstd = { version = "0.13", default-features = false }
