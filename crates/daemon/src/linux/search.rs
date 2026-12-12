@@ -1,6 +1,9 @@
 //! The file role is the only tool callable from the input field. All paths,
 //! including built-in index hits, pass through the same private-store checks.
+pub(super) mod discovery;
 mod http;
+pub(super) mod mcp;
+pub(super) mod setup;
 mod stdio;
 use super::{Session, bounded};
 use happy_bot_core::{
@@ -28,6 +31,9 @@ fn initialized() -> Value {
     json!({"jsonrpc":"2.0","method":"notifications/initialized"})
 }
 fn request(params: Value) -> Value {
+    if params.is_null() {
+        return json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}});
+    }
     json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":params})
 }
 fn result(mut message: Value, id: u32) -> Outcome<Value> {
@@ -150,8 +156,7 @@ pub(super) fn private_arguments(value: &Value, sensitive: &impl Fn(&str) -> bool
     }
 }
 
-async fn find(session: Arc<Session>, text: String, limit: usize) -> Outcome<Vec<Hit>> {
-    let config = &session.settings().value;
+async fn find(session: &Session, config: &Config, text: String, limit: usize) -> Outcome<Vec<Hit>> {
     let source = Source::files(config)?;
     let limit = source.limit(limit);
     let candidates = match source.backend {
@@ -203,9 +208,12 @@ pub(super) async fn files(session: Arc<Session>, text: String, limit: usize) -> 
     let _slot = SEARCHES
         .try_acquire()
         .map_err(|_| Problem::new("busy", "The file index is busy. Try again."))?;
-    timeout(LIMIT, find(session, text, limit))
-        .await
-        .map_err(|_| TIMEOUT)?
+    timeout(
+        LIMIT,
+        find(&session, &session.settings().value, text, limit),
+    )
+    .await
+    .map_err(|_| TIMEOUT)?
 }
 
 /// Web requests are explicit (assistant or a search button). The instant
@@ -215,8 +223,15 @@ pub(super) async fn web(
     query: &str,
     limit: usize,
 ) -> super::api::Result<Vec<Value>> {
+    web_from(session, &session.settings().value, query, limit).await
+}
+async fn web_from(
+    session: &Session,
+    config: &Config,
+    query: &str,
+    limit: usize,
+) -> super::api::Result<Vec<Value>> {
     use super::{api::Fault, network};
-    let config = &session.settings().value;
     let source = Source::web(config)?;
     let text = query
         .split_whitespace()

@@ -178,6 +178,11 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         | ("POST", "/web/site" | "/web/search/remember" | "/quick/recent/remove") => {
             blocking(move || super::web::route(&s, &r)).await
         }
+        ("POST", "/search/choices" | "/search/use") => super::search::setup::route(s, &r).await,
+        ("GET", "/tools/servers") => super::search::mcp::servers(&s, r.arg("name")).await,
+        ("GET", "/tools/discover") | ("POST", "/tools/scan" | "/tools/import") => {
+            blocking(move || super::search::discovery::route(&s, &r)).await
+        }
         ("GET", "/search/web") => {
             super::search::web(&s, r.arg("q"), r.arg("limit").parse().unwrap_or(8))
                 .await

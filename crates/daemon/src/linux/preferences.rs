@@ -92,7 +92,7 @@ impl Session {
         self.profile().read()
     }
 }
-fn private_snapshot(config: &Config) -> Value {
+pub(super) fn private_snapshot(config: &Config) -> Value {
     let mut value = json!(config);
     for (key, model) in &config.models {
         value["models"][key]["api_key"] = json!(model.api_key);

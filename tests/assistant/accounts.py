@@ -100,3 +100,19 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Dav) as server:
     assert call("/calendar/events")["set_up"] is False
     server.shutdown()
 print("PASS private DAV discovery, selected calendars, event dates, password binding and account removal")
+
+# Reuse only the network-isolated model fixture's search endpoint.
+before = json.loads(Path("config/happy-bot/config.json").read_text())
+address = before["tool_servers"]["web"]["args"][2]
+choices = call("/search/choices", role="web_search")["choices"]
+assert any(item["id"] == "suggested:searxng" for item in choices)
+for invalid in [address + "/absent", address + "?key=private", address.replace("://", "://demo:password@")]:
+    assert not call("/search/use", role="web_search", choice="suggested:searxng",
+                    inputs={"SEARXNG_URL": invalid})["ok"]
+    assert json.loads(Path("config/happy-bot/config.json").read_text()) == before
+chosen = call("/search/use", role="web_search", choice="suggested:searxng",
+              inputs={"SEARXNG_URL": address + "/"})
+assert chosen["ok"], chosen.get("error")
+assert chosen["settings"]["roles"]["web_search"]["server"] == chosen["server"]
+assert call("/search/web?q=test")["hits"][0]["location"] == "https://example.invalid/result"
+print("PASS SearXNG probe, failed source preserves prior settings and successful search")

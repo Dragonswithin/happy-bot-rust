@@ -31,6 +31,12 @@ def stdio():
     frame(1, {"protocolVersion": "2025-06-18", "capabilities": {}})
     assert json.loads(input())["method"] == "notifications/initialized"
     request = json.loads(input())
+    if request["method"] == "tools/list":
+        frame(2, {"tools": [{"name": "lookup", "description": "Search documents by name",
+                             "inputSchema": {"type": "object", "properties": {
+                                 "needle": {"type": "string"}, "count": {"type": "integer"}},
+                                 "required": ["needle"]}}]})
+        return
     assert request["method"] == "tools/call"
     params = request["params"]
     query = params["arguments"]["needle"]
@@ -42,7 +48,10 @@ def stdio():
     if query == "error":
         frame(2, {"isError": True, "content": [{"type": "text", "text": SECRET}]})
         return
-    assert params == {"name": "lookup", "arguments": ARGUMENTS}
+    if query == "document":
+        assert params == {"name": "lookup", "arguments": {"needle": "document", "count": 8}}
+    else:
+        assert params == {"name": "lookup", "arguments": ARGUMENTS}
     frame(2, {"structuredContent": {"results": [
         {"uri": FIRST.as_uri()}, {"path": str(FIRST)}, {"path": str(CONFIG)},
         {"path": str(SECOND), "snippet": SECRET}, {"path": str(SECOND)}, {"path": "/proc/self/status"}]}})
@@ -99,7 +108,7 @@ def cli(*args, ok=True):
 
 
 @contextmanager
-def daemon(server, *, builtin=False, extra=None):
+def daemon(server, *, builtin=False, extra=None, changes=False):
     role = {"server": "index", "tool": "find_files"} if builtin else {
         "server": "index", "tool": "lookup", "query_argument": "needle",
         "arguments": {**ARGUMENTS, "needle": "overridden"}}
@@ -121,7 +130,8 @@ def daemon(server, *, builtin=False, extra=None):
         child.terminate()
         _, errors = child.communicate(timeout=3)
         assert child.returncode == 0 and SECRET.encode() not in errors
-        assert CONFIG.read_text() == data
+        if not changes:
+            assert CONFIG.read_text() == data
 
 
 def builtin(index):
@@ -218,6 +228,50 @@ def check_mcp():
             thread.join()
 
 
+def request(path, **body):
+    data = dict(operation="request", path=path, method="POST" if body else "GET", body=body)
+    p = subprocess.run(["happy-bot", "ui-request"], input=json.dumps(data), capture_output=True,
+                       text=True, check=True, timeout=9)
+    assert SECRET not in p.stderr + p.stdout
+    return json.loads(p.stdout)
+
+
+def check_setup():
+    token = str(Path(os.environ["XDG_RUNTIME_DIR"]) / "happy-bot/token")
+    found = HOME / ".codex/config.toml"
+    found.parent.mkdir()
+    launch = (f'[mcp_servers.documents]\ncommand = "{sys.executable}"\n'
+              f'args = ["-IB","/test.py","stdio","{token}"]\n'
+              f'[mcp_servers.documents.env]\nPRIVATE_MARKER = "{SECRET}"\n')
+    found.write_text(launch)
+    with daemon({"command": "happy-bot", "args": ["file-index-serve", "--index", "folders"]},
+                builtin=True, changes=True):
+        choices = request("/search/choices", role="file_search")["choices"]
+        assert choices[0]["id"] == "connected:index" and choices[0]["recommended"]
+        assert any(c["id"].startswith("found:") for c in choices)
+        assert not request("/search/choices", role="web_search")["choices"]
+        candidate = request("/tools/discover")["servers"][0]
+        assert candidate["name"] == "documents" and candidate["env_names"] == ["PRIVATE_MARKER"]
+        found.write_text(launch.replace(SECRET, "changed"))
+        before = CONFIG.read_bytes()
+        assert not request("/tools/import", **candidate, read_only=True)["ok"]
+        assert not request("/search/use", role="web_search", choice="suggested:purili")["ok"]
+        assert CONFIG.read_bytes() == before
+        found.write_text(launch)
+        assert request("/tools/import", **candidate, read_only=True)["ok"]
+        assert not request("/tools/scan", scan=True)["servers"]
+        info = request("/tools/servers?name=documents")["servers"][0]
+        assert not info["error"] and info["proposals"][0]["config"]["query_argument"] == "needle", info
+        selected = request("/search/use", role="file_search", choice="connected:documents")
+        assert selected["ok"], selected.get("error")
+        assert selected["settings"]["roles"]["file_search"]["arguments"] == {"count": 8}
+        assert len(cli("search", "document")["hits"]) == 2
+        assert request("/search/use", role="file_search", choice="builtin:folders")["ok"]
+        assert json.loads(CONFIG.read_text())["tool_servers"]["documents"]["env"]["PRIVATE_MARKER"] == SECRET
+        assert cli("search", "tax return")["hits"]
+    print("PASS setup, discovery, stale import refusal, tool arguments, Local Only and source replacement")
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["stdio"]:
         stdio()
@@ -232,3 +286,4 @@ if __name__ == "__main__":
         private.touch()
         check_native()
         check_mcp()
+        check_setup()
