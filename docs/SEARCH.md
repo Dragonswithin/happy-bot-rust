@@ -1,10 +1,9 @@
 # Search build and review follow-up · 12 December 2026
 
 The Rust daemon, CLI, standalone Wayland window and Plasma field now work together for
-**instant file search and open**. This is the first usable workflow in the rewrite. A
-[user-local preview installer](INSTALL.md) is available for testing. Keep using KDE for
-first-run setup, chat, model execution, web answers, persistent history, desktop automation
-and hardware monitoring. No one needs to change a running installation to try the tests.
+**instant file search and open**. The [assistant checkpoint](PARITY.md) extends this
+workflow with explicit Ask and chat. This guide preserves the search milestone's
+test record. Use a disposable profile when testing chat and settings.
 
 ## Try it in isolation
 
@@ -50,7 +49,6 @@ window. The staged desktop file and Plasma package live under `target/debug/desk
   Home. Pin keeps the panel window open. The standalone window has its own desktop frame.
   Both reuse the saved grid, tile placement, greeting and mascot. With the input hidden,
   typing or Ctrl+L still opens the finder. An entirely empty Home opens the finder directly.
-  Editing the grid remains pending.
 - Start typing or choose **Find a file**. Back returns to Home. Enter opens the first match.
   Up and Down reveal the list before selecting a recent item on Home. A late result preserves
   a manual selection. An early Enter waits for both result sources.
@@ -60,20 +58,11 @@ window. The staged desktop file and Plasma package live under `target/debug/desk
   also clears it. A vertical panel uses the selected mascot or Native icon.
 - Empty input shows up to six recently opened files or folders from this daemon session when
   `history_days` is positive. Select a row explicitly. Zero disables recents.
-- A miss or a failed index never sends text to a model. Explicit Ask explains that chat is
-  unavailable. Ctrl+L focuses search and Ctrl+, opens the appearance preview in the app.
-  The Quick settings tile also opens Appearance. The preview is temporary. Unsupported
-  tiles stay disabled. The calendar tile shows the time and date only.
+- A miss or a failed index never sends text to a model. Select Ask or click it to start
+  a conversation. Inside a conversation, Enter sends a message. Ctrl+L focuses search
+  and Ctrl+, opens Settings in the shared window.
 
-### Differences from KDE
-
-The search surfaces and application launcher reuse the original artwork. The finder
-keeps file matches ahead of quick results. The Ask subtitle explains that chat is
-unavailable. Conversation history and attachments are visible on Home but disabled.
-The standalone window has an appearance shortcut where the panel offers Pin. The model
-picker, voice, full settings, additional row actions and floating shortcut still need
-their original workflows. See the [feature inventory](PORTING-INVENTORY.md)
-and [remaining interface work](ROADMAP.md#stage-5-complete-the-user-experience).
+See [the assistant checkpoint](PARITY.md) for UI comparisons and remaining differences.
 
 ## Session and search contracts
 
@@ -119,7 +108,7 @@ The [original findings](REVIEW.md) refer to Rust `4024ce6`. This table tracks wh
 | R3, R5 | Current-month costs are checked per model with Python-compatible six-place rounding. Missing months or aliases mean new usage. Malformed active costs make affected capped models unavailable. Tests cover pipes, shutdown, restart and healthy reads. Repeat on stalled real mounts before release. |
 | R4, R6 | Storage, XDG resolution and session discovery are shared. Tests exercise UIDs 1000 and 60000, four competing starts, occupied ports, malformed state, no `/proc` and no session manager. Check simultaneous logins on installed desktops. |
 | R7, R8 | Both Python baselines, migrations and 62 rejected inputs are checked. Rust requires an integer version 1 or 2, even where Python accepts `true` or `1.0`. Calendar checks run in memory. Verify uncommon systemd calendar expressions before enabling timers. |
-| R9, R10 | The shared window and keyboard decision are implemented. See the [desktop matrix](WAYLAND.md) for evidence and pending shortcut, panel and window-control checks. Ask is a placeholder until Stage 3. |
+| R9, R10 | The shared window and keyboard decision are implemented. See the [desktop matrix](WAYLAND.md) for evidence and pending shortcut, panel and window-control checks. See the assistant checkpoint for explicit Ask. |
 | R11 | Fresh-profile KDE shortcut failure reproduced with working virtual rendering. The separate display-recovery component test passes. Keep both tests for the future floating UI. |
 | R12 | Open. Define foreground, unattended and external approval boundaries and a complete action preview before enabling assistant tools. Search allows only its configured read-only role and explicit open operations. |
 | R13 | Open. The preview installs and rolls back Rust builds. One Plasma pilot used a separate, reversible handover from Python. Automatic migration is pending. Test copied conversations, sidecars, indexes, retention, upgrade and rollback before enabling writes. |
@@ -185,6 +174,4 @@ predates the GUI and TLS dependency. Recheck the whole shipped artifact on every
   The [monitoring work](ROADMAP.md#stage-5-complete-the-user-experience) carries the behavior
   forward. No CPU stress test or live hardware measurement was made.
 
-The next feature is [configured assistant execution](ROADMAP.md#stage-3-restore-the-assistant-and-its-data).
-Keep file search independent of chat. Begin with deterministic providers and explicit Ask,
-then verify cancellation, approvals, Local Only, spending and history before real model calls.
+Subsequent work is recorded in [the assistant checkpoint](PARITY.md).

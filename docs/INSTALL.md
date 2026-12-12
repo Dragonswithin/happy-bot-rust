@@ -1,8 +1,10 @@
-# Install and update the search preview
+# Install and update the Rust preview
 
-The preview supports **search and open** in a Wayland login. Chat, setup, conversation
-history, automation, scheduled work, voice and hardware monitoring still require the KDE
-version. There is no automatic conversion of a KDE installation. The installer refuses
+The preview supports **search, open and configured chat** in a Wayland login. A saved
+change or an assistant turn can now write to the active profile. Back it up separately
+before switching builds. Rolling back an application does not undo profile writes.
+Desktop automation, scheduled work, voice and hardware monitoring remain in progress.
+There is no automatic conversion of a KDE installation. The installer refuses
 to replace other clients, the KDE session unit or an unrecognized Rust service.
 
 ## Test before switching builds

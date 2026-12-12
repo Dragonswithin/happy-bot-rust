@@ -15,10 +15,9 @@ can use multiple tools. A feature earns credit when a user can complete it and a
 | Assistant test catalog | 436 tasks across 32 areas, 1,308 wording variants | No equivalent runner | No equivalent runner |
 | Guest acceptance scenarios | 29 defined | None ported | Separate search and install tests. Full scenarios pending. |
 
-The preview can open a selected file, folder, application or supported settings entry.
-It reads the saved profile but cannot run the configured model, reopen a conversation,
-perform a web search, edit settings or run scheduled work. Route counts cannot measure
-feature completion. Use [the roadmap's exit checks](ROADMAP.md#work-sequence) for that.
+The table above records the search preview before the first assistant checkpoint.
+Use [the parity notes](PARITY.md) to track subsequent changes. Route counts alone
+cannot measure feature completion. See [the roadmap's exit checks](ROADMAP.md#work-sequence).
 
 ## HTTP contract
 

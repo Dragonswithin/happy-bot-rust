@@ -3,15 +3,16 @@
 Happy Bot is a Rust rewrite of the [KDE desktop assistant](https://github.com/Dragonswithin/happy-bot-kde).
 The goal is one install and one setup for the user's model, web tool and existing file index.
 
-**The first search workflow works.** The Plasma panel field and the shared Wayland window
-can find a file in a configured index and open the selected result. Enter opens the first
-match unless you select another. A miss offers Ask and never sends anything automatically.
-Click the mascot or Native wand to open Home. It reads the saved tile layout. Unavailable
-actions are disabled. Use **Find a file** or start typing to see the finder.
+**The Wayland application and Plasma panel support search and chat.** Select a file and
+press Enter to open it. To send a question to your configured model, choose Ask. Typing
+in the finder and missing a file both leave the model idle. The mascot opens Home. Use
+Ctrl+, for settings in the shared window or `happy-bot ask --ephemeral "Hello"` in a terminal.
 
-The [user-local preview](docs/INSTALL.md) runs as a logged-in user service. It has been
-tested on one installed Plasma system. Keep the KDE version if you rely on chat, setup,
-conversation history, automation or hardware alerts. All five are still missing from Rust.
+The [user-local preview](docs/INSTALL.md) restores the KDE interface, streamed replies,
+cancellation, chat archives, model configuration, attachments and a first set of tools.
+Several settings and tiles still need their services. Desktop control, scheduled work,
+voice and hardware alerts are among the outstanding [workflows](docs/ROADMAP.md).
+Use an isolated profile for testing. This build can write settings and conversations.
 
 Linux desktop development targets **native Wayland only**. Plasma and GNOME come first.
 Sway checks for KDE assumptions. COSMIC and Hyprland have separate tests. The daemon and
