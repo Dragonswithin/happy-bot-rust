@@ -2,165 +2,246 @@ import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 
-Rectangle {
+Item {
     id: surface
     objectName: "searchResults"
     required property var session
     property bool panel: false
     readonly property var stateModel: session.state
     readonly property var theme: session.theme
-    readonly property int rowHeight: Math.max(56, Math.ceil(metrics.height * 2 + 18))
-    readonly property int naturalHeight: 28 + heading.implicitHeight
-        + (message.visible ? message.implicitHeight + 8 : 0)
-        + Math.max(1, stateModel.rows.length) * rowHeight
     readonly property string problem: stateModel.notice || session.problem || stateModel.fileError || stateModel.quickError
-    color: theme.base
-    border.width: 1
-    border.color: theme.rule
-    radius: theme.nativeLook ? 4 : 12
+    readonly property bool hasAsk: stateModel.active && !stateModel.recent
+    readonly property bool recent: stateModel.recent && stateModel.matches.length > 0
+    readonly property bool menuOpen: actions.visible
+    readonly property int naturalHeight: header.height + list.contentHeight + ask.height + (panel ? theme.gap : 0)
     implicitHeight: naturalHeight
-    implicitWidth: 440
-    FontMetrics { id: metrics; font: heading.font }
+    implicitWidth: theme.unit * (session.ui.popup_width ?? 30)
+    readonly property color muted: theme.readable(theme.mix(theme.text, theme.rightEdge, 0.7),
+                                                  theme.rightEdge, 4.5)
 
-    ColumnLayout {
+    function group(hit) {
+        switch (hit?.action?.type) {
+        case "command": return qsTr("Do it now")
+        case "launch": return qsTr("Applications")
+        case "settings": return qsTr("Settings")
+        default: return qsTr("Files")
+        }
+    }
+    function showActions(hit, anchor) {
+        if (hit && anchor && (hit.location || hit.action?.type === "launch")) {
+            actions.hit = hit
+            const point = anchor.mapToItem(surface, anchor.width, anchor.height)
+            actions.popup(surface, Math.max(0, point.x - actions.width), point.y)
+        }
+    }
+    function selectedMenu() {
+        showActions(stateModel.selected, list.itemAtIndex(stateModel.selectedIndex))
+    }
+    // Plasma keeps keyboard focus in the bar, even for the actions menu.
+    function moveMenu(step) {
+        if (actions.currentIndex < 0)
+            actions.currentIndex = step > 0 ? 0 : actions.count - 1
+        else
+            actions.currentIndex = (actions.currentIndex + actions.count + step) % actions.count
+    }
+    function acceptMenu() {
+        const item = actions.itemAt(actions.currentIndex)
+        if (item)
+            item.triggered()
+        actions.close()
+    }
+    function closeMenu() { actions.close() }
+    function reveal() {
+        const row = list.itemAtIndex(stateModel.selectedIndex)
+        if (!row) {
+            if (!stateModel.selected)
+                list.contentY = 0
+            return
+        }
+        const top = row.mapToItem(body, 0, 0).y
+        if (top < list.contentY)
+            list.contentY = top
+        else if (top + row.height > list.contentY + list.height)
+            list.contentY = top + row.height - list.height
+    }
+    Connections {
+        target: surface.stateModel
+        function onSelectedIndexChanged() { Qt.callLater(surface.reveal) }
+        function onMatchesChanged() {
+            actions.close()
+            list.contentY = 0
+            Qt.callLater(surface.reveal)
+        }
+    }
+
+    SearchSurface {
         anchors.fill: parent
-        anchors.margins: 9
-        spacing: 5
+        visible: surface.panel
+        theme: surface.theme
+    }
+    RowLayout {
+        id: header
+        visible: surface.panel
+        height: visible ? Math.round(1.5 * surface.theme.unit + surface.theme.gap / 2) : 0
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: surface.theme.inset
+        spacing: surface.theme.gap
+        SearchIcon {
+            theme: surface.theme
+            name: "folder-open-symbolic"
+            symbolic: true
+            fallback: "▤"
+        }
         Controls.Label {
-            id: heading
             Layout.fillWidth: true
-            Layout.leftMargin: 7
-            Layout.rightMargin: 7
-            text: {
-                if (surface.session.recovery)
-                    return qsTr("Settings need attention")
-                if (surface.session.opening)
-                    return qsTr("Opening…")
-                if (surface.stateModel.searching)
-                    return qsTr("Searching…")
-                if (surface.stateModel.recent)
-                    return surface.stateModel.matches.length ? qsTr("Recently opened") : qsTr("Find a file")
-                if (surface.stateModel.matches.length === 0)
-                    return surface.problem.length ? qsTr("Search") : qsTr("No matches")
-                return surface.stateModel.matches.length === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(surface.stateModel.matches.length)
-            }
+            text: qsTr("Find a file")
+            color: surface.theme.text
             font.weight: Font.DemiBold
-            color: surface.theme.readable(surface.theme.quiet, surface.color, 4.5)
+            Accessible.role: Accessible.Heading
         }
-        Controls.Label {
-            id: message
-            objectName: "searchMessage"
-            Layout.fillWidth: true
-            Layout.leftMargin: 7
-            Layout.rightMargin: 7
-            visible: text.length > 0
-            text: surface.problem
-            textFormat: Text.PlainText
-            color: surface.theme.ink
-            wrapMode: Text.Wrap
-            maximumLineCount: 4
-            elide: Text.ElideRight
-            Accessible.role: Accessible.StaticText
+    }
+    Flickable {
+        id: list
+        objectName: "resultList"
+        anchors.top: header.bottom
+        anchors.bottom: ask.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        contentWidth: width
+        contentHeight: body.implicitHeight
+        // A keyboard move can arrive before the delegates have been laid out.
+        onContentHeightChanged: Qt.callLater(surface.reveal)
+        onHeightChanged: Qt.callLater(surface.reveal)
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        Controls.ScrollBar.vertical: Controls.ScrollBar {}
+        function itemAtIndex(index) {
+            if (index < 0 || index >= surface.stateModel.matches.length)
+                return null
+            return surface.recent ? chips.itemAt(index) : rows.itemAt(index)?.row ?? null
         }
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Controls.Label {
-                anchors.centerIn: parent
-                width: parent.width - 24
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
-                visible: !surface.stateModel.rows.length && !surface.problem && !surface.stateModel.searching
-                text: qsTr("Type part of a filename to see matches here.")
-                color: surface.theme.readable(surface.theme.quiet, surface.color, 4.5)
+
+        Column {
+            id: body
+            width: list.width
+            component SectionTitle: Controls.Label {
+                property bool first: true
+                width: body.width
+                leftPadding: surface.theme.gap * 2
+                topPadding: surface.theme.gap * (first ? 1 : 2)
+                bottomPadding: surface.theme.gap
+                color: surface.muted
+                Accessible.role: Accessible.Heading
             }
-            ListView {
-                id: results
-                objectName: "resultList"
-                anchors.fill: parent
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                keyNavigationEnabled: false
-                model: surface.stateModel.rows
-                currentIndex: surface.stateModel.selectedIndex
-                onCurrentIndexChanged: {
-                    if (currentIndex >= 0)
-                        positionViewAtIndex(currentIndex, ListView.Contain)
+            Controls.Label {
+                id: message
+                objectName: "searchMessage"
+                width: body.width
+                padding: surface.theme.gap * 2
+                visible: !!text
+                text: {
+                    if (surface.problem)
+                        return surface.problem
+                    if (surface.stateModel.matches.length)
+                        return ""
+                    if (surface.stateModel.searching)
+                        return qsTr("Searching…")
+                    if (!surface.stateModel.recent)
+                        return qsTr("Nothing on this computer matches.")
+                    return surface.panel ? "" : qsTr("Type the name of an application, a setting or a file. Enter opens the top match.")
                 }
-                Controls.ScrollBar.vertical: Controls.ScrollBar {}
-                delegate: Controls.ItemDelegate {
-                    id: row
+                textFormat: Text.PlainText
+                color: surface.problem ? surface.theme.text : surface.muted
+                wrapMode: Text.Wrap
+                maximumLineCount: 4
+                elide: Text.ElideRight
+                Accessible.role: Accessible.StaticText
+            }
+            SectionTitle {
+                visible: surface.recent
+                text: qsTr("Recent files")
+            }
+            Flow {
+                id: flow
+                visible: surface.recent
+                x: surface.theme.gap
+                width: body.width - 2 * x
+                spacing: surface.theme.gap
+                Repeater {
+                    id: chips
+                    model: surface.recent ? surface.stateModel.matches : []
+                    delegate: ResultRow {
+                        required property int index
+                        required property var modelData
+                        session: surface.session
+                        hit: modelData
+                        position: index
+                        width: Math.min(flow.width, Math.ceil(implicitWidth) + surface.theme.gap)
+                        chip: true
+                        repeatedName: surface.stateModel.matches.filter(other => other.title === hit.title).length > 1
+                        onMoreRequested: (entry, anchor) => surface.showActions(entry, anchor)
+                    }
+                }
+            }
+            Repeater {
+                id: rows
+                model: surface.recent ? [] : surface.stateModel.matches
+                delegate: Column {
+                    id: entry
                     required property var modelData
                     required property int index
-                    objectName: "searchRow" + index
-                    width: results.width
-                    height: surface.rowHeight
-                    highlighted: index === results.currentIndex
-                    enabled: surface.session.ready && !surface.session.opening
-                    focusPolicy: Qt.NoFocus
-                    hoverEnabled: true
-                    padding: 10
-                    readonly property color backgroundColor: highlighted ? surface.theme.selected
-                        : hovered ? surface.theme.mix(surface.theme.accent, surface.color, 0.13) : surface.color
-                    readonly property color foreground: highlighted ? surface.theme.selectedText : surface.theme.ink
-                    Accessible.name: modelData.title
-                    Accessible.description: modelData.location ?? modelData.subtitle ?? ""
-                    Accessible.selected: highlighted
-                    onClicked: surface.stateModel.choose(modelData.id)
-                    background: Rectangle {
-                        color: row.backgroundColor
-                        radius: surface.theme.nativeLook ? 3 : 8
-                        border.width: row.highlighted && !surface.theme.nativeLook ? 1 : 0
-                        border.color: surface.theme.focusColor
+                    readonly property alias row: result
+                    width: body.width
+                    SectionTitle {
+                        objectName: "group" + entry.index
+                        first: entry.index === 0
+                        text: surface.group(entry.modelData)
+                        visible: first || surface.group(surface.stateModel.matches[entry.index - 1]) !== text
                     }
-                    contentItem: RowLayout {
-                        spacing: 12
-                        Controls.Label {
-                            Layout.preferredWidth: 40
-                            horizontalAlignment: Text.AlignHCenter
-                            text: {
-                                const item = row.modelData
-                                if (item.kind === "folder") return qsTr("Folder")
-                                if (item.kind === "ask") return "?"
-                                if (item.kind === "quick")
-                                    return item.action.type === "launch" ? qsTr("App") : "↗"
-                                const ext = item.location.split("/").pop().split(".")
-                                return ext.length > 1 && ext[ext.length - 1].length <= 4 ? ext[ext.length - 1].toUpperCase() : qsTr("File")
-                            }
-                            textFormat: Text.PlainText
-                            font.weight: Font.DemiBold
-                            font.pointSize: Qt.application.font.pointSize - 1
-                            color: row.foreground
-                            elide: Text.ElideRight
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            Controls.Label {
-                                Layout.fillWidth: true
-                                text: row.modelData.title
-                                textFormat: Text.PlainText
-                                font.weight: Font.DemiBold
-                                color: row.foreground
-                                elide: Text.ElideMiddle
-                            }
-                            Controls.Label {
-                                Layout.fillWidth: true
-                                text: row.modelData.location ?? row.modelData.subtitle ?? ""
-                                textFormat: Text.PlainText
-                                color: surface.theme.readable(surface.theme.mix(row.foreground, row.backgroundColor, 0.75), row.backgroundColor, 4.5)
-                                elide: Text.ElideMiddle
-                            }
-                        }
-                        Controls.Label {
-                            visible: row.highlighted
-                            text: "↵"
-                            color: row.foreground
-                            font.pointSize: Qt.application.font.pointSize + 3
-                        }
+                    ResultRow {
+                        id: result
+                        session: surface.session
+                        position: entry.index
+                        hit: entry.modelData
+                        width: body.width
+                        onMoreRequested: (hit, anchor) => surface.showActions(hit, anchor)
                     }
                 }
             }
+        }
+    }
+
+    // Keep Ask below the scrollable matches even when there is no result.
+    ResultRow {
+        id: ask
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: surface.panel ? surface.theme.gap : 0
+        panel: surface.panel
+        session: surface.session
+        position: surface.stateModel.matches.length
+        hit: surface.stateModel.rows[position] ?? ({kind: "ask", id: "ask"})
+        visible: surface.hasAsk
+        height: visible ? Math.max(theme.touch, contentItem.implicitHeight) : 0
+    }
+
+    Controls.Menu {
+        id: actions
+        objectName: "resultActions"
+        property var hit: ({})
+        palette.highlight: surface.theme.focusColor
+        palette.highlightedText: surface.theme.readable(surface.theme.text, surface.theme.focusColor, 4.5)
+        Controls.MenuItem {
+            text: qsTr("Open")
+            icon.name: "document-open"
+            onTriggered: surface.stateModel.choose(actions.hit.id)
+        }
+        Controls.MenuItem {
+            text: actions.hit.location ? qsTr("Copy path") : qsTr("Copy name")
+            icon.name: "edit-copy"
+            onTriggered: surface.session.presentation.copyText(actions.hit.location || actions.hit.title)
         }
     }
 }

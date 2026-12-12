@@ -5,9 +5,18 @@ Controls.ApplicationWindow {
     id: window
     objectName: "happyBotApp"
     title: qsTr("Happy Bot Search")
-    visible: true
-    width: Math.min(690, Screen.desktopAvailableWidth)
-    height: Math.min(500, Screen.desktopAvailableHeight)
+    // Let the saved layout determine the first Wayland window size.
+    visible: !session.connecting || startup.expired
+    Timer {
+        id: startup
+        property bool expired: false
+        interval: 250
+        running: session.connecting
+        onTriggered: expired = true
+    }
+    width: Math.min(page.implicitWidth, Screen.desktopAvailableWidth)
+    height: Math.min(Math.max(minimumHeight, page.implicitHeight), Screen.desktopAvailableHeight)
+    color: session.theme.surface
     minimumWidth: 350
     minimumHeight: 320
     readonly property alias session: session
@@ -17,6 +26,7 @@ Controls.ApplicationWindow {
         id: page
         anchors.fill: parent
         session: window.session
+        onCloseRequested: window.close()
     }
-    Component.onCompleted: Qt.callLater(page.takeFocus)
+    onVisibleChanged: if (visible) Qt.callLater(page.takeFocus)
 }

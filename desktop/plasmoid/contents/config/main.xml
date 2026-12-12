@@ -3,6 +3,6 @@
   <kcfgfile name=""/>
   <group name="General">
     <entry name="daemonUrl" type="String"><default></default></entry>
-    <entry name="barWidth" type="Int"><default>14</default></entry>
+    <entry name="barWidth" type="Int"><default>11</default><min>8</min><max>60</max></entry>
   </group>
 </kcfg>

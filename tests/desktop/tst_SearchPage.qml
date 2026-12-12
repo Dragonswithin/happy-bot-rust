@@ -12,6 +12,7 @@ Item {
         anchors.fill: parent
         session: client
     }
+    TextInput { id: clipboardCheck; visible: false }
 
     TestCase {
         name: "SharedSearchPage"
@@ -20,12 +21,14 @@ Item {
 
         function init() {
             tryCompare(client, "ready", true)
-            page.bar.clear()
+            page.back()
             page.takeFocus()
             tryVerify(() => page.bar.input.activeFocus)
             opened.clear()
         }
         function cleanup() {
+            page.pinnable = false
+            page.pinned = false
             if (page.options.visible)
                 page.options.close()
             client.theme.preview = ""
@@ -104,7 +107,14 @@ Item {
             keyClick(Qt.Key_Space)
             verify(nativeSwitch.checked && !choice.enabled)
             verify(theme.nativeLook)
-            compare(row.backgroundColor, theme.palette.highlight)
+            for (const name of ["mascotChoice", "useSavedStyle", "finishAppearance"]) {
+                const control = findChild(dialog.contentItem, name)
+                verify(control.visible)
+                // Some Qt styles paint the caption entirely in the background.
+                verify([control.background, control.contentItem].some(
+                    item => item && item.visible && item.opacity > 0), name)
+            }
+            compare(row.backgroundColor, theme.mix(theme.palette.highlight, theme.surface, 0.24))
             verify(theme.contrast(row.foreground, row.backgroundColor) >= 4.5)
             keyClick(Qt.Key_Space)
             verify(choice.enabled)
@@ -112,7 +122,9 @@ Item {
             tryCompare(choice, "activeFocus", true)
             keyClick(Qt.Key_Down)
             tryCompare(theme, "style", "orbit")
-            compare(row.backgroundColor, theme.selected)
+            compare(row.backgroundColor, theme.mix(theme.accent, theme.rightEdge, 0.24))
+            verify(theme.contrast(row.foreground, row.backgroundColor) >= 4.5)
+            verify(theme.contrast(row.secondary, row.backgroundColor) >= 4.5)
             compare(dialog.palette.highlight, theme.focusColor)
             keyClick(Qt.Key_Space)
             tryCompare(choice.popup, "opened", true)
@@ -137,6 +149,75 @@ Item {
             tryCompare(dialog, "visible", false)
             tryCompare(page.bar.input, "activeFocus", true)
             compare(page.bar.text, "tax return")
+            compare(opened.count, 0)
+        }
+        function test_6_homeAndFinder() {
+            verify(page.homeVisible)
+            const portrait = findChild(page, "greetingPortrait")
+            tryCompare(portrait, "loaded", true)
+            verify(portrait.robot)
+            for (const style of Object.keys(client.theme.accents)) {
+                client.theme.preview = style
+                tryCompare(portrait, "loaded", true)
+                verify(client.theme.artwork.toString().endsWith(
+                       style === "pip" ? "/happy-bot.svg" : "/robots/" + style + ".svg"))
+            }
+            client.theme.preview = "native"
+            verify(!portrait.robot)
+            compare(portrait.iconName, "tools-wizard")
+            verify(!findChild(page, "tile-web").enabled)
+            mouseClick(findChild(page, "tile-files"))
+            tryCompare(page, "homeVisible", false)
+            tryCompare(page.bar.input, "activeFocus", true)
+            compare(findChild(page, "viewHeading").text, "Find a file")
+            compare(page.bar.input.placeholderText, "Type an app or file name…")
+            typeQuery()
+            waitForMatches()
+            const list = findChild(page, "resultList")
+            compare(findChild(list, "group0").text, "Files")
+            compare(list.itemAtIndex(0).detail, "~/Documents/Finance")
+            verify(findChild(page, "askRow").heading.includes("tax return"))
+            mouseClick(findChild(page, "assistantBack"))
+            tryCompare(page, "homeVisible", true)
+            tryCompare(page.bar.input, "activeFocus", true)
+            compare(page.bar.text, "")
+            compare(opened.count, 0)
+        }
+        function test_7_resultMenu() {
+            typeQuery()
+            waitForMatches()
+            const list = findChild(page, "resultList")
+            const menu = findChild(page, "resultActions")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_F10, Qt.ShiftModifier)
+            tryCompare(menu, "opened", true)
+            compare(menu.hit.id, client.state.selected.id)
+            keyClick(Qt.Key_Escape)
+            tryCompare(menu, "visible", false)
+            tryCompare(page.bar.input, "activeFocus", true)
+            mouseClick(findChild(list.itemAtIndex(2), "resultMenu"))
+            tryCompare(menu, "opened", true)
+            compare(menu.hit.id, client.state.files[2].id)
+            mouseClick(menu.itemAt(1))
+            tryCompare(menu, "visible", false)
+            clipboardCheck.paste()
+            compare(clipboardCheck.text, client.state.files[2].location)
+            compare(opened.count, 0)
+        }
+        function test_8_pinnedAndDisabled() {
+            tryCompare(client.state, "searching", false)
+            tryCompare(client, "checking", false)
+            page.pinnable = true
+            const pin = findChild(page, "windowPin")
+            mouseClick(pin)
+            verify(pin.checked && page.pinned)
+            client.theme.preview = "native"
+            verify(pin.checked && page.pinned)
+            mouseClick(pin)
+            verify(!pin.checked && !page.pinned)
+            const send = findChild(page, "openSelection")
+            verify(!send.enabled)
+            mouseClick(send)
             compare(opened.count, 0)
         }
     }

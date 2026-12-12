@@ -101,6 +101,7 @@ Controls.Dialog {
         RowLayout {
             Layout.fillWidth: true
             Controls.Button {
+                objectName: "useSavedStyle"
                 text: qsTr("Use saved style")
                 Layout.minimumHeight: 36
                 AccentBackground { theme: options.theme }
@@ -112,6 +113,7 @@ Controls.Dialog {
             }
             Item { Layout.fillWidth: true }
             Controls.Button {
+                objectName: "finishAppearance"
                 text: qsTr("Done")
                 Layout.minimumHeight: 36
                 AccentBackground { theme: options.theme; primary: true }

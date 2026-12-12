@@ -11,12 +11,12 @@ PlasmoidItem {
     id: root
     readonly property bool supported: Qt.platform.pluginName.startsWith("wayland")
     readonly property bool horizontal: Plasmoid.formFactor !== PlasmaCore.Types.Vertical
-    readonly property int barWidth: Math.max(8, Math.min(60, Plasmoid.configuration.barWidth || 14))
+    readonly property int barWidth: Math.max(8, Math.min(60, Plasmoid.configuration.barWidth || 11))
     property bool wantsInput: false
     readonly property alias session: session
     readonly property alias resultsDialog: popup
 
-    Plasmoid.icon: "system-search"
+    Plasmoid.icon: session.theme.nativeLook ? "tools-wizard" : session.theme.artwork.toString()
     Plasmoid.status: !supported ? PlasmaCore.Types.HiddenStatus
         : wantsInput ? PlasmaCore.Types.AcceptingInputStatus : PlasmaCore.Types.ActiveStatus
     preferredRepresentation: horizontal ? fullRepresentation : compactRepresentation
@@ -28,6 +28,7 @@ PlasmoidItem {
     function focusBar() {
         if (!supported)
             return
+        homePopup.visible = false
         wantsInput = true
         release.stop()
         Qt.callLater(function() {
@@ -59,7 +60,18 @@ PlasmoidItem {
         id: session
         enabled: root.supported
         configuredUrl: Plasmoid.configuration.daemonUrl || ""
+        theme.unit: Kirigami.Units.gridUnit
+        theme.gap: Kirigami.Units.smallSpacing
+        theme.corner: Kirigami.Units.cornerRadius
+        theme.smallIcon: Kirigami.Units.iconSizes.small
+        theme.mediumIcon: Kirigami.Units.iconSizes.medium
+        theme.smallFont: Kirigami.Theme.smallFont
+        theme.surface: root.Kirigami.Theme.backgroundColor
+        theme.text: root.Kirigami.Theme.textColor
         onOpened: {
+            if (homePopup.visible && homePopup.mainItem.pinned)
+                return
+            homePopup.visible = false
             root.dismiss()
             if (!root.horizontal)
                 root.expanded = false
@@ -70,13 +82,13 @@ PlasmoidItem {
         id: release
         interval: 230
         onTriggered: {
-            if (!session.opening)
+            if (!session.opening && !popup.mainItem.menuOpen)
                 root.dismiss()
         }
     }
     compactRepresentation: Controls.ToolButton {
         enabled: root.supported
-        icon.name: "system-search"
+        contentItem: Kirigami.Icon { source: Plasmoid.icon }
         Accessible.name: qsTr("Happy Bot Search")
         onClicked: root.expanded = !root.expanded
     }
@@ -110,7 +122,16 @@ PlasmoidItem {
             height: Math.min(parent.height, implicitHeight)
             session: root.session
             inPanel: true
+            logoOpen: homePopup.visible
+            panelResults: popup.mainItem
+            panelIcon: root.session.theme.nativeLook ? wand : robot
             onFocusRequested: root.focusBar()
+            onMenuRequested: popup.mainItem.selectedMenu()
+            onLogoClicked: {
+                release.stop()
+                root.dismiss()
+                homePopup.visible = !homePopup.visible
+            }
             onEscaped: root.dismiss()
             readonly property bool editing: input.activeFocus && Window.active
             onEditingChanged: {
@@ -127,7 +148,46 @@ PlasmoidItem {
             sourceComponent: SearchPage {
                 session: root.session
                 onDismissed: root.expanded = false
+                onCloseRequested: root.expanded = false
             }
+        }
+    }
+    Component {
+        id: wand
+        Kirigami.Icon { source: "tools-wizard" }
+    }
+    Component {
+        id: robot
+        PanelMascot {
+            theme: root.session.theme
+            animate: root.session.ui.mascot_animations !== false
+        }
+    }
+    PlasmaCore.Dialog {
+        id: homePopup
+        objectName: "homePopup"
+        visualParent: root.fullRepresentationItem
+        location: Plasmoid.location
+        flags: Qt.WindowStaysOnTopHint
+        backgroundHints: PlasmaCore.Dialog.NoBackground
+        hideOnWindowDeactivate: !mainItem.pinned && !mainItem.options.visible && !mainItem.results.menuOpen
+        onVisibleChanged: {
+            if (visible) {
+                requestActivate()
+                Qt.callLater(mainItem.takeFocus)
+            } else {
+                mainItem.pinned = false
+                mainItem.bar.clear()
+                mainItem.finder = false
+            }
+        }
+        mainItem: SearchPage {
+            session: root.session
+            pinnable: true
+            width: Math.min(implicitWidth, Screen.width)
+            height: Math.min(implicitHeight, Math.max(theme.unit * 12, Screen.height - theme.unit * 4))
+            onCloseRequested: homePopup.visible = false
+            onDismissed: homePopup.visible = false
         }
     }
     PlasmaCore.Dialog {
@@ -139,6 +199,7 @@ PlasmoidItem {
         hideOnWindowDeactivate: false
         backgroundHints: PlasmaCore.Dialog.NoBackground
         visible: root.horizontal && root.wantsInput && session.state.active
+            && (!session.state.recent || session.state.matches.length > 0 || !!session.problem)
         mainItem: SearchResults {
             session: root.session
             panel: true

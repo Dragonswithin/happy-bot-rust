@@ -22,24 +22,27 @@ Rectangle {
     border.color: focused || (emphasized && control.enabled) ? theme.focusColor
                   : flat ? "transparent" : theme.rule
 
+    // A dialog is hidden when these bindings first run. Its children's
+    // effective visibility is then false. Restoring that value on a live
+    // switch can permanently hide the native controls inside the open dialog.
     Binding {
         target: control.background
-        property: "visible"
-        value: false
+        property: "opacity"
+        value: 0
         when: control.background !== null && !theme.nativeLook
     }
     // KDE can paint a button's text in its background. Supply a single
     // explicit label across styles whenever this custom surface is active.
     Binding {
         target: control.contentItem
-        property: "visible"
-        value: false
+        property: "opacity"
+        value: 0
         when: drawLabel && control.contentItem !== null && !theme.nativeLook
     }
     Binding {
         target: picker ? control.indicator : null
-        property: "visible"
-        value: false
+        property: "opacity"
+        value: 0
         when: picker && control.indicator !== null && !theme.nativeLook
     }
     Text {
