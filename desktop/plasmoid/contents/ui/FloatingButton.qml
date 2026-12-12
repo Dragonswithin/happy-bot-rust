@@ -74,6 +74,7 @@ PositionedWindow {
     property bool toolOpened: false
     property bool menuOpen: false
     property bool menuByFinger: false  // the last `menuRequested` came from a held finger, not a right-click
+    readonly property alias page: view
     readonly property alias inputText: view.inputText
 
     readonly property real shortcutScale: (session.ui.floating_size ?? 100) / 100
@@ -253,6 +254,7 @@ PositionedWindow {
     visible: true
     title: Messages.i18n("Happy Bot")
 
+    settingsInFront: view.settingsVisible
     LayerShell.Window.scope: "happy-bot-button"
     LayerShell.Window.keyboardInteractivity: expanded ? LayerShell.Window.KeyboardInteractivityOnDemand
                                                       : LayerShell.Window.KeyboardInteractivityNone
@@ -319,7 +321,7 @@ PositionedWindow {
     onDockEdgeChanged: layout()
     // A click anywhere else takes focus away: close, as the panel popup does; not while `holdOpen`
     // (the application is briefly made active for a "Help with …" screenshot).
-    readonly property bool holdOpen: session.capturing || view.windowPinned || openChoosers > 0
+    readonly property bool holdOpen: session.capturing || view.settingsVisible || view.windowPinned || openChoosers > 0
     onActiveChanged: if (!active && expanded && !holdOpen) close()
 
     Timer {
@@ -335,7 +337,7 @@ PositionedWindow {
         opacity: floating.reveal
         clip: true
 
-        ResultsView {
+        AssistantPage {
             id: view
 
             // Pinned to the button's corner, so it slides out of the button.
@@ -346,7 +348,8 @@ PositionedWindow {
             height: Math.min(implicitHeight, floating.screenHeight)
             useRobotMascot: floating.useRobotMascot
             fieldAtBottom: floating.growUp
-            selectedIndex: floating.selectedIndex
+            shown: floating.expanded && floating.visible
+            onActivatedResult: if (!windowPinned) floating.close()
             widthInGridUnits: floating.widthInGridUnits
             heightInGridUnits: floating.heightInGridUnits
 

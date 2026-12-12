@@ -95,6 +95,7 @@ PositionedWindow {
     width: Math.min(resultsView.implicitWidth, screen?.width ?? resultsView.implicitWidth)
     height: Math.min(resultsView.implicitHeight, screen?.height ?? resultsView.implicitHeight)
     title: Messages.i18n("Happy Bot")
+    settingsInFront: resultsView.settingsVisible
     LayerShell.Window.scope: "happy-bot-panel-popup"
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityOnDemand
 

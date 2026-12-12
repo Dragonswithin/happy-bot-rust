@@ -2,6 +2,8 @@
 # Keep the application launcher name used by the previous desktop build.
 set -eu
 case "${1:-}" in
-    ''|--open) exec "$(dirname "$0")/happy-bot" app ;;
+    '') exec "$(dirname "$0")/happy-bot" app start ;;
+    --open) exec "$(dirname "$0")/happy-bot" app ;;
+    --settings|--setup|--talk|--fix) exec "$(dirname "$0")/happy-bot" app "${1#--}" ;;
     *) echo 'Usage: happy-bot-app [--open]' >&2; exit 2 ;;
 esac

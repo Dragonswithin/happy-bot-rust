@@ -5,8 +5,11 @@ import QtQuick.Controls as Controls
 Controls.ApplicationWindow {
     id: window
     objectName: "happyBotApp"
+    property var controls: null
+    readonly property bool resident: !!controls && controls.initial === "start" && controls.hasTray
+    property bool showing: !resident
     title: qsTr("Happy Bot")
-    visible: session.uiLoaded || session.status === "offline" || startup.expired
+    visible: showing && (session.uiLoaded || session.status === "offline" || startup.expired)
     Timer {
         id: startup
         property bool expired: false
@@ -25,7 +28,30 @@ Controls.ApplicationWindow {
     color: page.color
     readonly property alias session: session
     readonly property alias page: page
-    AssistantSession { id: session }
+    AssistantSession { id: session; nudges: cue.nudgesEnabled ? cue.nudges : [] }
+    ActivityMonitor { id: cue; session: window.session; running: !!window.controls }
+    AppActivation {
+        controls: window.controls
+        page: window.page
+        activity: cue
+        expanded: window.visible
+        holdOpen: true
+        onShowRequested: {
+            window.showing = true
+            window.showNormal()
+            window.requestActivate()
+        }
+        onHideRequested: {
+            if (window.resident) window.hide()
+            else window.showMinimized()
+        }
+    }
+    onClosing: close => {
+        if (resident) {
+            close.accepted = false
+            window.hide()
+        }
+    }
     AssistantPage {
         id: page
         anchors.fill: parent

@@ -39,6 +39,7 @@ Window {
     property int resizeOriginHeight: 0
     property bool popupGrowsUp: false
     signal popupMoved(int x, int y)
+    property bool settingsInFront: false
     property int openChoosers: 0  // file and folder choosers open over this window
     property int leftExtra: 0  // width shown left of the main content (the conversation list), in pixels
     // Anchor the surface by its right edge (Wayland), for windows whose width changes on their left: see above.
@@ -53,7 +54,7 @@ Window {
 
     color: "transparent"
     flags: Qt.FramelessWindowHint
-    LayerShell.Window.layer: openChoosers > 0 ? LayerShell.Window.LayerBottom : LayerShell.Window.LayerTop
+    LayerShell.Window.layer: openChoosers > 0 || settingsInFront ? LayerShell.Window.LayerBottom : LayerShell.Window.LayerTop
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop
         | (keepRightEdge ? LayerShell.Window.AnchorRight : LayerShell.Window.AnchorLeft)
     // Coordinates are relative to the screen, including the space reserved by panels.

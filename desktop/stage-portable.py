@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent
 CONTENTS = ROOT / "plasmoid" / "contents"
 PLASMA_ONLY = {"main.qml", "PositionedWindow.qml", "PopupMovePreview.qml",
                "PanelBar.qml", "PanelIcon.qml", "PanelResults.qml", "PanelPressObserver.qml",
-               "CompactRepresentation.qml", "FloatingButton.qml", "ResultsPopup.qml", "ConfigPanel.qml"}
+               "CompactRepresentation.qml", "FloatingApp.qml", "FloatingButton.qml", "ResultsPopup.qml", "ConfigPanel.qml"}
 NATIVE = 'import "Native" as Kirigami'
 BRIDGE = 'import "HappyBot/Bridge" as Bridge'
 LOCATIONS = {"Home": "home", "GenericData": "data", "Documents": "documents", "Pictures": "pictures"}
