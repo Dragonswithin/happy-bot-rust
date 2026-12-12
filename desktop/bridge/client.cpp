@@ -1,5 +1,9 @@
 // This Qt adapter can start only the Rust client's pipe interface. Rust owns
 // endpoint discovery, credentials, transport, validation and activation.
+#include <QClipboard>
+#include <QDir>
+#include <QGuiApplication>
+#include <QMimeDatabase>
 #include <QPointer>
 #include <QProcess>
 #include <QQmlExtensionPlugin>
@@ -52,12 +56,30 @@ signals:
     void received(int revision, const QString &payload);
 };
 
+// Only presentation uses these Qt desktop conventions. Never inspect file
+// contents, resolve links or hand result paths to an icon loader.
+class Presentation : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString home READ home CONSTANT)
+    QMimeDatabase types;
+public:
+    QString home() const { return QDir::homePath(); }
+    Q_INVOKABLE QString fileIcon(const QString &name) const {
+        return types.mimeTypeForFile(name, QMimeDatabase::MatchExtension).iconName();
+    }
+    Q_INVOKABLE void copyText(const QString &text) const {
+        if (auto *clipboard = QGuiApplication::clipboard())
+            clipboard->setText(text);
+    }
+};
+
 class ClientPlugin : public QQmlExtensionPlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
 public:
     void registerTypes(const char *uri) override {
         qmlRegisterType<Request>(uri, 1, 0, "Request");
+        qmlRegisterType<Presentation>(uri, 1, 0, "Presentation");
     }
 };
 

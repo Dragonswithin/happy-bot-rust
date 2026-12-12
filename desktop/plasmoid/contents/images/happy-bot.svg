@@ -1,0 +1,21 @@
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <g id="beacon" stroke="#183840" stroke-width="2.5" stroke-linejoin="round">
+    <rect width="48" height="48" fill="black" fill-opacity="0" stroke="none"/>
+    <path d="m25 15 6-9" fill="none" stroke-width="4"/>
+    <circle cx="32" cy="6" r="4" fill="#ffc463"/>
+  </g>
+  <g id="shell">
+    <rect width="48" height="48" fill="black" fill-opacity="0"/>
+    <g stroke="#183840" stroke-width="2.5" stroke-linejoin="round">
+      <rect x="1.5" y="22" width="45" height="11" rx="4" fill="#5bb6b3"/>
+      <rect x="5.5" y="12" width="37" height="30" rx="10" fill="#a6ece1"/>
+    </g>
+    <rect x="10" y="18" width="28" height="17" rx="7" fill="#194852"/>
+    <path d="M21 29q3 3.5 6 0" fill="none" stroke="#adfff1" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g id="eyes" fill="#adfff1">
+    <rect x="15" y="22" width="4" height="6" rx="2"/>
+    <rect x="29" y="22" width="4" height="6" rx="2"/>
+  </g>
+</svg>

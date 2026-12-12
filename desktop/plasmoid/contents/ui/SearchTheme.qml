@@ -14,9 +14,20 @@ QtObject {
     readonly property string style: preview || (ui.robot_mascot === false ? "native" : ui.robot_style || "pip")
     readonly property bool nativeLook: style === "native"
     readonly property color accent: nativeLook ? palette.highlight : accents[style] ?? accents.pip
-    readonly property color surface: palette.window
+    readonly property FontMetrics metrics: FontMetrics { font: Qt.application.font }
+    // The applet supplies Kirigami's units and palette. The standalone window
+    // tracks the desktop font without loading Plasma or Kirigami.
+    property int unit: Math.max(16, 2 * Math.ceil(metrics.height / 2))
+    property int gap: Math.max(3, Math.round(unit / 5))
+    property int corner: Math.round(unit * 0.28)
+    property int smallIcon: 16
+    property int mediumIcon: 32
+    property font smallFont: Qt.font({pointSize: Math.max(8, Qt.application.font.pointSize - 1)})
+    readonly property int touch: 2 * unit
+    readonly property int inset: 3 * gap
+    property color surface: palette.window
     readonly property color base: palette.base
-    readonly property color text: palette.windowText
+    property color text: palette.windowText
     readonly property color ink: palette.text
     readonly property color quiet: mix(text, surface, 0.74)
     readonly property color rule: mix(text, surface, 0.19)
@@ -25,6 +36,16 @@ QtObject {
     readonly property color selectedText: readable(nativeLook ? palette.highlightedText : ink, selected, 4.5)
     readonly property color badge: nativeLook ? palette.button : mix(accent, base, 0.23)
     readonly property color badgeText: readable(ink, badge, 4.5)
+    readonly property color leftEdge: nativeLook ? surface : mix(accent, surface, 0.06)
+    readonly property color rightEdge: nativeLook ? surface : mix(accent, surface, 0.18)
+    readonly property color iconInk: nativeLook ? text : mix(accent, text, 0.4)
+    readonly property string mascot: Object.keys(accents).includes(style) ? style : "pip"
+    readonly property url artwork: Qt.resolvedUrl("../images/" + (mascot === "pip"
+        ? "happy-bot" : "robots/" + mascot) + ".svg")
+
+    function transparent(color, amount) {
+        return Qt.rgba(color.r, color.g, color.b, amount)
+    }
 
     function mix(top, bottom, amount) {
         return Qt.tint(bottom, Qt.rgba(top.r, top.g, top.b, amount))

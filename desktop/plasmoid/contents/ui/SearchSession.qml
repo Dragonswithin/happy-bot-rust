@@ -33,6 +33,7 @@ Item {
         onChosen: item => session.activate(item)
     }
     readonly property SearchTheme theme: SearchTheme { ui: session.ui }
+    readonly property Bridge.Presentation presentation: Bridge.Presentation {}
 
     function call(client, revision, request) {
         request.url = configuredUrl
