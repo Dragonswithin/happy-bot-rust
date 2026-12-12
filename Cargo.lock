@@ -223,6 +223,7 @@ dependencies = [
  "caseless",
  "chrono-tz",
  "nix",
+ "oncalendar",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -519,6 +520,12 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
 ]
+
+[[package]]
+name = "oncalendar"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d81bf734248086f5105527f9d76718a2f72bdafdfea7c5d5e698f667d3598814"
 
 [[package]]
 name = "once_cell"

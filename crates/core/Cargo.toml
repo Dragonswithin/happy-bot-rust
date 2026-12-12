@@ -11,6 +11,7 @@ serde_path_to_error = "0.1"
 url = "2"
 caseless = "0.2.2"
 chrono-tz = "0.10.4"
+oncalendar = { version = "0.2", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.31", features = ["user"] }

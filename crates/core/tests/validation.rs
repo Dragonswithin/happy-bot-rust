@@ -1,0 +1,75 @@
+use happy_bot_core::Settings;
+use serde_json::{Value, json};
+use std::path::Path;
+
+fn validate(raw: &Value) -> Result<Settings, String> {
+    Settings::parse(raw.to_string().as_bytes(), Path::new("/synthetic/home"))
+}
+
+#[test]
+fn matches_kde_rejections() {
+    let inputs: Vec<Value> =
+        serde_json::from_str(include_str!("../../../tests/reference/rejected.json")).unwrap();
+    for (i, raw) in inputs.iter().enumerate() {
+        assert!(
+            validate(raw).is_err_and(|message| !message.is_empty()),
+            "rejected case {i}"
+        );
+    }
+}
+
+#[test]
+fn explicit_version_and_portable_calendar_policy() {
+    for version in [json!(true), json!(1.0), json!(false), json!(2.0)] {
+        assert!(validate(&json!({"version":version})).is_err_and(|m| m.contains("integer")));
+    }
+    for (schedule, ok) in [
+        ("daily", true),
+        ("Mon..Fri 08:30", true),
+        ("*-*-* 07:30", true),
+        ("every blue moon", false),
+        ("09:30\nother", false),
+        ("25:00", false),
+    ] {
+        let raw = json!({"routines":{"Morning":{"schedule":schedule,"request":"Check"}}});
+        assert_eq!(validate(&raw).is_ok(), ok, "{schedule}");
+    }
+}
+
+#[test]
+fn upper_bounds_are_inclusive_and_deduplication_order_matters() {
+    let mut books: Vec<_> = (0..200).map(|i| format!("book_{i}")).collect();
+    books.push("book_1".into());
+    let settings = validate(&json!({
+        "library":{"books":books},
+        "semantic_search":{"model":"potion-base-2M","folders":vec!["/Books";32]},
+        "storage":{"models":"~//Shelf","pictures":"~/Docs/../Café"},
+        "ui":{"clock_zones":["UTC","Asia/Tokyo","Europe/London","America/Los_Angeles"]}
+    }))
+    .unwrap()
+    .value;
+    assert_eq!(settings.library.unwrap().books.len(), 200);
+    assert_eq!(settings.semantic_search.folders, ["/Books"]);
+    assert_eq!(
+        settings.storage.models.as_deref(),
+        Some("/synthetic/home/Shelf")
+    );
+    assert_eq!(
+        settings.storage.pictures.as_deref(),
+        Some("/synthetic/home/Café")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn named_user_expansion_needs_no_folder_access() {
+    if let Ok(Some(user)) = nix::unistd::User::from_name("root") {
+        let settings = validate(&json!({"storage":{"models":"~root//Shelf"}}))
+            .unwrap()
+            .value;
+        assert_eq!(
+            settings.storage.models.unwrap(),
+            user.dir.join("Shelf").to_string_lossy()
+        );
+    }
+}

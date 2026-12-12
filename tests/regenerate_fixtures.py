@@ -102,6 +102,13 @@ def render(checkout, sandbox, current):
                 raise AssertionError(f"Python field diagnostic changed for {row['config']}")
         else:
             raise AssertionError(f"Python accepted invalid input {row['config']}")
+    if current:
+        for number, raw in enumerate(json.loads((REFERENCE / "rejected.json").read_text())):
+            try:
+                settings.validate_settings(raw)
+            except settings.SettingsError:
+                continue
+            raise AssertionError(f"KDE accepted rejected case {number}")
     return json.dumps(cases, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 
 

@@ -60,7 +60,23 @@ pub(super) fn name_valid(s: &str, limit: usize, spaces: bool) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b) || spaces && b == b' ')
 }
 fn web(s: &str) -> bool {
-    url::Url::parse(s).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host().is_some())
+    let Some((_, rest)) = s.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    !authority.is_empty()
+        && !authority.ends_with(':')
+        && !authority.contains(['@', '%', '\\'])
+        && !s.chars().any(char::is_control)
+        && url::Url::parse(s).is_ok_and(|u| {
+            matches!(u.scheme(), "http" | "https") && u.host().is_some() && u.port() != Some(0)
+        })
+}
+fn single_line(value: &str, limit: usize, key: &str) -> Checked<()> {
+    valid(
+        value.chars().count() <= limit && !value.contains(['\r', '\n']),
+        format!("{key} must be one line of at most {limit} characters"),
+    )
 }
 
 impl ToolServer {
@@ -68,6 +84,11 @@ impl ToolServer {
         valid(
             name_valid(name, 64, false),
             format!("tool server '{name}': names use letters, digits, '_', '.' or '-' (max 64)"),
+        )?;
+        single_line(
+            &self.description,
+            200,
+            &format!("tool server '{name}': 'description'"),
         )?;
         for s in [&mut self.command, &mut self.url, &mut self.description] {
             trim(s)
@@ -104,7 +125,6 @@ impl Agent {
                 format!("'agent': '{k}' must be a whole number from {lo} to {hi}"),
             )?;
         }
-        trim(&mut self.instructions);
         valid(
             self.instructions.chars().count() <= 4000,
             "'agent': 'instructions' may be at most 4000 characters",
@@ -127,6 +147,7 @@ impl Agent {
         }
         self.disabled_tool_groups.sort();
         self.disabled_tool_groups.dedup();
+        trim(&mut self.instructions);
         let suggested = Self::default().instructions;
         if self.remembered_facts.is_none()
             && let Some(tail) = self.instructions.strip_prefix(&format!("{suggested}\n"))
@@ -210,6 +231,14 @@ impl Model {
             format!("{w}: 'base_url' must start with http:// or https://"),
         )?;
         self.base_url = self.base_url.trim_end_matches('/').into();
+        valid(
+            self.routing_hint.chars().count() <= 300,
+            format!("{w}: routing_hint must be at most 300 characters"),
+        )?;
+        valid(
+            self.thinking.len() <= 16 && self.thinking.bytes().all(|c| c.is_ascii_lowercase()),
+            format!("{w}: thinking must be empty or a lowercase level name"),
+        )?;
         for v in [&mut self.model, &mut self.api_key, &mut self.routing_hint] {
             trim(v)
         }
@@ -290,7 +319,7 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
     ] {
         if let Some(v) = v {
             valid(
-                v.len() <= 4096 && !v.contains('\0'),
+                v.chars().count() <= 4096 && !v.contains('\0'),
                 format!("storage.{k} must be a folder path"),
             )?;
             *v = path(v.trim(), home, true);
@@ -316,6 +345,29 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
             name_valid(&name, 60, true) && !name.trim().is_empty(),
             "invalid routine name",
         )?;
+        valid(
+            !r.watch_folder.chars().any(char::is_control),
+            format!("routine '{name}': invalid watch_folder"),
+        )?;
+        if r.watch_folder.trim().is_empty() {
+            r.watch_folder.clear();
+        }
+        valid(
+            !r.drive_label.contains('/'),
+            format!("routine '{name}': invalid drive_label"),
+        )?;
+        for (key, v, limit) in [
+            ("drive_label", &r.drive_label, 64),
+            ("on_network", &r.on_network, 100),
+            ("on_device", &r.on_device, 100),
+            ("on_display", &r.on_display, 100),
+        ] {
+            single_line(v, limit, &format!("routine '{name}': '{key}'"))?;
+        }
+        valid(
+            r.request.chars().count() <= 2000,
+            format!("routine '{name}': 'request' is too long"),
+        )?;
         for v in [
             &mut r.request,
             &mut r.schedule,
@@ -327,7 +379,13 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
             trim(v)
         }
         valid(
-            !r.request.is_empty() && r.request.chars().count() <= 2000,
+            r.schedule.is_empty()
+                || !r.schedule.contains(['\r', '\n'])
+                    && r.schedule.parse::<oncalendar::CalendarEvent>().is_ok(),
+            format!("routine '{name}': invalid calendar schedule"),
+        )?;
+        valid(
+            !r.request.is_empty(),
             format!("routine '{name}': 'request' must be text of 1 to 2000 characters"),
         )?;
         r.watch_folder = path(&r.watch_folder, home, false);
@@ -365,16 +423,41 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
             }
         }
     }
+    single_line(&s.home.url, 2000, "home.url")?;
+    single_line(&s.home.token, 2000, "home.token")?;
     trim(&mut s.home.url);
     for (group, v) in [
         ("photos", &mut s.photos.url),
         ("home", &mut s.home.url),
         ("pictures", &mut s.pictures.url),
     ] {
-        *v = v.trim_end_matches('/').into();
         valid(
-            v.is_empty() || web(v),
+            v.is_empty() || web(v.trim_end_matches('/')),
             format!("{group}.url must be an http:// or https:// address"),
+        )?;
+        *v = v.trim_end_matches('/').into();
+    }
+    valid(
+        s.photos.library_folder.is_empty() || s.photos.library_folder.starts_with('/'),
+        "photos.library_folder must be an absolute folder",
+    )?;
+    for (key, price) in [
+        ("price", s.pictures.price),
+        ("monthly_cap", s.pictures.monthly_cap),
+    ] {
+        valid(
+            price >= 0.0,
+            format!("pictures.{key} must be a number of at least 0"),
+        )?;
+    }
+    for (key, value) in [
+        ("photos.api_key", &s.photos.api_key),
+        ("pictures.api_key", &s.pictures.api_key),
+        ("pictures.model", &s.pictures.model),
+    ] {
+        valid(
+            value.chars().count() <= 512,
+            format!("{key} may contain at most 512 characters"),
         )?;
     }
     for v in [
@@ -458,32 +541,43 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
     )?;
     let d = &mut s.pim.dav;
     let m = &mut s.pim.mail;
-    for v in [
-        &mut d.url,
-        &mut d.user,
-        &mut d.password,
-        &mut d.default_calendar,
-        &mut d.certificate,
-        &mut m.address,
-        &mut m.imap_host,
-        &mut m.smtp_host,
-        &mut m.imap_security,
-        &mut m.smtp_security,
-        &mut m.user,
-        &mut m.password,
-        &mut m.drafts_folder,
+    for (key, v, limit) in [
+        ("dav.url", &mut d.url, 300),
+        ("dav.user", &mut d.user, 300),
+        ("dav.password", &mut d.password, 500),
+        ("dav.default_calendar", &mut d.default_calendar, 300),
+        ("dav.certificate", &mut d.certificate, 1000),
+        ("mail.address", &mut m.address, 300),
+        ("mail.imap_host", &mut m.imap_host, 300),
+        ("mail.smtp_host", &mut m.smtp_host, 300),
+        ("mail.user", &mut m.user, 300),
+        ("mail.password", &mut m.password, 500),
+        ("mail.drafts_folder", &mut m.drafts_folder, 300),
     ] {
+        single_line(v, limit, &format!("pim.{key}"))?;
         trim(v)
     }
+    valid(
+        d.url.is_empty() || web(&d.url),
+        "pim.dav.url must be a web address",
+    )?;
+    valid(
+        d.certificate.is_empty() || d.certificate.starts_with('/'),
+        "pim.dav.certificate must be an absolute file path",
+    )?;
+    valid(
+        m.address.is_empty() || m.address.contains('@'),
+        "pim.mail.address must be an email address",
+    )?;
     for (k, list) in [
         ("calendars", &mut d.calendars),
         ("address_books", &mut d.address_books),
     ] {
-        unique(list);
         valid(
             list.len() <= 50 && list.iter().all(|v| web(v)),
             format!("pim.dav.{k} must be a list of web addresses"),
         )?;
+        unique(list);
     }
     valid(
         d.default_calendar.is_empty() || d.calendars.contains(&d.default_calendar),

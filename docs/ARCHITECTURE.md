@@ -109,6 +109,7 @@ After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/ha
 - nix resolves named Linux home folders, session identity and group membership. It exposes nonblocking file flags and libc localtime_r for the ledger month.
 - caseless supplies Unicode case folding for remembered facts and migrated website names.
 - chrono-tz checks saved clock names against the IANA time zone database without consulting user files.
+- oncalendar parses routine schedules in memory on all desktops. Its optional scheduler and system time zone lookup are disabled.
 - futures-util supplies a deterministic two-frame response stream in the concurrency test.
 - axum routes authenticated loopback requests and supports streaming response bodies.
 - tokio drives concurrent HTTP connections, blocking discovery tasks and process shutdown.
