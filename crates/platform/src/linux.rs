@@ -5,6 +5,8 @@
 //! session. Missing integrations and inaccessible spending records are handled separately.
 //! The UID-derived port is checked for overflow and a broker presence check grants no authority.
 mod discovery;
+pub mod files;
+pub mod quick;
 use super::*;
 pub use discovery::*;
 use happy_bot_core::{Broker, MonthlyCosts, read_regular};

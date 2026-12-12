@@ -107,17 +107,18 @@ After `cargo build --workspace --locked`, run `tests/plasma/smoke.sh /path/to/ha
 - serde derives the typed settings, ledger and reply formats while permitting arbitrary tool argument payloads.
 - serde_path_to_error identifies the failing nested field for Python-compatible settings diagnostics.
 - nix resolves named Linux home folders, session identity and group membership. It provides descriptor-relative session file operations, process checks, nonblocking file flags and libc localtime_r for the ledger month.
-- caseless supplies Unicode case folding for remembered facts and migrated website names.
+- caseless supplies Unicode case folding for remembered facts, migrated website names and local filename and application matching.
+- freedesktop-desktop-entry decodes registered application and settings entries with localized names. Happy Bot delegates application launching to GIO.
 - chrono-tz checks saved clock names against the IANA time zone database without consulting user files.
 - oncalendar parses routine schedules in memory on all desktops. Its optional scheduler and system time zone lookup are disabled.
 - futures-util supplies a deterministic two-frame response stream in the concurrency test.
 - axum routes authenticated loopback requests and supports streaming response bodies.
-- tokio drives concurrent HTTP connections, blocking discovery tasks and process shutdown.
-- url normalizes saved website shortcuts, including internationalized hostnames.
+- tokio drives concurrent HTTP connections, bounded discovery, child process pipes, deadlines and shutdown.
+- url normalizes saved website shortcuts, including internationalized hostnames, and decodes search queries and local file URLs.
 - base64 encodes the random credential in the existing URL-safe, unpadded token format.
 - getrandom supplies OS entropy for per-instance bearer credentials.
 - subtle supplies a dedicated constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
 - tempfile isolates test homes.
-- ureq provides bounded HTTP probes for existing session ownership, the status CLI and socket tests.
+- ureq provides bounded session probes, client requests and HTTP MCP calls. Only the Linux daemon needs its rustls support for HTTPS indexes. The locked TLS backend builds AWS-LC with a C toolchain.
 
 The daemon uses both workspace libraries. The CLI reuses platform discovery. The platform crate shares the core broker type. UI dependencies require the maintainer’s toolkit decision.

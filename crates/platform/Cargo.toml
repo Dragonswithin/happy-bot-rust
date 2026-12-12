@@ -6,8 +6,10 @@ rust-version.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+caseless = "0.2.2"
 happy-bot-core.workspace = true
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+freedesktop-desktop-entry = { version = "0.8", default-features = false }
 nix = { version = "0.31", features = ["fs", "signal", "user"] }
