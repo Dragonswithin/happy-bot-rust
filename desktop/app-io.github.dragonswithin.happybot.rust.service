@@ -1,5 +1,5 @@
 [Unit]
-Description=Happy Bot search for the logged-in desktop
+Description=Happy Bot assistant for the logged-in desktop
 PartOf=graphical-session.target
 After=graphical-session-pre.target
 X-HappyBotRust=yes

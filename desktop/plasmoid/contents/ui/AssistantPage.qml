@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+// The same content and keyboard controller live inside either Wayland host.
+pragma ComponentBehavior: Bound
+import QtQuick
+import "HappyBot/Bridge" as Bridge
+
+ResultsView {
+    id: page
+    property string clientName: "app"
+    property bool shown: visible && !!Window.window?.visible
+    property bool opening: false
+    readonly property bool settingsVisible: settings.item?.visible ?? false
+    readonly property alias settingsWindow: settings.item
+    readonly property bool explicitAsk: picker.explicitAsk
+    selectedIndex: picker.index
+    property var sent: []
+    property int recall: 0
+    property int revision: 0
+    signal activatedResult()
+    readonly property bool canSearch: session.finding || (session.onStartScreen
+        && !firstRunVisible && !firstRunWizardOpen && !session.staged.length && !session.checkingFiles)
+    useRobotMascot: session.ui.robot_mascot !== false
+    widthInGridUnits: session.ui.popup_width || 30
+    heightInGridUnits: session.ui.popup_height || 26
+    fieldAtBottom: true
+
+    readonly property Bridge.Presentation presentation: Bridge.Presentation {}
+    ChatViewReporter { session: page.session; client: page.clientName; open: page.shown }
+
+    // The composer is reparented from its Home tile into the result bar.
+    // Qt drops focus on that transition even though it is the same field.
+    onHomeFieldChanged: if (shown && !firstRunWizardOpen && (homeField || filesVisible || conversationVisible))
+        Qt.callLater(takeFocus)
+    onShownChanged: {
+        if (shown) {
+            if (session.autoConnect) {
+                session.refreshStatus()
+                session.refreshHistory()
+            }
+            prepareOpen(Date.now())
+            Qt.callLater(takeFocus)
+        } else {
+            rememberInput()
+            popupHidden()
+        }
+    }
+    function takeFocus() {
+        if (visible && !firstRunVisible && !firstRunWizardOpen && !settingsVisible
+            && (conversationVisible || filesVisible || fixVisible)) focusInput(false)
+    }
+    SearchSelection {
+        id: picker
+        session: page.session
+        query: page.query
+        active: page.canSearch && page.shown
+        onActivate: hit => page.activate(hit)
+        onAsk: text => page.ask(text)
+        onRecall: delta => {
+            if (!page.sent.length) return
+            page.recall = Math.max(0, Math.min(page.sent.length, page.recall + delta))
+            page.setInput(page.sent[page.recall] || "")
+        }
+    }
+    Connections {
+        target: page.session
+        function onRecoverDraft(message) {
+            if (!page.inputText) page.setInput(message)
+        }
+        function onPendingApprovalsChanged() {
+            if (page.session.pendingApprovals > 0 && page.shown && page.session.chatParked) {
+                page.session.stopFinding()
+                page.resumeChat(page.session.conversationId)
+            }
+        }
+        function onStagedChanged() {
+            if (page.session.staged.length) {
+                picker.reset()
+                page.session.clearSearch()
+            }
+        }
+        function onStatusChanged() {
+            if (page.session.status === "idle" && page.shown && !page.firstRunWizardOpen)
+                Qt.callLater(page.takeFocus)
+        }
+    }
+    onQueryEdited: text => {
+        ++revision
+        if (session.reader.article && text.trim()) session.reader.close()
+        picker.edited(text)
+    }
+    onSelectionMove: delta => picker.move(delta)
+    onCompleteRequested: {
+        const item = session.hits[Math.max(0, selectedIndex)]
+        if (item) setInput(item.title)
+    }
+    onAccepted: text => {
+        if (fixVisible) {
+            if (text) { session.selectionFix.rewrite("", text); clearInput() }
+            return
+        }
+        if (!canSearch) { ask(text); return }
+        if (!opening) picker.accept(text)
+    }
+    onAskRequested: text => ask(text)
+    function ask(text) {
+        if (!text || session.busy || session.loadingChatId) return
+        picker.reset()
+        if (session.needsSetup) { openSetup("chat"); return }
+        if (session.finding) {
+            const kind = session.finder
+            session.rememberWebSearch(text)
+            session.stopFinding()
+            text = (kind === "web" ? qsTr("Search the web for: ") :
+                    kind === "calculate" ? qsTr("Work this out: ") : qsTr("Find the file: ")) + text
+        }
+        if (session.ask(text)) {
+            sent = sent.concat([text]).slice(-50)
+            recall = sent.length
+            session.stopFinding()
+            clearInput()
+            focusInput(true)
+        }
+    }
+    onTalkRequested: session.talk(text => { setInput(text); focusInput(true) }, () => focusInput(true))
+    onHitActivated: location => activate({ location })
+    onResultActivated: hit => activate(hit)
+    function activate(hit) {
+        if (!hit || opening) return
+        session.rememberWebSearch(session.searchedText)
+        if (hit.source === "library") { session.reader.open(hit.location, hit.title, hit.archive); return }
+        if (hit.action?.type === "conversation") { resumeChat(hit.action.target); return }
+        if (["character", "copy"].includes(hit.action?.type)) {
+            presentation.copyText(hit.action.target)
+            session.recentAnswers = [hit].concat(session.recentAnswers.filter(h => h.action.target !== hit.action.target)).slice(0, 6)
+            return
+        }
+        const quick = hit.kind === "quick"
+        const request = quick ? {action: hit.action} : { location: hit.immich_url || hit.location, id: hit.id || null }
+        const seq = revision
+        opening = true
+        session.request("POST", quick ? "/quick/activate" : "/open", request, () => {
+            page.opening = false
+            if (seq !== page.revision) return
+            page.clearInput()
+            page.session.clearSearch()
+            page.activatedResult()
+        }, error => {
+            page.opening = false
+            if (seq !== page.revision) return
+            page.session.searchError = error.error || qsTr("Could not open this result.")
+            page.session.searchErrorCode = error.code || "failed"
+            page.focusInput(true)
+        })
+    }
+    onFileActionRequested: (hit, action) => {
+        if (action === "copy") presentation.copyText(hit.location)
+        else if (action === "ask") {
+            picker.reset()
+            session.stopFinding()
+            setInput(qsTr("About %1: ").arg(hit.location))
+            focusInput(true)
+        } else {
+            session.activateQuick({action: {type: action, target: hit.location}})
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+L"
+        enabled: page.shown
+        onActivated: {
+            page.session.refreshStatus()
+            if (page.fieldTucked) page.session.startFinding("files")
+            page.focusInput(true)
+        }
+    }
+    onSettingsRequested: {
+        settings.active = true
+        if (settings.item) settings.item.open()
+    }
+    Loader {
+        id: settings
+        active: false
+        sourceComponent: SettingsWindow {
+            session: page.session
+            onSetupRequested: step => page.openSetup(step)
+        }
+    }
+    Connections {
+        target: SharedUiPreferences
+        function onUiChanged() {
+            if (page.settingsVisible && SharedUiPreferences.ui)
+                page.session.ui = SharedUiPreferences.ui
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+,"
+        enabled: page.shown && !page.settingsVisible
+        onActivated: page.settingsRequested()
+    }
+}

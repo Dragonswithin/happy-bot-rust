@@ -285,6 +285,7 @@ Item {
     property bool showingCalendar: false  // the start screen's date and time page is shown (CalendarView.qml)
     property bool showingQuickSettings: false  // the start screen's quick settings are shown (QuickSettings.qml)
     property bool uiLoaded: false
+    property bool autoConnect: true
     // Talking: the microphone button shows when the user switched voice on and set a speech service
     // (`voice` in /health); `listening` while the daemon records and turns speech into text.
     property bool voiceEnabled: false
@@ -364,14 +365,16 @@ Item {
         // A newly opened applet has no local results from before its own lifetime.
         session.searchClearRevision = Date.now() / 1000;
         session.conversationClearRevision = session.searchClearRevision;
-        refreshStatus();
-        refreshHistory();
+        if (autoConnect) {
+            refreshStatus();
+            refreshHistory();
+        }
     }
 
     Timer {
         interval: 12000
         repeat: true
-        running: true
+        running: session.autoConnect
         onTriggered: session.refreshStatus()
     }
 
@@ -1137,6 +1140,12 @@ Item {
         }
         session.helpDraft = null;
         resetHelpEditor();
+        startStream(body)
+        return true
+    }
+
+    // Keep capture, attachment and turn creation independent of transport.
+    function startStream(body) {
         const stream = client.ask(body, event => {
             if (session.activeStream === stream) session.applyEvent(event)
         }, () => {
@@ -1147,7 +1156,6 @@ Item {
             session.finishStream()
         })
         session.activeStream = stream
-        return true
     }
 
     function finishStream() {

@@ -3,11 +3,11 @@
   "KPlugin": {
     "Authors": [{"Name": "Dragonswithin"}],
     "Category": "Utilities",
-    "Description": "Find and open files using Happy Bot and your existing index.",
+    "Description": "Search files and applications, ask Happy Bot and manage your desktop.",
     "Icon": "tools-wizard",
     "Id": "io.github.dragonswithin.happybot.rust",
     "License": "MIT",
-    "Name": "Happy Bot Search",
+    "Name": "Happy Bot",
     "Version": "0.1.0"
   },
   "X-Plasma-API-Minimum-Version": "6.0"

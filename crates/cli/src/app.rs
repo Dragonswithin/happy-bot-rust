@@ -31,7 +31,7 @@ fn wayland_session() -> bool {
 
 pub fn start(url: Option<&str>) -> Result<()> {
     if !wayland_session() {
-        return Err("Happy Bot Search requires a Wayland session".into());
+        return Err("Happy Bot requires a Wayland session".into());
     }
     let exe = env::current_exe()?;
     let bin = exe.parent().ok_or("unknown application directory")?;

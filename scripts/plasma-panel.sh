@@ -9,7 +9,7 @@ if [[ ${XDG_SESSION_TYPE:-} != wayland || ${XDG_CURRENT_DESKTOP:-} != *KDE* ]]; 
 fi
 if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6 >/dev/null; fi
 if ! command -v qdbus6 >/dev/null; then
-    echo 'Add Happy Bot Search from the Plasma widget list. qdbus6 is unavailable.' >&2
+    echo 'Add Happy Bot from the Plasma widget list. qdbus6 is unavailable.' >&2
     exit 0
 fi
 if [[ -n ${1:-} && -n ${2:-} && $1 != "$2" ]] &&
@@ -48,6 +48,6 @@ result=$(evaluate '
     }')
 case "$result" in
     added|present) echo "Plasma search field $result." ;;
-    none) echo 'No panel found. Open Happy Bot Search from the application menu.' ;;
+    none) echo 'No panel found. Open Happy Bot from the application menu.' ;;
     *) echo "Could not add the Plasma search field ($result)." >&2; exit 1 ;;
 esac

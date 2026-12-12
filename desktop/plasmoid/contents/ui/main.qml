@@ -1,211 +1,379 @@
-// Inline Plasma field. Results stay in a separate, non-focusable popup so that
-// arrows, Enter and Escape continue to reach the field on the panel.
+// SPDX-License-Identifier: MIT
+// Plasma supplies the inline field and window geometry. The panel, popup
+// and standalone app share the Rust session protocol and selection policy.
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls as Controls
-import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
+import "messages.js" as Messages
 
 PlasmoidItem {
     id: root
     readonly property bool supported: Qt.platform.pluginName.startsWith("wayland")
-    readonly property bool horizontal: Plasmoid.formFactor !== PlasmaCore.Types.Vertical
-    readonly property int barWidth: Math.max(8, Math.min(60, Plasmoid.configuration.barWidth || 11))
-    property bool wantsInput: false
+    readonly property bool barMode: supported && Plasmoid.configuration.inputInPanel
+        && Plasmoid.formFactor !== PlasmaCore.Types.Vertical
     readonly property alias session: session
-    readonly property alias resultsDialog: popup
+    readonly property alias resultsDialog: results
+    readonly property alias homePopup: popup
+    readonly property bool animatePanelMascot: session.ui.robot_mascot && session.ui.mascot_animations !== false
+    readonly property string robotStyle: session.ui.robot_style ?? "pip"
+    readonly property var controlAppearance: session.ui
+    readonly property color assistantAccent: Look.assistantAccent(session.ui.robot_mascot, robotStyle, Kirigami.Theme.highlightColor)
+    readonly property string feedbackUrl: Plasmoid.metaData.bugReportUrl || ""
+    readonly property string barText: barMode && fullRepresentationItem ? fullRepresentationItem.text.trim() : ""
+    property bool wantsInput: false
+    property bool barFocused: false
 
-    Plasmoid.icon: session.theme.nativeLook ? "tools-wizard" : session.theme.artwork.toString()
+    Plasmoid.icon: Look.assistantIcon(session.ui.robot_mascot, root.robotStyle)
+    Plasmoid.title: qsTr("Happy Bot")
     Plasmoid.status: !supported ? PlasmaCore.Types.HiddenStatus
-        : wantsInput ? PlasmaCore.Types.AcceptingInputStatus : PlasmaCore.Types.ActiveStatus
-    preferredRepresentation: horizontal ? fullRepresentation : compactRepresentation
-    activationTogglesExpanded: !horizontal
-    toolTipMainText: qsTr("Happy Bot Search")
-    toolTipSubText: !supported ? qsTr("Happy Bot requires a Wayland session")
-                              : session.problem || qsTr("Search files and applications")
+        : wantsInput ? PlasmaCore.Types.AcceptingInputStatus
+        : session.pendingApprovals > 0 ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
+    toolTipSubText: iconActivity.description() || session.statusText
+    activationTogglesExpanded: false
+    preferredRepresentation: barMode ? fullRepresentation : compactRepresentation
 
+    onBarModeChanged: if (root.wantsInput) root.dismissBar()
+    AssistantSession {
+        id: session
+        configuredUrl: Plasmoid.configuration.daemonUrl || ""
+        nudges: iconActivity.nudgesEnabled ? iconActivity.nudges : []
+        onCapturingChanged: if (!capturing && helpDraft) popup.refocus()
+    }
+    ActivityMonitor {
+        id: iconActivity
+        session: root.session
+        onCleared: if (root.barFocused && !root.barText) root.session.showRecent()
+    }
+    SearchSelection {
+        id: selection
+        session: root.session
+        query: root.barText
+        active: root.barMode && root.barFocused && !popup.visible
+        recentOnEmpty: true
+        onActivate: hit => root.openBarHit(hit)
+        onAsk: text => root.askFromBar(text)
+        onRecall: delta => {
+            const page = popup.page
+            if (!page.sent.length) return
+            page.recall = Math.max(0, Math.min(page.sent.length, page.recall + delta))
+            root.setBar(page.sent[page.recall] || "")
+        }
+    }
+    PanelPressObserver {
+        parent: (Plasmoid.formFactor === PlasmaCore.Types.Horizontal
+                                    || Plasmoid.formFactor === PlasmaCore.Types.Vertical)
+            ? root.Window.window?.contentItem ?? null : null
+        enabled: parent !== null
+        applet: root.barMode ? root.fullRepresentationItem : root.compactRepresentationItem
+        onOutsidePressed: {
+            const hiddenAt = popup.hiddenAt;
+            const dismiss = popup.visible;
+            // Let Plasma finish delivering the press before changing the layer surface.
+            Qt.callLater(() => {
+                if (dismiss && popup.visible && popup.hiddenAt === hiddenAt && !popup.holdOpen)
+                    popup.visible = false;
+                session.request("POST", "/app/panel-press", {}, () => {}, () => {});
+            });
+        }
+    }
+
+
+    ResultsPopup {
+        id: popup
+        objectName: "homePopup"
+        session: root.session
+        location: Plasmoid.location
+        anchorItem: root
+        onCloseRequested: root.closePopup()
+        onDismissed: if (session.listening) session.stopListening(true)
+    }
+    compactRepresentation: CompactRepresentation {
+        id: compactIcon
+        accent: root.assistantAccent
+        status: session.status
+        iconName: Plasmoid.icon
+        activity: iconActivity
+        robotStyle: root.robotStyle
+        animateMascot: root.animatePanelMascot
+        busy: session.busy
+        needsAttention: session.pendingApprovals > 0
+        Accessible.description: iconActivity.description()
+        open: popup.visible
+        onClicked: {
+            session.captureApplication();  // the application the user was in, as from the floating button
+            popup.fingerInput = compactIcon.pressedByFinger;  // a finger: no on-screen keyboard until the field is tapped
+            root.togglePopup();
+        }
+        onMenuRequested: compactIcon.pressedByFinger ? root.showPanelTouchMenu() : contextMenu.popup(compactIcon)
+    }
+
+    fullRepresentation: PanelBar {
+        id: panelBar
+        nativeLook: !session.ui.robot_mascot
+        accent: root.assistantAccent
+        robotStyle: root.robotStyle
+        iconDescription: iconActivity.description()
+        busy: session.busy
+        statusText: session.pendingApprovals > 0 ? Messages.i18n("Waiting for your approval — open Happy Bot")
+            : session.needsSetup && session.status !== "offline" ? Messages.i18n("Type here, or press Enter to set up")
+            : session.statusText
+        offline: session.status === "offline" || session.pendingApprovals > 0 || session.needsSetup
+        iconName: Plasmoid.icon
+        activity: iconActivity
+        animateMascot: root.animatePanelMascot
+        widthInGridUnits: Plasmoid.configuration.barWidth
+
+        onFocusRequested: {
+            session.captureApplication();
+            if (session.pendingApprovals > 0) {
+                root.openPopup();
+            } else {
+                root.focusBar();
+            }
+        }
+        voiceEnabled: session.voiceEnabled
+        listening: session.listening
+        voiceProblem: session.voiceProblem
+        onMicClicked: session.talk(text => root.askFromBar(text), () => root.focusBar())
+        onAccepted: text => {
+            if (!text && selection.index < 0) root.openPopup()
+            else if (!popup.page.opening) selection.accept(text)
+        }
+        onActionsRequested: results.openSelectedMenu()
+        onCompleteRequested: {
+            const hit = session.hits[Math.max(0, selection.index)]
+            if (hit) root.setBar(hit.title)
+        }
+        onTextEdited: text => {
+            if (session.finding || session.reader.article) session.stopFinding()
+            selection.edited(text)
+        }
+        onSelectionMove: delta => selection.move(delta)
+        onDismissed: root.closePopup()
+        onMenuRequested: panelBar.menuByFinger ? root.showPanelTouchMenu() : contextMenu.popup(panelBar)
+        onIconClicked: {
+            session.captureApplication();
+            root.togglePopup();
+        }
+        onInputFocusedChanged: {
+            if (inputFocused) {
+                barBlur.stop();
+                root.barFocused = true;
+                if (root.barText.length === 0 && !session.showingRecent) {
+                    session.showRecent();
+                }
+            } else {
+                root.wantsInput = false;
+                barBlur.restart();
+            }
+        }
+    }
+
+
+    Timer {
+        id: barBlur
+        interval: 300
+        onTriggered: if (!popup.visible && !popup.page.opening) root.dismissBar()
+    }
+    PanelResults {
+        id: results
+        session: session
+        visualParent: root.fullRepresentationItem
+        location: Plasmoid.location
+        visible: root.barMode && root.barFocused && !popup.visible
+            && (root.barText.length > 0 ? session.searching || session.searchedText.length > 0
+                                        : session.showingRecent && session.hits.length > 0)
+        minimumWidthInGridUnits: session.ui.popup_width
+        maximumHeightInGridUnits: session.ui.popup_height
+        query: root.barText
+        selectedIndex: selection.index
+        explicitAsk: selection.explicitAsk
+        assistantIcon: Look.assistantIcon(session.ui.robot_mascot, root.robotStyle)
+        useRobotMascot: session.ui.robot_mascot
+        onResultActivated: hit => root.openBarHit(hit)
+        onFileActionRequested: (hit, action) => {
+            if (action === "ask") {
+                root.dismissBar()
+                root.openPopup()
+            }
+            popup.page.fileActionRequested(hit, action)
+        }
+        onAskRequested: text => root.askFromBar(text)
+    }
+
+    // Plasma exports these actions to the system tray when running standalone.
+    // The shortcut menus use the same actions so labels and behavior stay in sync.
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            id: configureHappyBot
+            // "Settings…", not "Configure…": setting features up is the wizard's job (the next action);
+            // Settings holds the app's preferences.
+            text: Messages.i18n("Settings…")
+            icon.name: "configure"
+            onTriggered: root.openSettings()
+        },
+        PlasmaCore.Action {
+            id: setupWizard
+            text: Messages.i18n("Setup wizard…")
+            icon.name: "tools-wizard"
+            onTriggered: root.openSetup()
+        },
+        PlasmaCore.Action {
+            id: newConversation
+            text: Messages.i18n("New conversation")
+            icon.name: "document-new"
+            onTriggered: {
+                session.stopFinding();
+                session.newChat();
+                root.dismissBar();
+                root.openPopup();
+                popup.page.clearInput();
+            }
+        },
+        PlasmaCore.Action {
+            id: sendFeedback
+            text: Messages.i18n("Send feedback…")
+            icon.name: "tools-report-bug"
+            visible: root.feedbackUrl.length > 0
+            onTriggered: popup.page.activate({location: root.feedbackUrl})
+        }
+    ]
+
+    // The right-click menus (HappyBotMenu.qml): the panel icon's and bar's, and the floating button's,
+    // which has no "Remove from panel" (it is not in a panel) and whose Quit ends the app.
+    HappyBotMenu {
+        id: contextMenu
+        nativeLook: !session.ui.robot_mascot
+        accent: root.assistantAccent
+        configureAction: configureHappyBot
+        wizardAction: setupWizard
+        newChatAction: newConversation
+        feedbackAction: sendFeedback
+        onTasksRequested: root.openTasks()
+        onRemoveRequested: Plasmoid.internalAction("remove").trigger()
+    }
+    HappyBotMenu {
+        id: panelTouchMenu
+        objectName: "panelTouchMenu"
+        ownWindow: false
+        parent: popup.contentItem
+        nativeLook: !session.ui.robot_mascot
+        accent: root.assistantAccent
+        configureAction: configureHappyBot
+        wizardAction: setupWizard
+        newChatAction: newConversation
+        feedbackAction: sendFeedback
+        onTasksRequested: root.openTasks()
+        onRemoveRequested: Plasmoid.internalAction("remove").trigger()
+    }
+    function showPanelTouchMenu() {
+        popup.fingerInput = true;
+        root.openPopup();
+        panelTouchMenuDelay.restart();
+    }
+    Timer {
+        id: panelTouchMenuDelay
+        interval: Kirigami.Units.longDuration + 100  // the popup has opened
+        onTriggered: {
+            const host = panelTouchMenu.parent;
+            if (host)
+                panelTouchMenu.popup(host, Math.max(0, (host.width - panelTouchMenu.implicitWidth) / 2),
+                                     Kirigami.Units.gridUnit * 3);
+        }
+    }
+
+    function dismissBar() {
+        barBlur.stop()
+        wantsInput = false
+        barFocused = false
+        selection.reset()
+        if (barMode && fullRepresentationItem) {
+            fullRepresentationItem.setText("")
+            fullRepresentationItem.releaseFocus()
+        }
+        if (!popup.visible) session.clearSearch()
+    }
+    function setBar(text) {
+        if (!barMode || !fullRepresentationItem) return
+        fullRepresentationItem.setText(text)
+        selection.edited(text)
+    }
     function focusBar() {
-        if (!supported)
-            return
-        homePopup.visible = false
+        if (popup.visible) closePopup()
+        if (!barMode) return
         wantsInput = true
-        release.stop()
-        Qt.callLater(function() {
-            if (root.wantsInput && root.fullRepresentationItem)
+        barBlur.stop()
+        Qt.callLater(() => {
+            if (root.wantsInput && root.barMode && root.fullRepresentationItem)
                 root.fullRepresentationItem.takeFocus()
         })
     }
-    function dismiss() {
-        wantsInput = false
-        session.dismiss()
-        if (fullRepresentationItem && horizontal)
-            fullRepresentationItem.releaseFocus()
+    function togglePopup() {
+        if (popup.visible || Date.now() - popup.hiddenAt < 250) closePopup()
+        else openPopup()
+    }
+    function openPopup() {
+        if (!supported) return
+        if (popup.visible) { popup.refocus(); return }
+        const draft = barText
+        dismissBar()
+        popup.visible = true
+        if (draft) {
+            popup.page.parkChat()
+            session.startFinding("files")
+            popup.page.setInput(draft)
+        }
+    }
+    function closePopup() {
+        if (popup.visible) popup.page.closingPopup()
+        popup.visible = false
+        dismissBar()
+    }
+    function openTasks() {
+        openPopup()
+        popup.page.parkChat()
+        session.showTasks()
+    }
+    function openSetup() {
+        openPopup()
+        popup.page.openSetup()
+    }
+    function openSettings() {
+        openPopup()
+        popup.page.settingsRequested()
+    }
+    function askFromBar(text) {
+        if (!text) return
+        dismissBar()
+        openPopup()
+        popup.page.parkChat()
+        if (session.busy) popup.page.setInput(text)
+        else popup.page.ask(text)
+    }
+    function openBarHit(hit) {
+        if (hit.action?.type === "conversation" || hit.source === "library") {
+            dismissBar()
+            openPopup()
+        }
+        popup.page.activate(hit)
+        if (hit.action?.type === "character" || hit.action?.type === "copy") dismissBar()
+    }
+    Connections {
+        target: popup.page
+        function onActivatedResult() { root.dismissBar() }
     }
     Connections {
         target: Plasmoid
         function onActivated() {
-            if (root.horizontal)
-                root.focusBar()
+            if (root.barMode && !popup.visible) root.focusBar()
+            else root.togglePopup()
         }
     }
-    onExpandedChanged: {
-        if (!root.horizontal && root.expanded)
-            focusBar()
-        else if (!root.horizontal)
-            dismiss()
-    }
-
-    SearchSession {
-        id: session
-        enabled: root.supported
-        configuredUrl: Plasmoid.configuration.daemonUrl || ""
-        theme.unit: Kirigami.Units.gridUnit
-        theme.gap: Kirigami.Units.smallSpacing
-        theme.corner: Kirigami.Units.cornerRadius
-        theme.smallIcon: Kirigami.Units.iconSizes.small
-        theme.mediumIcon: Kirigami.Units.iconSizes.medium
-        theme.smallFont: Kirigami.Theme.smallFont
-        theme.surface: root.Kirigami.Theme.backgroundColor
-        theme.text: root.Kirigami.Theme.textColor
-        onOpened: {
-            if (homePopup.visible && homePopup.mainItem.pinned)
-                return
-            homePopup.visible = false
-            root.dismiss()
-            if (!root.horizontal)
-                root.expanded = false
-        }
-    }
-    // Let a pointer click in the popup finish before releasing panel focus.
-    Timer {
-        id: release
-        interval: 230
-        onTriggered: {
-            if (!session.opening && !popup.mainItem.menuOpen)
-                root.dismiss()
-        }
-    }
-    compactRepresentation: Controls.ToolButton {
-        enabled: root.supported
-        contentItem: Kirigami.Icon { source: Plasmoid.icon }
-        Accessible.name: qsTr("Happy Bot Search")
-        onClicked: root.expanded = !root.expanded
-    }
-    fullRepresentation: Item {
-        id: host
-        Layout.minimumWidth: Kirigami.Units.gridUnit * (root.horizontal ? root.barWidth : 20)
-        Layout.preferredWidth: root.horizontal ? Layout.minimumWidth : 560
-        Layout.maximumWidth: root.horizontal ? Layout.minimumWidth : Infinity
-        Layout.fillHeight: true
-        Layout.minimumHeight: root.horizontal ? 1 : 315
-        Layout.preferredHeight: root.horizontal ? Kirigami.Units.gridUnit * 2 : 460
-
-        function takeFocus() {
-            if (root.horizontal)
-                field.takeFocus()
-            else if (page.item)
-                page.item.takeFocus()
-        }
-        function releaseFocus() {
-            field.input.clear()
-            field.input.focus = false
-        }
-
-        SearchField {
-            id: field
-            objectName: "panelSearch"
-            visible: root.horizontal && root.supported
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: Math.min(parent.height, implicitHeight)
-            session: root.session
-            inPanel: true
-            logoOpen: homePopup.visible
-            panelResults: popup.mainItem
-            panelIcon: root.session.theme.nativeLook ? wand : robot
-            onFocusRequested: root.focusBar()
-            onMenuRequested: popup.mainItem.selectedMenu()
-            onLogoClicked: {
-                release.stop()
-                root.dismiss()
-                homePopup.visible = !homePopup.visible
-            }
-            onEscaped: root.dismiss()
-            readonly property bool editing: input.activeFocus && Window.active
-            onEditingChanged: {
-                if (editing)
-                    release.stop()
-                else if (root.wantsInput && root.horizontal)
-                    release.restart()
-            }
-        }
-        Loader {
-            id: page
-            anchors.fill: parent
-            active: !root.horizontal && root.supported
-            sourceComponent: SearchPage {
-                session: root.session
-                onDismissed: root.expanded = false
-                onCloseRequested: root.expanded = false
-            }
-        }
-    }
-    Component {
-        id: wand
-        Kirigami.Icon { source: "tools-wizard" }
-    }
-    Component {
-        id: robot
-        PanelMascot {
-            theme: root.session.theme
-            animate: root.session.ui.mascot_animations !== false
-        }
-    }
-    PlasmaCore.Dialog {
-        id: homePopup
-        objectName: "homePopup"
-        visualParent: root.fullRepresentationItem
-        location: Plasmoid.location
-        flags: Qt.WindowStaysOnTopHint
-        backgroundHints: PlasmaCore.Dialog.NoBackground
-        hideOnWindowDeactivate: !mainItem.pinned && !mainItem.options.visible && !mainItem.results.menuOpen
-        onVisibleChanged: {
-            if (visible) {
-                requestActivate()
-                Qt.callLater(mainItem.takeFocus)
-            } else {
-                mainItem.pinned = false
-                mainItem.bar.clear()
-                mainItem.finder = false
-            }
-        }
-        mainItem: SearchPage {
-            session: root.session
-            pinnable: true
-            width: Math.min(implicitWidth, Screen.width)
-            height: Math.min(implicitHeight, Math.max(theme.unit * 12, Screen.height - theme.unit * 4))
-            onCloseRequested: homePopup.visible = false
-            onDismissed: homePopup.visible = false
-        }
-    }
-    PlasmaCore.Dialog {
-        id: popup
-        objectName: "panelResultsPopup"
-        visualParent: root.fullRepresentationItem
-        location: Plasmoid.location
-        flags: Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
-        hideOnWindowDeactivate: false
-        backgroundHints: PlasmaCore.Dialog.NoBackground
-        visible: root.horizontal && root.wantsInput && session.state.active
-            && (!session.state.recent || session.state.matches.length > 0 || !!session.problem)
-        mainItem: SearchResults {
-            session: root.session
-            panel: true
-            width: Math.max(popup.visualParent?.width ?? 0,
-                            Kirigami.Units.gridUnit * (root.session.ui.popup_width ?? 30))
-            height: Math.min(naturalHeight, Kirigami.Units.gridUnit * (root.session.ui.popup_height ?? 26))
-        }
+    Connections {
+        target: session.selectionFix
+        function onReplaceStarted() { root.closePopup() }
+        function onReplaceFailed() { root.openPopup() }
     }
 }

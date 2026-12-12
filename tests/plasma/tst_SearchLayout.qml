@@ -18,7 +18,7 @@ Item {
     property string style: "rivet"
     readonly property var prefs: ({ robot_mascot: !useNative, robot_style: style, popup_width: 30, popup_height: 26 })
     readonly property var hits: ["Tax return.pdf", "Tax return – Café.pdf", "Tax notes.txt"].map(
-        (title, n) => ({kind: "file", title: title, location: client.presentation.home + "/Finance/" + title, id: String(n)}))
+        (title, n) => ({kind: "file", title: title, location: Rewrite.Look.homePath + "/Finance/" + title, id: String(n)}))
 
     Original.AssistantSession {
         id: reference
@@ -45,105 +45,109 @@ Item {
         assistantIcon: oldBar.iconName
         useRobotMascot: !fixture.useNative
     }
-    Rewrite.SearchSession {
+    Rewrite.AssistantSession {
         id: client
-        enabled: false
-        health: ({status: "idle", ui: fixture.prefs})
-        theme.unit: Kirigami.Units.gridUnit
-        theme.gap: Kirigami.Units.smallSpacing
-        theme.corner: Kirigami.Units.cornerRadius
-        theme.smallFont: Kirigami.Theme.smallFont
+        autoConnect: false
+        ui: fixture.prefs
+        fileHits: fixture.hits
+        searchedText: "tax"
     }
-    Rewrite.SearchField {
+    Rewrite.PanelBar {
         id: bar
         x: fixture.width / 2
-        session: client
-        inPanel: true
-        panelResults: results
-        onMenuRequested: results.selectedMenu()
+        width: Layout.preferredWidth
+        height: Kirigami.Units.gridUnit * 2
+        iconName: Rewrite.Look.assistantIcon(!fixture.useNative, fixture.style)
+        nativeLook: fixture.useNative
+        accent: results.mainItem.accent
+        onActionsRequested: results.openSelectedMenu()
+        onSelectionMove: delta => picker.move(delta)
     }
-    Rewrite.SearchResults {
+    Rewrite.SearchSelection {
+        id: picker
+        session: client
+        query: bar.text
+    }
+    Rewrite.PanelResults {
         id: results
-        x: fixture.width / 2
-        y: bar.height
         session: client
-        panel: true
+        query: "tax"
+        selectedIndex: picker.index
+        minimumWidthInGridUnits: 30
+        maximumHeightInGridUnits: 26
+        assistantIcon: bar.iconName
+        useRobotMascot: !fixture.useNative
     }
-    Rewrite.PanelMascot {
+    Rewrite.RobotCharacter {
         id: robot
         width: 16
         height: width
-        theme: client.theme
+        robotStyle: fixture.style
         animate: false
     }
 
     TestCase {
         name: "KDELayout"
         when: windowShown
+        readonly property var input: findChild(bar, "panelSearch")
         function initTestCase() {
             oldResults.mainItem.parent = fixture
             oldResults.mainItem.y = oldBar.height
-            client.state.reset("tax", true)
-            client.state.receive(client.state.revision, true, fixture.hits, "")
-            client.state.receive(client.state.revision, false, [], "")
+            results.mainItem.parent = fixture
+            results.mainItem.x = fixture.width / 2
+            results.mainItem.y = bar.height
         }
         function test_artworkAndLiveAccent() {
-            for (const style of Object.keys(client.theme.accents)) {
-                fixture.style = style
-                compare(robot.design.id, style)
-                compare(client.theme.accent, Original.Look.robotDesign(style).accent)
-                compare(String(client.theme.artwork).split("/images/").pop(),
-                        String(Original.Look.robotImage(style)).split("/images/").pop())
+            fixture.useNative = false
+            for (const mascot of Original.Look.robotStyles) {
+                fixture.style = mascot.id
+                compare(robot.design.id, mascot.id)
+                compare(bar.accent, Original.Look.robotDesign(mascot.id).accent)
+                compare(String(robot.artwork).split("/images/").pop(),
+                        String(Original.Look.robotImage(mascot.id)).split("/images/").pop())
             }
         }
         function test_panelGeometry() {
             fixture.style = "rivet"
             for (const useNative of [false, true, false]) {
                 fixture.useNative = useNative
-                verify(waitForRendering(results))
+                verify(waitForRendering(bar))
                 compare(bar.width, oldBar.width)
                 compare(bar.height, oldBar.height)
-                compare(bar.input.leftPadding, oldBar.buttonWidth)
+                compare(input.leftPadding, oldBar.buttonWidth)
                 const originalField = Array.from(oldBar.children).find(child => child.placeholderText !== undefined)
                 verify(!!originalField)
-                compare(bar.input.placeholderText, originalField.placeholderText)
-                compare(client.theme.nativeLook, oldBar.nativeLook)
-                if (!useNative) compare(client.theme.accent, oldBar.accent)
-                compare(results.width, oldResults.mainItem.width)
+                compare(input.placeholderText, originalField.placeholderText)
+                compare(bar.nativeLook, oldBar.nativeLook)
+                compare(bar.accent, oldBar.accent)
+                compare(results.mainItem.width, oldResults.mainItem.width)
                 const oldRow = findChild(oldResults.mainItem, "resultRow-0")
-                const row = findChild(results, "searchRow0")
-                verify(oldRow !== null && row !== null)
-                compare(row.detail, Original.Look.hitWhere(fixture.hits[0]))
-                compare(row.iconName, Original.Look.hitIcon(fixture.hits[0]))
+                const row = findChild(results.mainItem, "resultRow-0")
+                verify(oldRow && row)
+                compare(Rewrite.Look.hitWhere(fixture.hits[0]), Original.Look.hitWhere(fixture.hits[0]))
+                compare(Rewrite.Look.hitIcon(fixture.hits[0]), Original.Look.hitIcon(fixture.hits[0]))
                 compare(row.height, oldRow.height)
-                const y = row.mapToItem(results, 0, 0).y
-                const oldY = oldRow.mapToItem(oldResults.mainItem, 0, 0).y
-                // Different Qt styles round the small group heading differently.
-                verify(Math.abs(y - oldY) <= 3, "First match offset " + y + " / " + oldY)
-                verify(Math.abs(results.height - oldResults.mainItem.height) <= 3,
-                       "Popup height " + results.height + " / " + oldResults.mainItem.height)
-                verify(client.theme.contrast(row.foreground, row.backgroundColor) >= 4.5)
+                compare(row.mapToItem(results.mainItem, 0, 0).y, oldRow.mapToItem(oldResults.mainItem, 0, 0).y)
+                compare(results.mainItem.height, oldResults.mainItem.height)
+                compare(row.background.color, oldRow.background.color)
             }
         }
         function test_panelMenuKeepsQuery() {
-            bar.input.text = "tax"
+            bar.setText("tax")
             bar.takeFocus()
             keyClick(Qt.Key_F10, Qt.ShiftModifier)
-            const menu = findChild(results, "resultActions")
+            const row = findChild(results.mainItem, "resultRow-0")
+            const menu = findChild(row, "fileActionMenu")
             tryCompare(menu, "opened", true)
-            // The real results window never takes focus from the panel.
-            bar.input.forceActiveFocus()
-            tryCompare(bar.input, "activeFocus", true)
-            verify(menu.visible)
             keyClick(Qt.Key_Down)
             verify(menu.currentIndex >= 0)
-            compare(client.state.selectedIndex, 0)
+            compare(results.selectedIndex, 0)
             keyClick(Qt.Key_Escape)
             tryCompare(menu, "visible", false)
-            compare(bar.input.text, "tax")
-            compare(client.state.query, "tax")
+            compare(input.text, "tax")
+            input.forceActiveFocus()
             keyClick(Qt.Key_Down)
-            compare(client.state.selectedIndex, 1)
+            compare(results.selectedIndex, 1)
         }
     }
 }

@@ -14,7 +14,7 @@ Item {
     function i18np(one, many, n) { return i18n(n === 1 ? one : many, n) }
     function i18nc(context, message, a) { return i18n(message, a) }
     readonly property var hits: ["Tax return.pdf", "Tax notes.txt"].map((title, i) => ({
-        id: String(i), kind: "file", title: title, location: client.presentation.home + "/Finance/" + title
+        id: String(i), kind: "file", title: title, location: Rewrite.Look.homePath + "/Finance/" + title
     }))
     Original.AssistantSession {
         id: reference
@@ -26,21 +26,17 @@ Item {
         fieldAtBottom: true
         useRobotMascot: reference.ui.robot_mascot
     }
-    Rewrite.SearchSession {
+    Rewrite.AssistantSession {
         id: client
-        enabled: false
-        health: ({status: "idle", ui: reference.ui})
-        theme.unit: Kirigami.Units.gridUnit
-        theme.gap: Kirigami.Units.smallSpacing
-        theme.corner: Kirigami.Units.cornerRadius
-        theme.smallFont: Kirigami.Theme.smallFont
+        autoConnect: false
+        uiLoaded: true
+        status: "idle"
+        ui: reference.ui
     }
-    Rewrite.SearchPage {
+    Rewrite.AssistantPage {
         id: page
         x: fixture.width / 2
         session: client
-        pinnable: true
-        height: Math.min(implicitHeight, Math.max(theme.unit * 12, Screen.height - theme.unit * 4))
     }
 
     TestCase {
@@ -58,7 +54,8 @@ Item {
             }
         }
         function test_finderAndBack_data() {
-            return [{tag: "Pip", mascot: true}, {tag: "Native", mascot: false}]
+            return [{tag: "Pip", style: "pip", mascot: true}, {tag: "Rivet", style: "rivet", mascot: true},
+                    {tag: "Native", style: "rivet", mascot: false}]
         }
         function test_finderAndBack(data) {
             const tiles = ["calendar", "quick", "pictures", "system", "files", "web", "calculate", "help"]
@@ -68,7 +65,7 @@ Item {
             reference.status = "idle"
             reference.needsSetup = false
             reference.ui = Object.assign({}, reference.ui, {
-                robot_style: "pip", robot_mascot: data.mascot, start_greeting: false,
+                robot_style: data.style, robot_mascot: data.mascot, start_greeting: false,
                 start_screen: tiles, start_grid: [4, 2], start_screen_places: cells, start_field: true
             })
             reference.finder = "files"
@@ -77,32 +74,33 @@ Item {
             reference.fileHits = fixture.hits
             reference.searchedText = "tax"
             reference.searching = false
-            page.bar.input.text = "tax"
-            client.state.reset("tax", true)
-            client.state.receive(client.state.revision, true, fixture.hits, "")
-            client.state.receive(client.state.revision, false, [], "")
+            client.finder = "files"
+            page.setInput("tax")
+            client.fileHits = fixture.hits
+            client.searchedText = "tax"
             verify(waitForRendering(page))
             compare(page.width, original.width)
             compare(page.height, original.height)
-            compare(page.theme.nativeLook, !data.mascot)
-            compareControl("assistantSearchField", page.bar.input, 3)
-            compareControl("assistantBack", findChild(page, "assistantBack"), 3)
-            compareControl("resultRow-0", findChild(page, "searchRow0"), 3)
+            compare(page.nativeLook, !data.mascot)
+            compareControl("assistantSearchField", findChild(page, "assistantSearchField"), 1)
+            compareControl("assistantBack", findChild(page, "assistantBack"), 1)
+            compareControl("resultRow-0", findChild(page, "resultRow-0"), 1)
 
             reference.finder = ""
             reference.fileHits = []
             reference.searchedText = ""
             original.clearInput()
             original.selectedIndex = -1
-            page.back()
-            tryCompare(page, "homeVisible", true)
+            page.clearInput()
+            client.stopFinding()
+            tryCompare(page, "welcomeVisible", true)
             verify(waitForRendering(page))
             compare(page.width, original.width)
             verify(Math.abs(page.height - original.height) <= 1)
-            compareControl("assistantSearchField", page.bar.input, 1)
+            compareControl("assistantSearchField", findChild(page, "assistantSearchField"), 1)
             compareControl("drawerHandle", findChild(page, "drawerHandle"), 1)
             for (const key of tiles)
-                compareControl("startTile-" + key, findChild(page, "tile-" + key), 1)
+                compareControl("startTile-" + key, findChild(page, "startTile-" + key), 1)
         }
     }
 }

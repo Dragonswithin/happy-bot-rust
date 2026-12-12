@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Happy Bot Search
-Comment=Find a file using your existing search index
+Name=Happy Bot
+Comment=Find files and applications, ask questions and manage your desktop
 Exec=happy-bot app
 Icon=io.github.dragonswithin.happybot.rust
 Terminal=false
 Categories=Utility;FileTools;
-Keywords=Search;Files;Launcher;
+Keywords=Search;Files;Launcher;Chat;Assistant;

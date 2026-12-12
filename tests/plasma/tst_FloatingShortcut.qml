@@ -1,7 +1,7 @@
 // Exercise the reference shortcut with the Rust daemon's saved appearance and placement.
 import QtQuick
 import QtTest
-import "../contents/ui" as HappyBot
+import "../rust/ui" as HappyBot
 
 Item {
     function i18n(message) { return message; }
