@@ -47,6 +47,45 @@ impl Client {
         }
         Ok(health)
     }
+    pub fn search(&self, text: &str, limit: usize) -> Result<Value> {
+        let reply = self
+            .agent
+            .get(format!("{}/search", self.state.base_url))
+            .header("Authorization", &self.bearer)
+            .query("q", text)
+            .query("limit", limit.to_string())
+            .call()?;
+        self.response(reply)
+    }
+    pub fn quick(&self, text: &str) -> Result<Value> {
+        let route = if text.trim().is_empty() {
+            "quick/recent"
+        } else {
+            "quick"
+        };
+        let reply = self
+            .agent
+            .get(format!("{}/{route}", self.state.base_url))
+            .header("Authorization", &self.bearer)
+            .query("q", text)
+            .call()?;
+        self.response(reply)
+    }
+    pub fn open(&self, location: &str, id: Option<&str>) -> Result<Value> {
+        self.post("/open", serde_json::json!({"location":location,"id":id}))
+    }
+    pub fn activate(&self, action: &Value) -> Result<Value> {
+        self.post("/quick/activate", serde_json::json!({"action":action}))
+    }
+    fn post(&self, path: &str, data: Value) -> Result<Value> {
+        let reply = self
+            .agent
+            .post(format!("{}{path}", self.state.base_url))
+            .header("Authorization", &self.bearer)
+            .header("Content-Type", "application/json")
+            .send(data.to_string())?;
+        self.response(reply)
+    }
     fn response(&self, mut reply: ureq::http::Response<ureq::Body>) -> Result<Value> {
         let pid = reply
             .headers()
