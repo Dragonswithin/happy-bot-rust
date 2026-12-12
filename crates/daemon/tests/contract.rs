@@ -349,11 +349,25 @@ fn authorization_and_routes() {
             "missing or invalid token",
         ),
         ("GET", "/status", d.addr(), &auth, 404, "unknown endpoint"),
-        ("PUT", "/settings", d.addr(), &auth, 404, "unknown endpoint"),
+        (
+            "PUT",
+            "/settings",
+            d.addr(),
+            &auth,
+            400,
+            "A JSON object is required.",
+        ),
     ] {
         assert_eq!(
             d.raw(method, path, host, extra),
-            (status, json!({"ok":false,"error":message}))
+            (
+                status,
+                if status == 400 {
+                    json!({"ok":false,"code":"invalid","error":message})
+                } else {
+                    json!({"ok":false,"error":message})
+                }
+            )
         );
     }
     assert_eq!(
@@ -986,4 +1000,73 @@ fn file_queries_and_nested_arguments_are_checked_before_contacting_the_index() {
             std::io::ErrorKind::WouldBlock
         );
     }
+}
+
+impl Daemon {
+    fn save(&self, doc: Value, status: u16) -> Value {
+        let mut r = ureq::Agent::config_builder()
+            .proxy(None)
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(5)))
+            .build()
+            .new_agent()
+            .put(format!("http://{}/settings", self.addr()))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Content-Type", "application/json")
+            .send(json!({"settings":doc}).to_string())
+            .unwrap();
+        let bytes = r.body_mut().read_to_vec().unwrap();
+        let data: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(r.status().as_u16(), status, "{data}");
+        data
+    }
+}
+#[test]
+fn private_settings_round_trip_and_endpoint_change() {
+    let root = make_root();
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/current.json")).unwrap();
+    let path = root.path().join("config/happy-bot/config.json");
+    fs::write(&path, fixture["config"].to_string()).unwrap();
+    let d = Daemon::start(root);
+    d.post("/ui", json!({"changes":{"robot_style":"nixie"}}), 200);
+    assert_eq!(d.get("/health")["ui"]["robot_style"], "nixie");
+    let raw = fs::read_to_string(&path).unwrap();
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        raw.matches("synthetic-secret").count(),
+        fixture["config"]
+            .to_string()
+            .matches("synthetic-secret")
+            .count()
+    );
+    let mut cfg = d.get("/settings")["settings"].take();
+    assert!(!cfg.to_string().contains("synthetic-secret"));
+    cfg["models"]["local"]["base_url"] = json!("https://elsewhere.invalid");
+    cfg["tool_servers"]["files"]["args"] = json!(["other"]);
+    cfg["pim"]["mail"]["smtp_host"] = json!("elsewhere.invalid");
+    cfg["voice"]["base_url"] = json!("https://elsewhere.invalid");
+    let after = d.save(cfg, 200);
+    assert!(!after.to_string().contains("synthetic-secret"));
+    let raw: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(raw["models"]["local"]["api_key"], "");
+    assert_eq!(raw["models"]["local"]["headers"], json!({}));
+    assert_eq!(raw["tool_servers"]["files"]["env"], json!({}));
+    assert_eq!(raw["pim"]["mail"]["password"], "");
+    assert_eq!(raw["pim"]["dav"]["password"], "synthetic-secret");
+    assert_eq!(raw["voice"]["api_key"], "");
+}
+#[test]
+fn external_edits_and_invalid_changes_preserve_saved_settings() {
+    let d = Daemon::start(make_root());
+    let path = d.root.path().join("config/happy-bot/config.json");
+    d.post("/memory", json!({"action":"add","fact":"Use litres."}), 200);
+    let fact = d.get("/memory")["facts"][0].clone();
+    assert_eq!(fact["local_only"], true);
+    d.post("/memory", json!({"action":"delete","old":fact}), 200);
+    let original = fs::read(&path).unwrap();
+    d.post("/ui", json!({"changes":{"robot_style":"missing"}}), 400);
+    assert_eq!(original, fs::read(&path).unwrap());
+    fs::write(&path, b"{\"history_days\":0}").unwrap();
+    d.post("/ui", json!({"changes":{"robot_style":"pip"}}), 409);
+    assert_eq!(fs::read(&path).unwrap(), br#"{"history_days":0}"#);
 }

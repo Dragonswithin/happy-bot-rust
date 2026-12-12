@@ -133,7 +133,9 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - freedesktop-desktop-entry decodes registered application and settings entries with localized names. Happy Bot delegates application launching to GIO.
 - chrono-tz checks saved clock names against the IANA time zone database without consulting user files.
 - oncalendar parses routine schedules in memory on all desktops. Its optional scheduler and system time zone lookup are disabled.
-- futures-util supplies a deterministic two-frame response stream in the concurrency test.
+- futures-util adapts bounded turn event channels for the streaming HTTP response and supplies the deterministic concurrency test.
+- reqwest with rustls drives asynchronous, cancelable provider calls. The synchronous ureq client remains for short CLI and index requests. Model requests disable redirects and proxies to keep credentials bound to the selected origin.
+- chrono formats local request times, calendar dates and usage periods. sha2 checks attachment and settings snapshots for changes before use.
 - axum routes authenticated loopback requests and supports streaming response bodies.
 - tokio drives concurrent HTTP connections, bounded discovery, child process pipes, deadlines and shutdown.
 - url normalizes saved website shortcuts, including internationalized hostnames, and decodes search queries and local file URLs.

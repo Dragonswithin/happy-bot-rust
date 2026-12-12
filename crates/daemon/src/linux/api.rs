@@ -1,0 +1,132 @@
+//! Common HTTP boundary for additional authenticated assistant services.
+use super::{Session, reply};
+use axum::{
+    body::{Body, to_bytes},
+    http::{Method, Request, Response, StatusCode},
+};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+pub(super) struct Input {
+    pub method: Method,
+    pub path: String,
+    pub query: BTreeMap<String, String>,
+    pub body: Value,
+}
+impl Input {
+    pub fn arg(&self, key: &str) -> &str {
+        self.body[key]
+            .as_str()
+            .or_else(|| self.query.get(key).map(String::as_str))
+            .unwrap_or_default()
+    }
+    pub fn flag(&self, key: &str) -> bool {
+        self.body[key] == true
+            || self
+                .query
+                .get(key)
+                .is_some_and(|s| matches!(s.as_str(), "true" | "1" | "yes"))
+    }
+    async fn read(req: Request<Body>) -> Result<Self> {
+        let (parts, body) = req.into_parts();
+        let mut query = BTreeMap::new();
+        for (key, value) in url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes())
+        {
+            query.entry(key.into_owned()).or_insert(value.into_owned());
+        }
+        let payload = if parts.method == Method::GET {
+            json!({})
+        } else {
+            let bytes =
+                tokio::time::timeout(Duration::from_secs(8), to_bytes(body, 8 * 1024 * 1024))
+                    .await
+                    .map_err(|_| Fault::invalid("Request body timed out."))?
+                    .map_err(|_| Fault::invalid("Cannot read the request or it is too large."))?;
+            serde_json::from_slice::<Value>(&bytes)
+                .ok()
+                .filter(Value::is_object)
+                .ok_or_else(|| Fault::invalid("A JSON object is required."))?
+        };
+        Ok(Self {
+            method: parts.method,
+            path: parts.uri.path().into(),
+            query,
+            body: payload,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Fault {
+    pub code: &'static str,
+    pub message: String,
+}
+pub(super) type Result<T = Value> = std::result::Result<T, Fault>;
+impl Fault {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+    pub fn invalid(msg: impl Into<String>) -> Self {
+        Self::new("invalid", msg)
+    }
+    pub fn denied(msg: impl Into<String>) -> Self {
+        Self::new("denied", msg)
+    }
+    pub fn failed(msg: impl Into<String>) -> Self {
+        Self::new("failed", msg)
+    }
+    pub fn missing(msg: impl Into<String>) -> Self {
+        Self::new("not_found", msg)
+    }
+    pub fn response(self) -> Response<Body> {
+        let status = match self.code {
+            "unknown" => {
+                return reply(
+                    StatusCode::NOT_FOUND,
+                    happy_bot_core::error("unknown endpoint"),
+                );
+            }
+            "missing" | "not_found" => StatusCode::NOT_FOUND,
+            "denied" | "local_only" | "private" => StatusCode::FORBIDDEN,
+            "conflict" | "busy" | "budget" | "not_configured" => StatusCode::CONFLICT,
+            "failed" | "storage" => StatusCode::UNPROCESSABLE_ENTITY,
+            "unavailable" => StatusCode::SERVICE_UNAVAILABLE,
+            "timeout" => StatusCode::GATEWAY_TIMEOUT,
+            _ => StatusCode::BAD_REQUEST,
+        };
+        reply(
+            status,
+            json!({"ok":false,"code":self.code,"error":self.message}),
+        )
+    }
+}
+pub(super) fn ok() -> Value {
+    json!({"ok":true})
+}
+pub(super) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    static POOL: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(12);
+    super::bounded(&POOL, Duration::from_secs(30), f)
+        .await
+        .map_err(|e| Fault::new("unavailable", e))?
+}
+pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body> {
+    let r = match Input::read(req).await {
+        Ok(input) => input,
+        Err(e) => return e.response(),
+    };
+    let result = match (r.method.as_str(), r.path.as_str()) {
+        ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
+            blocking(move || super::preferences::route(&s, &r)).await
+        }
+        _ => Err(Fault::new("unknown", "unknown endpoint")),
+    };
+    match result {
+        Ok(body) => reply(StatusCode::OK, body),
+        Err(e) => e.response(),
+    }
+}

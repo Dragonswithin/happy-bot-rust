@@ -8,7 +8,10 @@
 //! Tokio's blocking pool. Startup errors propagate to main. On SIGTERM or Ctrl-C the server
 //! drains requests, then drops the runtime guard to remove matching files owned by this run.
 mod actions;
+mod api;
+mod preferences;
 mod search;
+mod store;
 use axum::{
     Router,
     body::Body,
@@ -18,7 +21,7 @@ use axum::{
     response::IntoResponse,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use happy_bot_core::{SCHEMA, SessionState, Settings, error};
+use happy_bot_core::{SCHEMA, SessionState, error};
 use happy_bot_platform::{self as platform, DesktopPlatform, Native};
 use serde::Serialize;
 use std::{env, future::IntoFuture, net::Ipv4Addr, path::Path, sync::Arc, time::Duration};
@@ -28,7 +31,7 @@ use tokio::{sync::Semaphore, time::timeout};
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Session {
-    settings: std::result::Result<Settings, String>,
+    settings: std::result::Result<preferences::Profile, String>,
     state: SessionState,
     token: String,
     hosts: [String; 2],
@@ -136,6 +139,12 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
         );
     }
     if !health && (req.method() != Method::GET || req.uri().path() != "/settings") {
+        if !matches!(
+            (req.method().as_str(), req.uri().path()),
+            ("GET", "/search" | "/quick" | "/quick/recent") | ("POST", "/open" | "/quick/activate")
+        ) {
+            return api::route(s, req).await;
+        }
         return match actions::route(s, req).await {
             Ok(value) => reply(StatusCode::OK, value),
             Err(issue) => problem(issue),
@@ -147,7 +156,7 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
         &SETTINGS_READS
     };
     let result = bounded(pool, Duration::from_secs(2), move || {
-        let settings = s.settings.as_ref().expect("validated snapshot");
+        let settings = s.settings();
         if health {
             let mut state = s.state.clone();
             state.root_broker = platform::broker();
@@ -223,7 +232,7 @@ async fn serve() -> Result<()> {
     let mut runtime = crate::runtime::Published::open(platform::runtime_root())?;
     let config = platform::config_root().join(Path::new("happy-bot/config.json"));
     let settings = bounded(&SETTINGS_READS, Duration::from_secs(3), move || {
-        Settings::load(&config, &platform::home())
+        preferences::Profile::load(&config, &platform::home())
     })
     .await
     .unwrap_or_else(|err| Err(format!("could not read config.json: {err}")));
@@ -316,7 +325,7 @@ mod tests {
             );
         let home = tempfile::tempdir().unwrap();
         let session = Session {
-            settings: Settings::load(&home.path().join("config.json"), home.path()),
+            settings: preferences::Profile::load(&home.path().join("config.json"), home.path()),
             recent: Default::default(),
             hosts: [addr.to_string(), format!("localhost:{}", addr.port())],
             token: "test".into(),

@@ -68,9 +68,7 @@ async fn open(s: &Session, request: Open) -> Outcome<Value> {
     .await
     .map_err(|_| BUSY)??;
     launch(cmd).await?;
-    if s.settings
-        .as_ref()
-        .is_ok_and(|cfg| cfg.value.history_days > 0)
+    if s.settings().value.history_days > 0
         && let Ok(mut recent) = s.recent.lock()
     {
         recent.retain(|item| item.location != hit.location);
@@ -91,13 +89,7 @@ async fn activate(s: &Session, request: Activate) -> Outcome<Value> {
         )
         .await?;
     } else {
-        let folders = s
-            .settings
-            .as_ref()
-            .expect("validated snapshot")
-            .value
-            .folders
-            .clone();
+        let folders = s.settings().value.folders.clone();
         let cmd = bounded(&OPENS, WAIT, move || quick::activate(&action, &folders))
             .await
             .map_err(|_| BUSY)??;

@@ -106,7 +106,7 @@ fn contains_header(text: &str, header: &str) -> bool {
         })
 }
 
-fn private(text: &str, config: &Config, token: &str, include_facts: bool) -> bool {
+pub(super) fn private(text: &str, config: &Config, token: &str, include_facts: bool) -> bool {
     let credentials = [
         token,
         &config.voice.api_key,
@@ -151,7 +151,7 @@ fn private_arguments(value: &Value, sensitive: &impl Fn(&str) -> bool) -> bool {
 }
 
 async fn find(session: Arc<Session>, text: String, limit: usize) -> Outcome<Vec<Hit>> {
-    let config = &session.settings.as_ref().expect("validated session").value;
+    let config = &session.settings().value;
     let source = Source::files(config)?;
     let limit = source.limit(limit);
     let candidates = match source.backend {
