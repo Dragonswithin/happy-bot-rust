@@ -1,0 +1,84 @@
+"""CLI setup, redacted backup, validation, private permissions and non-overwrite."""
+import copy
+import json
+from pathlib import Path
+import stat
+import subprocess
+import time
+
+assert Path.home() == Path.cwd() / "home"
+key = "private-key-for-fixture"
+header = "private-header-for-fixture"
+
+
+def run(*args, input_text="", fails=False):
+    result = subprocess.run(["happy-bot", *args], capture_output=True, text=True,
+                            input=input_text, timeout=30)
+    assert key not in result.stdout + result.stderr and header not in result.stdout + result.stderr
+    assert (result.returncode != 0) == fails, (args[0], result.stderr[:180])
+    return result.stdout
+
+
+def cli(*args, **kwargs):
+    data = json.loads(run(*args, **kwargs))
+    assert data.get("ok") is not False, data.get("error")
+    return data
+
+
+settings = cli("settings")["settings"]
+url = settings["models"]["Demo"]["base_url"]
+assert run("endpoint").strip().startswith("http://127.0.0.1:")
+assert cli("model", "probe", url)["models"][0]["id"] == "demo"
+cli("model", "add", "Extra", "--url", url, "--header", "x-fixture=" + header,
+    "--key-stdin", "--vision", input_text=key + "\n")
+assert cli("model", "list")["active_model"] == "Extra"
+assert cli("model", "test", "Extra")["answers"]
+assert cli("model", "check", "Demo")["models"][0]["name"] == "Demo"
+cli("model", "use", "Demo")
+cli("policy", "everything")
+assert cli("policy")["approval_policy"] == "everything"
+folder = str(Path.home() / "Media")
+cli("folders", "Videos", folder)
+assert cli("folders")["folders"]["Videos"] == folder
+cli("folders", "Videos", "default")
+report = run("doctor", fails=True)
+assert "AI model" in report and "File search" in report and "Typing into other apps" in report
+run("ask", "--model", "Demo", "A private backup test")
+row = cli("history")["conversations"][0]
+assert cli("history", row["id"])
+backup = Path("backup.json")
+summary = cli("export", str(backup))
+assert stat.S_IMODE(backup.stat().st_mode) == 0o600 and summary["conversations"] > 0
+assert key not in backup.read_text() and header not in backup.read_text()
+run("export", str(backup), fails=True)
+doc = json.loads(backup.read_text())
+assert doc["format"] == "happy-bot-export" and doc["version"] == 1
+doc["conversations"][0]["title"] = "Should never replace existing records"
+item = copy.deepcopy(doc["conversations"][0])
+item.update(id="testImport", updated=time.time(), title="A second chat")
+doc["conversations"].append(item)
+copyfile = Path("second.json")
+copyfile.write_text(json.dumps(doc))
+assert cli("import", str(copyfile))["conversations_added"] == 1
+assert cli("import", str(copyfile))["conversations_added"] == 0
+assert "Should never replace" not in run("history")
+assert "A second chat" in run("history")
+assert stat.S_IMODE(Path("data/happy-bot/conversations/testImport.json").stat().st_mode) == 0o600
+stored = json.loads(Path("config/happy-bot/config.json").read_text())
+assert stored["models"]["Extra"]["api_key"] == key
+assert stored["models"]["Extra"]["headers"]["x-fixture"] == header
+doc["settings"]["approval_policy"] = "danger"
+item.update(id="../escape")
+copyfile.write_text(json.dumps(doc))
+run("import", str(copyfile), fails=True)
+assert cli("policy")["approval_policy"] == "everything"
+assert not Path("data/happy-bot/escape.json").exists()
+item.update(id="doNotKeep")
+doc["settings"]["approval_policy"] = "invalid"
+copyfile.write_text(json.dumps(doc))
+run("import", str(copyfile), fails=True)
+assert not Path("data/happy-bot/conversations/doNotKeep.json").exists()
+cli("model", "remove", "Extra")
+cli("policy", settings["approval_policy"])
+assert "Extra" not in cli("model", "list")["models"]
+print("PASS CLI management, diagnostics, private backup, validation, rollback and preserved keys")

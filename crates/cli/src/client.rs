@@ -14,6 +14,9 @@ pub struct Client {
 }
 
 impl Client {
+    pub fn endpoint(&self) -> &str {
+        &self.state.base_url
+    }
     pub fn discover(configured: Option<&str>) -> Result<Self> {
         let override_url = env::var("HAPPY_BOT_DAEMON_URL").ok();
         let url = configured.or(override_url.as_deref());
@@ -179,7 +182,11 @@ impl Client {
         let bytes = reply
             .body_mut()
             .with_config()
-            .limit(32 * 1024 * 1024)
+            .limit(if path == "/export" {
+                128 * 1024 * 1024
+            } else {
+                32 * 1024 * 1024
+            })
             .read_to_vec()?;
         let value: Value = serde_json::from_slice(&bytes)?;
         if !reply.status().is_success() && value["ok"] != false {

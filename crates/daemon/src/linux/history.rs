@@ -6,6 +6,8 @@ use super::{
     api::{self, Fault, Input, Result},
     platform, store,
 };
+mod backup;
+pub(super) use backup::transfer;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -89,7 +91,13 @@ impl Chat {
             .map_err(|_| store::storage())?
             .ok_or_else(missing)?;
         let chat: Self = serde_json::from_slice(&data).map_err(|_| store::storage())?;
-        if chat.id != id
+        chat.validate(id)?;
+        Ok(chat)
+    }
+    fn validate(&self, id: &str) -> Result<()> {
+        let chat = self;
+        if !valid_id(id)
+            || chat.id != id
             || chat.version != 1
             || !chat.events.iter().all(Value::is_object)
             || !chat.messages.iter().all(|m| {
@@ -101,7 +109,7 @@ impl Chat {
         {
             return Err(store::storage());
         }
-        Ok(chat)
+        Ok(())
     }
     fn save(&self) -> Result<()> {
         store::save(

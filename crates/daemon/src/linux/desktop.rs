@@ -152,7 +152,7 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
     }
 }
 
-async fn plasma(change: &str) -> Result<Vec<Value>> {
+pub(super) async fn plasma(change: &str) -> Result<Vec<Value>> {
     let script = format!(
         r#"var out=[];
 panels().forEach(function(p){{p.widgets().forEach(function(w){{

@@ -20,6 +20,7 @@ mod clocks;
 mod context;
 mod controls;
 mod desktop;
+mod doctor;
 mod documents;
 mod downloads;
 mod engine;

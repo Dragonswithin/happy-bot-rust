@@ -1,0 +1,162 @@
+//! An explicit setup check. Lists models and tools without sending a prompt,
+//! invoking a tool, probing an unconfigured hosted endpoint or buying tokens.
+use super::{Session, api::Result, bus, desktop, managed, platform, provider, search, store};
+use serde_json::{Value, json};
+
+fn check(name: &str, ok: bool, detail: &str, fix: &str) -> Value {
+    json!({"name":name,"ok":ok,"detail":detail,"fix":if ok{""}else{fix}})
+}
+pub(super) async fn run(s: &Session) -> Result {
+    let config = s.settings();
+    let c = &config.value;
+    let mut rows = vec![];
+    let test = async {
+        let Some(model) = c.ranked().first().and_then(|n| c.models.get(*n)) else {
+            return Err("No model is chosen.".to_owned());
+        };
+        if c.agent.local_only && !model.private() {
+            return Err("Local Only blocks the chosen service.".to_owned());
+        }
+        managed::ensure(managed::CHAT, &model.base_url)
+            .await
+            .map_err(|e| e.message)?;
+        let result = provider::list(model).await.map_err(|e| e.message)?;
+        let offered = result["models"].as_array();
+        Ok(
+            if offered.is_some_and(|items| {
+                !items.is_empty() && !items.iter().any(|entry| entry["id"] == model.model)
+            }) {
+                "The service answered but did not list the configured model."
+            } else {
+                "The configured model service answered."
+            },
+        )
+    }
+    .await;
+    rows.push(check(
+        "AI model",
+        test.is_ok(),
+        &test.map(str::to_owned).unwrap_or_else(|e| e),
+        "Choose a model in Chat or check the service address and key.",
+    ));
+    let list = search::mcp::servers(s, "").await?;
+    let servers = list["servers"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for entry in servers.iter().filter(|v| v["enabled"] == true) {
+        let error = entry["error"].as_str().unwrap_or_default();
+        let desc = format!("{} tools", entry["tools"].as_array().map_or(0, Vec::len));
+        rows.push(check(
+            &format!("Tool server {}", entry["name"].as_str().unwrap_or_default()),
+            error.is_empty(),
+            if error.is_empty() { &desc } else { error },
+            "Review this connection in Tools.",
+        ));
+    }
+    for (key, title) in [("file_search", "File search"), ("web_search", "Web search")] {
+        let configured = c.roles.get(key);
+        let found = configured.is_some_and(|role| {
+            servers.iter().any(|item| {
+                item["name"] == role.server
+                    && item["tools"]
+                        .as_array()
+                        .is_some_and(|tools| tools.iter().any(|v| v["name"] == role.tool))
+            })
+        });
+        rows.push(check(
+            title,
+            found,
+            if found {
+                "The search tool is available."
+            } else if configured.is_none() {
+                "No search tool is set up."
+            } else {
+                "The selected search tool is unavailable."
+            },
+            "Choose a working source in the setup wizard.",
+        ));
+    }
+    let allowed = store::bytes(
+        &platform::config_root().join("happy-bot/keyboard-portal-token"),
+        16384,
+    )
+    .is_ok_and(|b| b.is_some_and(|t| !t.trim_ascii().is_empty()));
+    rows.push(check(
+        "Typing into other apps",
+        allowed,
+        if allowed {
+            "Permission saved."
+        } else {
+            "Permission has not been saved."
+        },
+        "In Behaviour, allow typing and confirm the desktop prompt.",
+    ));
+    let mut helpers = vec![
+        "gio",
+        "wpctl",
+        "nmcli",
+        "notify-send",
+        "tesseract",
+        "pactl",
+        "pw-record",
+    ];
+    if bus::desktop("KDE") {
+        helpers.extend(["qdbus6", "kreadconfig6", "spectacle", "kdeconnect-cli"]);
+        let widgets = desktop::plasma("").await.unwrap_or_default();
+        rows.push(check(
+            "Panel applet",
+            !widgets.is_empty(),
+            if widgets.is_empty() {
+                "No Happy Bot field was found."
+            } else {
+                "The Happy Bot widget is present."
+            },
+            "Add Happy Bot from the panel widget picker.",
+        ));
+    }
+    if let Some(lib) = &c.library
+        && !lib.server.is_empty()
+    {
+        let count = lib
+            .folders
+            .iter()
+            .filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flatten()
+            .flatten()
+            .filter(|f| f.path().extension().is_some_and(|ext| ext == "zim"))
+            .count();
+        rows.push(check(
+            "Offline library",
+            count > 0,
+            &format!("{count} archives available."),
+            "Choose the archive folder again in Offline library.",
+        ));
+    }
+    let missing = helpers
+        .into_iter()
+        .filter(|p| platform::files::program(p).is_none())
+        .collect::<Vec<_>>();
+    rows.push(check(
+        "Helper programs",
+        missing.is_empty(),
+        &if missing.is_empty() {
+            "All installed.".to_owned()
+        } else {
+            format!("Missing {}", missing.join(", "))
+        },
+        "Install the programs needed for the features you use.",
+    ));
+    let error = &s.state.last_error;
+    rows.push(check(
+        "Background service",
+        error.is_empty(),
+        if error.is_empty() {
+            "No errors recorded."
+        } else {
+            error
+        },
+        "Restart the Happy Bot user service.",
+    ));
+    Ok(json!({"ok":true,"healthy":rows.iter().all(|v|v["ok"]==true),"checks":rows}))
+}

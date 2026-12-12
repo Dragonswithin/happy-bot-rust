@@ -37,11 +37,15 @@ impl Input {
         let payload = if parts.method == Method::GET {
             json!({})
         } else {
-            let bytes =
-                tokio::time::timeout(Duration::from_secs(8), to_bytes(body, 8 * 1024 * 1024))
-                    .await
-                    .map_err(|_| Fault::invalid("Request body timed out."))?
-                    .map_err(|_| Fault::invalid("Cannot read the request or it is too large."))?;
+            let limit = if parts.uri.path() == "/import" {
+                128 * 1024 * 1024
+            } else {
+                8 * 1024 * 1024
+            };
+            let bytes = tokio::time::timeout(Duration::from_secs(8), to_bytes(body, limit))
+                .await
+                .map_err(|_| Fault::invalid("Request body timed out."))?
+                .map_err(|_| Fault::invalid("Cannot read the request or it is too large."))?;
             serde_json::from_slice::<Value>(&bytes)
                 .ok()
                 .filter(Value::is_object)
@@ -126,6 +130,10 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         Err(e) => return e.response(),
     };
     let result = match (r.method.as_str(), r.path.as_str()) {
+        ("GET", "/check") => super::doctor::run(&s).await,
+        ("GET", "/export") | ("POST", "/import") => {
+            blocking(move || super::history::transfer(&s, &r)).await
+        }
         ("GET", "/conversations" | "/conversation")
         | (
             "POST",
