@@ -1007,7 +1007,7 @@ AssistantSurface {
         answers: matchShown ? view.session.startMatch.answers : []
         apps: matchShown ? view.session.startMatch.apps : []
         accent: view.accent
-        onAnswerChosen: hit => view.session.activateQuick(hit)
+        onAnswerChosen: hit => view.resultActivated(hit)
         onEnterChosen: view.acceptField()  // its "Search" or "Do it" button: Enter in the box
         onAppChosen: hit => {
             view.setInput("");

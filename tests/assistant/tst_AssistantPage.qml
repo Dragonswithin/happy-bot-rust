@@ -23,6 +23,24 @@ Item {
             page.setInput("")
             page.takeFocus()
         }
+        function test_calculate() {
+            session.startFinding("calculate")
+            page.setInput("2+2*3")
+            page.acceptField()
+            tryVerify(() => session.recentAnswers.length === 1)
+            compare(session.recentAnswers[0].title, "= 8")
+            compare(session.recentAnswers[0].action.target, "8")
+            compare(session.hits.length, 1)
+            page.setInput("euro sign")
+            page.acceptField()
+            tryVerify(() => session.recentAnswers.length === 2)
+            compare(session.recentAnswers[0].glyph, "€")
+            compare(session.recentAnswers[0].action.type, "character")
+            page.acceptField()
+            compare(session.recentAnswers.length, 2)
+            compare(session.entries.count, 0)
+            session.stopFinding()
+        }
         function test_clickChoice() {
             page.ask("Offer choices")
             tryCompare(session, "busy", false, 6000)
