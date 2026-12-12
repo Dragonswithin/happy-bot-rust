@@ -36,7 +36,12 @@ struct Activate {
     action: Action,
 }
 
-pub(super) async fn launch(cmd: Command) -> Outcome<()> {
+pub(super) async fn launch(mut cmd: Command) -> Outcome<()> {
+    if let Ok(token) = super::runner::ACTIVATION.try_with(String::clone)
+        && !token.is_empty()
+    {
+        cmd.env("XDG_ACTIVATION_TOKEN", token);
+    }
     let failed = Problem::new(
         "unavailable",
         "The desktop application could not open this result.",
@@ -61,6 +66,19 @@ pub(super) async fn launch(cmd: Command) -> Outcome<()> {
     Ok(())
 }
 
+pub(super) async fn open_hit(s: &Session, hit: Hit) -> Outcome<Value> {
+    open(
+        s,
+        Open {
+            id: Some(hit.id),
+            location: hit.location,
+        },
+    )
+    .await
+}
+pub(super) async fn quick_action(s: &Session, action: Action) -> super::api::Result {
+    activate(s, Activate { action }).await
+}
 async fn open(s: &Session, request: Open) -> Outcome<Value> {
     let (cmd, hit) = bounded(&OPENS, WAIT, move || {
         files::opener(&request.location, request.id.as_deref())
@@ -219,15 +237,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> super::api::Re
                 ) {
                     return Err(Problem::invalid("Unknown quick search scope.").into());
                 }
-                if matches!(scope.as_str(), "all" | "start" | "calculate")
-                    && let Some(item) = super::answers::row(&text).await
-                {
-                    return Ok(json!({"ok":true,"query":text,"results":[item]}));
-                }
-                let lookup = text.clone();
-                let results = bounded(&QUICK, WAIT, move || gather(&s, &lookup, &scope))
-                    .await
-                    .map_err(|_| BUSY)?;
+                let results = quick_results(s, text.clone(), scope).await?;
                 return Ok(json!({"ok":true,"query":text,"results":results}));
             }
             "/quick/recent" => {
@@ -276,6 +286,20 @@ fn chats(s: &Session, text: &str, since: f64) -> Vec<Value> {
     }).take(3).map(|v|json!({"kind":"quick","title":v["title"],"subtitle":"Earlier conversation","icon":"view-history","action":{"type":"conversation","target":v["id"]}})).collect()
 }
 
+pub(super) async fn quick_results(
+    s: Arc<Session>,
+    text: String,
+    scope: String,
+) -> Outcome<Vec<Value>> {
+    if matches!(scope.as_str(), "all" | "start" | "calculate")
+        && let Some(item) = super::answers::row(&text).await
+    {
+        return Ok(vec![item]);
+    }
+    bounded(&QUICK, WAIT, move || gather(&s, &text, &scope))
+        .await
+        .map_err(|_| BUSY)
+}
 fn gather(s: &Session, text: &str, scope: &str) -> Vec<Value> {
     let mut out = if matches!(scope, "all" | "calculate" | "start") {
         super::characters::find(text)

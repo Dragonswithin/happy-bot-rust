@@ -33,6 +33,11 @@ if ((start)); then
 fi
 
 # Never take ownership of files from a different installation.
+runner=krunner/dbusplugins/happy-bot.desktop
+if [[ -e "$data/$runner" || -L "$data/$runner" ]]; then
+    [[ -L "$data/$runner" && $(readlink "$data/$runner") == "$store/current/share/$runner" ]] ||
+        fail "Another installation owns $data/$runner. Preserve it before switching."
+fi
 package=share/plasma/plasmoids/$id
 destinations=("$prefix/bin/happy-bot" "$prefix/bin/happy-bot-daemon" "$prefix/bin/happy-bot-app"
               "$data/applications/$id.desktop" "$data/plasma/plasmoids/$id"
@@ -116,6 +121,13 @@ switch_release() {
     mv -Tf "$tmp" "$service"
     ln -s "$release" "$stage/current"
     mv -Tf "$stage/current" "$store/current"
+    # Older releases predate the optional KRunner plugin. Keep them bootable.
+    if [[ -f "$store/$release/share/$runner" ]]; then
+        mkdir -p "$(dirname "$data/$runner")"
+        [[ -L "$data/$runner" ]] || ln -s "$store/current/share/$runner" "$data/$runner"
+    elif [[ -L "$data/$runner" && $(readlink "$data/$runner") == "$store/current/share/$runner" ]]; then
+        unlink "$data/$runner"
+    fi
 }
 for i in "${!destinations[@]}"; do
     path=${destinations[i]}

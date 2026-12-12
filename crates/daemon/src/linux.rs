@@ -32,6 +32,7 @@ mod preferences;
 mod process;
 mod provider;
 mod reminders;
+mod runner;
 mod search;
 mod sounds;
 mod store;
@@ -308,6 +309,9 @@ async fn serve() -> Result<()> {
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));
+        if bus::desktop("KDE") {
+            tokio::spawn(runner::start(session.clone()));
+        }
     }
     let router = application(Router::new(), session);
     let (stop, wait) = tokio::sync::oneshot::channel();

@@ -20,9 +20,9 @@ use std::{
 };
 use tokio::sync::mpsc;
 
-type Events = mpsc::Sender<String>;
+type Events = mpsc::Sender<Value>;
 async fn send(tx: &Events, event: &Value) -> Result<()> {
-    tx.send(format!("data: {event}\n\n"))
+    tx.send(event.clone())
         .await
         .map_err(|_| Fault::new("cancelled", "The client disconnected."))
 }
@@ -358,6 +358,7 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     drop(tx);
     drop(turn.tx);
     if !ephemeral
+        && !r.flag("notify")
         && terminal["stop"] == "answered"
         && config.agent.notify_after_seconds > 0
         && started.elapsed().as_secs() >= config.agent.notify_after_seconds as u64
@@ -386,15 +387,63 @@ fn close_pending(chat: &mut Chat) {
     let missing=chat.messages[index]["tool_calls"].as_array().into_iter().flatten().filter(|c|!chat.messages[index+1..].iter().any(|m|m["tool_call_id"]==c["id"])).map(|c|json!({"role":"tool","text":"Interrupted. Check the state before trying again.","tool_call_id":c["id"]})).collect::<Vec<_>>();
     chat.messages.extend(missing);
 }
-pub(super) fn ask(session: Arc<Session>, r: Input) -> Response<Body> {
-    let (tx, rx) = mpsc::channel::<String>(64);
+fn events(session: Arc<Session>, r: Input) -> mpsc::Receiver<Value> {
+    let (tx, rx) = mpsc::channel(64);
     tokio::spawn(async move {
         if let Err(e) = serve(session, r, tx.clone()).await {
             let _ = send(&tx, &error(e, "")).await;
         }
     });
+    rx
+}
+
+/// An explicit KRunner Ask or a saved routine has no interactive approval UI.
+/// Keep the ordinary provider and cost rules and decline every confirmation.
+pub(super) async fn background(session: Arc<Session>, body: Value) -> Result<String> {
+    let mut events = events(
+        session.clone(),
+        Input {
+            method: axum::http::Method::POST,
+            path: "/ask".into(),
+            query: Default::default(),
+            body,
+        },
+    );
+    let mut text = String::new();
+    while let Some(event) = events.recv().await {
+        match event["type"].as_str().unwrap_or_default() {
+            "text_delta" => text.push_str(event["text"].as_str().unwrap_or_default()),
+            "approval_required" => {
+                let _ = session.gate.resolve(&Input {
+                    method: axum::http::Method::POST,
+                    path: "/approve".into(),
+                    query: Default::default(),
+                    body: json!({"id":event["id"],"decision":"deny"}),
+                });
+            }
+            "error" => {
+                return Err(Fault::failed(
+                    event["message"]
+                        .as_str()
+                        .unwrap_or("Request failed.")
+                        .to_owned(),
+                ));
+            }
+            _ => {}
+        }
+    }
+    if text.trim().is_empty() {
+        return Err(Fault::failed("The assistant did not provide a response."));
+    }
+    Ok(text)
+}
+
+pub(super) fn ask(session: Arc<Session>, r: Input) -> Response<Body> {
+    let rx = events(session, r);
     let body = Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move {
-        rx.recv().await.map(|v| (Ok::<_, Infallible>(v), rx))
+        rx.recv()
+            .await
+            .map(|v| (Ok::<_, Infallible>(format!("data: {v}\n\n")), rx))
     }));
     Response::builder()
         .header("content-type", "text/event-stream; charset=utf-8")

@@ -35,12 +35,19 @@ printf 'other icon\n' > "$icon"
 if "$installer" --from-build --no-start 2>/dev/null; then exit 1; fi
 grep -qx 'other icon' "$icon"
 unlink "$icon"
+runner=$XDG_DATA_HOME/krunner/dbusplugins/happy-bot.desktop
+mkdir -p "$(dirname "$runner")"
+printf 'other runner\n' > "$runner"
+if "$installer" --from-build --no-start 2>/dev/null; then exit 1; fi
+grep -qx 'other runner' "$runner"
+unlink "$runner"
 mkdir -p "$XDG_CONFIG_HOME/systemd/user"
 old=$XDG_CONFIG_HOME/systemd/user/app-io.github.dragonswithin.happybot.service
 touch "$old"
 if "$installer" --from-build --no-start 2>/dev/null; then exit 1; fi
 unlink "$old"
 "$installer" --from-build --no-start
+cmp /build/desktop/share/krunner/dbusplugins/happy-bot.desktop "$runner"
 first=$(readlink "$store/current")
 "$installer" --from-build --no-start
 [[ $(readlink "$store/current") == "$first" && ! -L "$store/previous" ]]
