@@ -1,10 +1,14 @@
 # Happy Bot on Linux and Windows
 
+This document describes the target architecture. Only the Stage 1 read path is present today.
+See the [review](REVIEW.md) for current limitations, the [roadmap](ROADMAP.md) for work in
+order and the [verification record](VERIFICATION.md) for tested combinations.
+
 One desktop-session daemon owns the user's configuration and exposes authenticated HTTP on IPv4 loopback. The panel, application and CLI are clients. Model aliases, endpoints and tools belong to the user's settings. Reading status never starts an engine, contacts a provider, starts an MCP child or modifies settings.
 
 ## Interface
 
-The Plasma panel keeps a small QML applet for inline input, focus negotiation, an anchored popup and KDE styling. Other desktops expose the shared application from a tray icon and global shortcut. Package session tools and surfaces together.
+The Plasma panel keeps a small QML applet for inline input, focus negotiation, an anchored popup and KDE styling. Other desktops expose the shared application from a tray icon and global shortcut where available. The [Linux support plan](ROADMAP.md#linux-support-targets) proposes a direct application-menu launch path even when both integrations are unavailable. Package session tools and surfaces together.
 
 ### Native mode and the toolkit decision
 
@@ -62,11 +66,13 @@ For the native UI acceptance test, disconnect the only display, wait several sec
 
 ## Parity evidence
 
-Each row names a Rust integration scenario for the owning phase. Use a controlled provider and seeded tool fixtures for deterministic checks. Repeat the real action in an isolated installed desktop for release acceptance.
+Each row names a planned Rust integration scenario for the owning phase. None of these scenarios runs in the current Rust suite. Use a controlled provider and seeded tool fixtures for deterministic checks. Repeat the real action in an isolated installed desktop for release acceptance.
+
+The original instant-search specification used Down then Enter to open and plain Enter to ask. The current KDE bar preselects the first hit and Enter opens the selection. Confirm the keyboard and no-hit behavior before freezing the test. [Finding R10](REVIEW.md) records both sources.
 
 | Panel request and Python reference | Rust scenario and independently observed result | Stage |
 |---|---|---|
-| tax return 2025 pdf (gate.files.instant-results) | instant_file_open: matching index IDs while typing, zero model calls, Down/Enter or click opens selected file, plain Enter submits | 2 |
+| tax return 2025 pdf (gate.files.instant-results) | `instant_file_open` checks matching index IDs, zero model calls while typing, keyboard selection and a verified file open. Enter behavior is pending confirmation. | 2 |
 | Find the fence quote notes (gate.files.find-notes) | agent_file_search: configured index invoked and returned file opens | 3 |
 | News today about X (gate.web.news) | web_answer: configured search invoked and result links retained | 3 |
 | Firefox left, Konsole right (gate.windows.left-and-right) | tile_windows: read both window rectangles back | 4 |
@@ -85,7 +91,7 @@ Port ASSISTANT-TESTS inventory IDs, tool mappings, fixture seeds, variants and g
 | quick / full | Parameterized assistant integration runner takes case, area, variant, router or pinned model, and fixture seed. Keep offered schemas, tool results, and observed state separate. |
 | measure | Repeated-fixture runner records per-request and per-tool rates, response latency and the first failing turn. A blocked run stays incomplete. |
 | guest gate | Disposable guest driver invokes the Rust daemon over its normal client API. Carry forward the independent probes from gate_cases, gate_desktop_cases and gate_probe. |
-| app | Cargo tests plus the Plasma panel smoke cover auth, field focus, instant results and open. The shared UI adds native focus and theme tests when ported. |
+| app | The current Plasma smoke covers authenticated reads and simulated shortcut recovery. Add actual panel focus, instant results and open, plus native focus and theme tests in the shared UI. |
 | handoff / device | Opt-in configured helper and physical-device tests use synthetic facts, receipts and device readback. Report unavailable devices separately. |
 | resume / continue-matrix | Persistence tests freeze the source and fixture seed, keep the original failure, and link each retry to its build. |
 
