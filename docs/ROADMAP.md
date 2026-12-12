@@ -174,18 +174,20 @@ rendering and packaging. Review the distribution terms described in the
 
 ## Linux support targets
 
-These are proposed targets. An entry in this table means the team should test it. Current results
-are limited to the [verification record](VERIFICATION.md). Test representative pairs first and
-expand according to actual differences in packaging, services, compositor and permissions.
+**Linux desktop support is Wayland-only.** Prioritize Plasma and GNOME, keep Sway in the
+development checks to catch KDE assumptions, then test COSMIC and Hyprland. Use the
+[Wayland desktop plan](WAYLAND.md) to track the shared search window, panel or launcher,
+global shortcuts and window control independently on every compositor. X11 sessions and
+Xwayland fallback are out of scope. No desktop has passed the full release gate yet.
 
 | Environment | First representative combinations | What must work or degrade clearly |
 |---|---|---|
-| Plasma 6 | Fedora KDE, Kubuntu, openSUSE, Arch or CachyOS on Wayland, plus X11 where offered | Field beside launcher, anchored popup, keyboard, KWin features, Baloo, panel restart, floating app and display recovery |
-| GNOME | Ubuntu, Fedora Workstation and Debian on Wayland | Fresh launch without a tray extension, setup, shortcut grant and denial, search with no KDE software, open and notifications |
-| Cinnamon | Linux Mint on X11, Wayland where available | Desktop menu, focus, optional tray, defaults, existing index and session restart |
-| Xfce and MATE | Xubuntu or Debian Xfce, Mint or Ubuntu MATE on X11 | Lightweight session, missing portal backend, clipboard, startup and keyboard access |
-| LXQt | Lubuntu on its shipped session | Qt without Plasma, no KWin assumption, file and URI launch, notification and scaling checks |
-| Other compositors | Sway or another wlroots session, COSMIC, a session without a systemd user manager | No tray or shortcut, no layer shell, denied input, no KDE services, explicit app activation and clean logout |
+| Plasma 6 / KWin | Fedora KDE, Kubuntu, openSUSE, Arch or CachyOS | Field beside launcher, anchored popup, keyboard, KWin features, Baloo, panel restart, floating app and display recovery |
+| GNOME / Mutter | Ubuntu, Fedora Workstation and Debian | Fresh launch without an extension, setup, shortcut grant and denial, search with no KDE software, open and notifications |
+| Sway | A minimal wlroots session, including a host without a systemd user manager | Detect KDE dependencies, missing portals, absent panel, keyboard focus and direct app activation |
+| COSMIC / cosmic-comp | Pop!_OS or another COSMIC session | Launcher and panel, shortcuts, scale changes and available window controls |
+| Hyprland | A tiling Wayland session with and without a bar | Focus and workspace changes, activation, shortcut conflicts and unavailable window controls |
+| Additional desktops | Cinnamon, LXQt, Xfce and MATE only where a usable native Wayland session is available | Desktop menu, file opening, clipboard, focus, missing services and restart |
 | Packaging variants | Debian and Ubuntu LTS families, Fedora and an enterprise-compatible RPM family, openSUSE Leap and Tumbleweed, Arch derivatives, an immutable host | Native libraries, runtime paths, service activation, missing helpers, update, migration and rollback |
 
 Prioritize x86-64 first given the evidence available. Add ARM64 build and device checks before

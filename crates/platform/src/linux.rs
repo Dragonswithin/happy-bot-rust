@@ -67,10 +67,10 @@ pub struct Native;
 impl DesktopPlatform for Native {
     fn installed_backend(&self, cap: Capability) -> Option<&'static str> {
         let names: &[&str] = match cap {
-            Capability::WindowControl => &["kwin_wayland", "kwin_x11"],
+            Capability::WindowControl => &["kwin_wayland"],
             Capability::DesktopSettings => &["kwriteconfig6", "wpctl"],
             Capability::Notifications => &["notify-send"],
-            Capability::Clipboard => &["wl-paste", "xclip"],
+            Capability::Clipboard => &["wl-paste"],
             Capability::FileSearch => &["baloosearch6", "plocate"],
             Capability::Packages => &["apt", "dnf", "zypper", "pacman", "flatpak"],
             Capability::SessionService => &["systemctl"],

@@ -8,6 +8,12 @@ One desktop-session daemon owns the user's configuration and exposes authenticat
 
 ## Interface
 
+The Linux UI requires native Wayland. One search window serves Plasma, GNOME, Sway, COSMIC
+and Hyprland. Prioritize Plasma and GNOME. Exercise Sway throughout development, then verify
+COSMIC and Hyprland separately. The [desktop test plan](WAYLAND.md) tracks panel or launcher
+integration, shortcuts and window control per compositor. Keep these adapters optional and
+the session service independent of display access.
+
 The Plasma panel keeps a small QML applet for inline input, focus negotiation, an anchored popup and KDE styling. Other desktops expose the shared application from a tray icon and global shortcut where available. The [Linux support plan](ROADMAP.md#linux-support-targets) proposes a direct application-menu launch path even when both integrations are unavailable. Package session tools and surfaces together.
 
 ### Native mode and the toolkit decision
@@ -25,7 +31,7 @@ One platform crate owns OS-dependent discovery and actions. The core knows JSON 
 | Window control | KWin scripting, AT-SPI and consented input portal | Win32 windows and UI Automation |
 | Desktop settings | KDE settings, PipeWire, NetworkManager, KScreen, with independent backend detection | Settings APIs and endpoint volume |
 | Notifications | Desktop notifications over the session bus | Windows notifications |
-| Clipboard | Desktop clipboard and available Wayland/X11 integration | Win32 clipboard |
+| Clipboard | Desktop clipboard through Wayland integration | Win32 clipboard |
 | File search | Configured index via MCP, Baloo or existing plocate database | Configured index or Windows Search |
 | Packages | Detect apt, dnf, zypper, pacman and Flatpak independently | winget |
 | Background service | Logged-in user's service manager | Per-user logon startup |
