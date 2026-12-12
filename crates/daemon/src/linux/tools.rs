@@ -18,7 +18,7 @@ use std::sync::LazyLock;
 static CATALOG: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("tools/catalog.json")).expect("bundled tool catalog")
 });
-fn enabled(c: &Config, name: &str) -> bool {
+pub(super) fn enabled(c: &Config, name: &str) -> bool {
     let group = CATALOG[name]["group"].as_str().unwrap_or_default();
     !c.agent
         .disabled_tool_groups
@@ -42,6 +42,7 @@ pub(super) fn registry(
         let mut alias = name.as_str();
         match name.as_str() {
             "calculate" => (),
+            n if super::controls::NAMES.contains(&n) || super::reminders::NAMES.contains(&n) => (),
             "ask_user" | "suggest_next" if buttons && !dry => (),
             "delegate_to_model" if !candidates.is_empty() && !dry => {
                 args["properties"]["model"]["enum"] = json!(candidates);
@@ -156,6 +157,10 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
         )
         .await?
         .into()),
+        n if super::controls::NAMES.contains(&n) => {
+            Ok(super::controls::run(&turn.session, n, args).await?.into())
+        }
+        n if super::reminders::NAMES.contains(&n) => Ok(super::reminders::run(n, args)?.into()),
         "select_workspace" => {
             turn.chat.workspace = workspace(required(args, "folder")?)?;
             Ok(format!("Project folder for this chat: {}", turn.chat.workspace).into())
@@ -234,6 +239,7 @@ fn summary(name: &str, args: &Value) -> String {
         "about",
         "title",
         "message",
+        "action",
         "expression",
         "text",
     ]
@@ -254,7 +260,11 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         let config = &settings.value;
         let info = &CATALOG[catalog_name(name)];
         let spec = specs.iter().find(|s| s["name"] == name);
-        let risk = info["risk"].as_str().unwrap_or("danger");
+        let risk = if super::controls::danger(name, args) {
+            "danger"
+        } else {
+            info["risk"].as_str().unwrap_or("danger")
+        };
         let private = search::private_arguments(call, &|s| {
             search::private(s, config, &turn.session.token, false)
         });

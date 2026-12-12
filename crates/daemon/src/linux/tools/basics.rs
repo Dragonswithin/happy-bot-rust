@@ -257,14 +257,10 @@ pub(super) async fn run(turn: &Turn, name: &str, args: &Value) -> Result<Answer>
             )
             .await?
         }
-        "recent_activity" => json!(
-            permissions::activity()?
-                .into_iter()
-                .rev()
-                .take(limit(args, "limit", 20, 100))
-                .collect::<Vec<_>>()
-        )
-        .to_string(),
+        "recent_activity" => {
+            let n = limit(args, "limit", 20, 100);
+            json!({"activity":permissions::activity()?.into_iter().rev().take(n).collect::<Vec<_>>(),"undo":super::super::undo::recent(n)?}).to_string()
+        }
         "tool_usage" => {
             let mut counts = std::collections::BTreeMap::new();
             for entry in permissions::activity()? {

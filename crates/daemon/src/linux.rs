@@ -14,8 +14,10 @@ mod api;
 mod assistant;
 mod attachments;
 mod browsers;
+mod bus;
 mod characters;
 mod context;
+mod controls;
 mod desktop;
 mod engine;
 mod history;
@@ -26,10 +28,13 @@ mod permissions;
 mod preferences;
 mod process;
 mod provider;
+mod reminders;
 mod search;
+mod sounds;
 mod store;
 mod system;
 mod tools;
+mod undo;
 mod web;
 use axum::{
     Router,
@@ -128,19 +133,19 @@ async fn bounded<T: Send + 'static>(
         .map_err(|_| "read failed")
 }
 
-fn problem(issue: happy_bot_core::search::Problem) -> Response<Body> {
+fn problem(issue: api::Fault) -> Response<Body> {
     let status = match issue.code {
         "unknown" => return reply(StatusCode::NOT_FOUND, error("unknown endpoint")),
         "invalid" => StatusCode::BAD_REQUEST,
         "disabled" | "not_configured" => StatusCode::CONFLICT,
-        "not_allowed" | "local_only" | "private" => StatusCode::FORBIDDEN,
+        "not_allowed" | "denied" | "local_only" | "private" => StatusCode::FORBIDDEN,
         "timeout" => StatusCode::GATEWAY_TIMEOUT,
         "busy" | "unavailable" => StatusCode::SERVICE_UNAVAILABLE,
         _ => StatusCode::BAD_GATEWAY,
     };
     reply(
         status,
-        serde_json::json!({"ok":false,"code":issue.code,"error":issue.error}),
+        serde_json::json!({"ok":false,"code":issue.code,"error":issue.message}),
     )
 }
 async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl IntoResponse {
@@ -294,7 +299,8 @@ async fn serve() -> Result<()> {
     runtime.write("daemon.json", &serde_json::to_vec_pretty(&session.state)?)?;
     let session = Arc::new(session);
     if session.settings.is_ok() {
-        session.monitor.icon.start()
+        session.monitor.icon.start();
+        tokio::spawn(reminders::watch(session.clone()));
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));

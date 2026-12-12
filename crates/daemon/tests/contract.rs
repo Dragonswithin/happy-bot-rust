@@ -30,6 +30,10 @@ fn command(root: &Path, port: &str) -> Command {
     cmd.env_clear()
         .current_dir(root)
         .env("PATH", root.join("bin"))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}/fixture-bus", root.display()),
+        )
         .env("HOME", "/happy-bot-fixture/home")
         .env("LOGNAME", "test-user")
         .env("XDG_RUNTIME_DIR", root.join("runtime"))

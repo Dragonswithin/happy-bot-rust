@@ -334,3 +334,151 @@ fn quick_titles_track_replaced_deleted_and_invalid_chats() {
     fs::remove_file(file).unwrap();
     assert_eq!(d.get("/conversations")["conversations"], json!([]));
 }
+fn utility(root: &TempDir, name: &str, body: &str) {
+    let path = root.path().join("bin").join(name);
+    fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+#[test]
+fn quick_controls_share_approval_undo_and_audit() {
+    let (server, root, mut c) = mock();
+    c["approval_policy"] = json!("changes");
+    utility(
+        &root,
+        "wpctl",
+        r#"
+case "$1" in
+get-volume) level=0.50; if test -f level; then read -r level <level;fi; echo "Volume: $level";;
+set-volume) echo "$3" >level;;
+set-mute) echo "$3" >mute;;
+*) exit 9;;
+esac"#,
+    );
+    utility(
+        &root,
+        "brightnessctl",
+        r#"case "$1" in max) echo 400;; get) echo 100;; *) exit 9;; esac"#,
+    );
+    utility(&root, "wl-copy", r#"/usr/bin/cat >copy"#);
+    let d = launch(root, c);
+    let values = d.get("/quick-settings");
+    assert_eq!(values["volume"]["percent"], 50);
+    assert_eq!(values["brightness"]["percent"], 25);
+    assert!(values["bluetooth"].is_null());
+    assert!(
+        d.get("/quick?scope=files&q=volume%2030")["results"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let hit = d.get("/quick?scope=commands&q=volume%2030")["results"][0].clone();
+    assert_eq!(hit["title"], "Set the volume to 30%");
+    d.post("/quick/activate", json!({"action":hit["action"]}), 200);
+    assert_eq!(
+        fs::read_to_string(d.root.path().join("level")).unwrap(),
+        "0.30\n"
+    );
+    d.post(
+        "/quick-settings/session",
+        json!({"action":"shutdown","confirmed":"true"}),
+        400,
+    );
+    d.post(
+        "/quick-settings",
+        json!({"setting":"volume","value":151}),
+        400,
+    );
+    d.post("/quick-settings", json!({"setting":"mute","value":0}), 400);
+    d.post(
+        "/quick/activate",
+        json!({"action":{"type":"command","target":"lock && echo"}}),
+        400,
+    );
+    let hit = d.get("/quick?scope=calculate&q=6%2A7")["results"][0].clone();
+    d.post("/quick/activate", json!({"action":hit["action"]}), 200);
+    assert_eq!(
+        fs::read_to_string(d.root.path().join("copy")).unwrap(),
+        "42"
+    );
+    let mut stream = ask(&d, json!({"message":"Undo that"}));
+    let (mut s, _) = request(&server);
+    tool(&mut s, "undo_change", json!({}));
+    let e = stream.find(|v| v["type"] == "approval_required").unwrap();
+    d.post("/approve", json!({"id":e["id"],"decision":"allow"}), 200);
+    let (response, _) = request(&server);
+    answer(response, "Done");
+    assert_eq!(stream.last().unwrap()["actions"][0]["outcome"], "done");
+    assert_eq!(d.get("/quick-settings")["volume"]["percent"], 50);
+    let journal = d.root.path().join("runtime/happy-bot/undo.jsonl");
+    assert!(
+        fs::read_to_string(&journal)
+            .unwrap()
+            .contains("\"undone\":true")
+    );
+    d.post("/history/clear", json!({"kind":"activity"}), 200);
+    assert!(!journal.exists());
+    let mut stream = ask(&d, json!({"message":"check shutdown consent"}));
+    let (mut s, _) = request(&server);
+    tool(&mut s, "session_action", json!({"action":"shutdown"}));
+    let e = stream.find(|v| v["type"] == "approval_required").unwrap();
+    assert_eq!(e["risk"], "danger");
+    assert_eq!(e["can_remember"], false);
+    d.post("/approve", json!({"id":e["id"],"decision":"deny"}), 200);
+    assert!(stream.any(|v| v["type"] == "tool_result" && v["ok"] == false))
+}
+
+#[test]
+fn reminder_cancel_restart_delivery_and_sound_preview() {
+    let (_, root, mut c) = mock();
+    c["ui"] = json!({"event_sounds":{"alarm":{"enabled":true,"theme":"rivet"},"open":{"enabled":false,"theme":"rivet"}}});
+    utility(&root, "notify-send", r#"echo "$*" >>notify"#);
+    utility(&root, "pw-play", r#"echo "$*" >>played"#);
+    let cues = root
+        .path()
+        .join("data/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents/sounds/rivet");
+    fs::create_dir_all(&cues).unwrap();
+    for event in ["open", "alarm"] {
+        fs::write(cues.join(format!("{event}.wav")), []).unwrap()
+    }
+    let mut d = launch(root, c);
+    d.post("/sound/play", json!({"event":"open"}), 200);
+    assert!(!d.root.path().join("played").exists());
+    d.post(
+        "/sound/preview",
+        json!({"theme":"rivet","event":"open"}),
+        200,
+    );
+    d.post(
+        "/sound/preview",
+        json!({"theme":"../x","event":"open"}),
+        400,
+    );
+    let action = d.get("/quick?scope=start&q=timer%2010m")["results"][0]["action"].clone();
+    for _ in 0..2 {
+        d.post("/quick/activate", json!({"action":action}), 200);
+    }
+    let first = d.get("/reminders")["reminders"][0].clone();
+    d.post("/reminders/cancel", json!({"id":first["id"]}), 200);
+    d.post("/reminders/cancel", json!({"id":first["id"]}), 400);
+    assert_eq!(
+        d.get("/reminders")["reminders"].as_array().unwrap().len(),
+        1
+    );
+    d.stop();
+    let file = d.root.path().join("data/happy-bot/reminders.json");
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    let mut entries: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    entries[0]["when"] = json!("2020-01-02T00:00:00Z");
+    fs::write(file, entries.to_string()).unwrap();
+    let fresh = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    let start = Instant::now();
+    while fresh.get("/reminders")["reminders"] != json!([]) {
+        assert!(start.elapsed() < Duration::from_secs(4));
+        thread::sleep(Duration::from_millis(10));
+    }
+    let played = fs::read_to_string(fresh.root.path().join("played")).unwrap();
+    assert!(played.contains("/rivet/open.wav") && played.contains("/rivet/alarm.wav"));
+    let notice = fs::read_to_string(fresh.root.path().join("notify")).unwrap();
+    assert_eq!(notice.lines().count(), 1);
+    assert!(notice.contains("Time is up"));
+}

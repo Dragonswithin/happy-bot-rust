@@ -93,7 +93,7 @@ impl Fault {
             "denied" | "local_only" | "private" => StatusCode::FORBIDDEN,
             "conflict" | "busy" | "budget" | "not_configured" => StatusCode::CONFLICT,
             "failed" | "storage" => StatusCode::UNPROCESSABLE_ENTITY,
-            "unavailable" => StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable" | "audio_unavailable" => StatusCode::SERVICE_UNAVAILABLE,
             "timeout" => StatusCode::GATEWAY_TIMEOUT,
             _ => StatusCode::BAD_REQUEST,
         };
@@ -135,6 +135,13 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             | "/history/clear"
             | "/chat/viewing",
         ) => blocking(move || super::history::route(&s, &r)).await,
+        ("GET", "/quick-settings") | ("POST", "/quick-settings" | "/quick-settings/session") => {
+            super::controls::route(&s, &r).await
+        }
+        ("GET", "/reminders") | ("POST", "/reminders/cancel") => {
+            blocking(move || super::reminders::route(&r)).await
+        }
+        ("POST", "/sound/preview" | "/sound/play") => super::sounds::route(&s, &r).await,
         ("POST", "/ask") => return super::assistant::ask(s, r),
         ("POST", "/approve") => s.gate.resolve(&r),
         ("POST", "/attachments/preview") => super::attachments::load(&s, &r.body["paths"])

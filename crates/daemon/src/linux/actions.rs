@@ -77,10 +77,15 @@ async fn open(s: &Session, request: Open) -> Outcome<Value> {
     }
     Ok(json!({"ok":true}))
 }
-async fn activate(s: &Session, request: Activate) -> Outcome<Value> {
+async fn activate(s: &Session, request: Activate) -> super::api::Result {
     let action = request.action;
     if action.target.is_empty() || action.target.len() > 8192 || action.target.contains('\0') {
-        return Err(INVALID);
+        return Err(INVALID.into());
+    }
+    if action.kind == ActionType::Command
+        && let Some(result) = super::controls::activate(s, &action.target).await
+    {
+        return result;
     }
     if matches!(action.kind, ActionType::Copy | ActionType::Character) {
         use tokio::io::AsyncWriteExt;
@@ -182,7 +187,7 @@ async fn recent(s: &Session) -> Outcome<Vec<Hit>> {
     .await
     .map_err(|_| BUSY)
 }
-pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Outcome<Value> {
+pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> super::api::Result {
     let path = req.uri().path();
     if req.method() == Method::GET {
         let params = url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes());
@@ -212,7 +217,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Outcome<Value>
                     scope.as_str(),
                     "all" | "start" | "commands" | "files" | "calculate"
                 ) {
-                    return Err(Problem::invalid("Unknown quick search scope."));
+                    return Err(Problem::invalid("Unknown quick search scope.").into());
                 }
                 if matches!(scope.as_str(), "all" | "start" | "calculate")
                     && let Some(item) = super::answers::row(&text).await
@@ -241,12 +246,14 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Outcome<Value>
             .map_err(|_| INVALID)?
             .map_err(|_| INVALID)?;
         return if is_open {
-            open(&s, serde_json::from_slice(&bytes).map_err(|_| INVALID)?).await
+            open(&s, serde_json::from_slice(&bytes).map_err(|_| INVALID)?)
+                .await
+                .map_err(Into::into)
         } else {
             activate(&s, serde_json::from_slice(&bytes).map_err(|_| INVALID)?).await
         };
     }
-    Err(Problem::new("unknown", "unknown endpoint"))
+    Err(Problem::new("unknown", "unknown endpoint").into())
 }
 
 fn chats(s: &Session, text: &str, since: f64) -> Vec<Value> {
@@ -275,6 +282,11 @@ fn gather(s: &Session, text: &str, scope: &str) -> Vec<Value> {
     } else {
         vec![]
     };
+    if matches!(scope, "all" | "start" | "commands")
+        && let Some(hit) = super::controls::row(text)
+    {
+        out.insert(0, hit)
+    }
     out.extend(quick::gather(text, scope).iter().map(|v| json!(v)));
     if matches!(scope, "all" | "files") && text.chars().count() >= 2 {
         let since = web::revision();

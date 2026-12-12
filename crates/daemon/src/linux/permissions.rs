@@ -62,6 +62,7 @@ pub(super) fn activity() -> Result<Vec<Value>> {
 pub(super) fn clear() -> Result {
     let _guard = AUDIT.lock().map_err(|_| store::storage())?;
     let path = platform::runtime_root().join("actions.jsonl");
+    super::undo::clear()?;
     if path.exists() {
         std::fs::remove_file(path).map_err(|_| store::storage())?;
     }

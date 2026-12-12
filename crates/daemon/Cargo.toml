@@ -23,7 +23,7 @@ futures-util = { version = "0.3", default-features = false, features = ["async-a
 nix = { version = "0.31", features = ["signal", "fs", "user"] }
 ureq = { workspace = true, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 rustix = { version = "1", features = ["param","process"] }
 tempfile.workspace = true
 sha2 = "0.11"
@@ -33,3 +33,4 @@ regex = "1.13.2"
 flate2 = "1.1.11"
 emojis = "0.9.1"
 unicode_names2 = "4.0.0"
+zbus = { version = "5", default-features = false, features = ["tokio"] }
