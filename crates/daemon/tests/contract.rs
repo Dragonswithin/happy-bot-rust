@@ -73,7 +73,11 @@ impl Daemon {
             .unwrap()
     }
     fn get(&self, path: &str) -> Value {
-        let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .timeout_global(Some(Duration::from_secs(4)))
+            .build()
+            .into();
         let mut r = agent
             .get(format!("http://{}{path}", self.addr()))
             .header("Authorization", format!("Bearer {}", self.token))
@@ -111,14 +115,20 @@ impl Daemon {
     }
     fn stop(&mut self) {
         if self.child.try_wait().unwrap().is_none() {
-            assert!(
-                Command::new("kill")
-                    .args(["-TERM", &self.child.id().to_string()])
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-            assert!(self.child.wait().unwrap().success());
+            nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(self.child.id() as i32),
+                nix::sys::signal::Signal::SIGTERM,
+            )
+            .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                if let Some(status) = self.child.try_wait().unwrap() {
+                    assert!(status.success());
+                    break;
+                }
+                assert!(Instant::now() < deadline, "shutdown stalled");
+                thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 }
@@ -173,8 +183,7 @@ fn golden_case(name: &str, f: &Value, reference: &Value, clean: bool) {
         fs::write(&config, f["config"].to_string()).unwrap()
     }
     let original = fs::read(&config).ok();
-    let month = Command::new("date").arg("+%Y-%m").output().unwrap();
-    let month = String::from_utf8(month.stdout).unwrap();
+    let month = happy_bot_platform::local_month().unwrap();
     fs::write(
         root.path().join("data/happy-bot/spend.json"),
         json!({month.trim():{"local":{"cost":1.0}}}).to_string(),
@@ -210,15 +219,7 @@ fn golden_case(name: &str, f: &Value, reference: &Value, clean: bool) {
     let mut health = d.get("/health?from=panel");
     assert_eq!(health["pid"], d.child.id());
     let source = health.as_object_mut().unwrap().remove("settings_source");
-    let uid = Command::new("id").arg("-u").output().unwrap();
-    assert_eq!(
-        health["uid"],
-        String::from_utf8(uid.stdout)
-            .unwrap()
-            .trim()
-            .parse::<u32>()
-            .unwrap()
-    );
+    assert_eq!(health["uid"], happy_bot_platform::uid());
     assert_eq!(health["base_url"], d.state["base_url"]);
     for key in ["pid", "uid", "base_url"] {
         health[key] = json!(format!("${key}"));
@@ -488,34 +489,6 @@ fn cleanup_preserves_replaced_and_modified_files() {
 }
 
 #[test]
-fn blocked_health_read_leaves_settings_responsive() {
-    let daemon = Daemon::start(make_root());
-    let ledger = daemon.root.path().join("data/happy-bot/spend.json");
-    assert!(
-        Command::new("mkfifo")
-            .arg(&ledger)
-            .status()
-            .unwrap()
-            .success()
-    );
-    thread::scope(|scope| {
-        let daemon = &daemon;
-        let pending = scope.spawn(|| daemon.get("/health"));
-        // Opening the writer establishes that health reached the blocking read.
-        let mut writer = fs::OpenOptions::new().write(true).open(ledger).unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        scope.spawn(move || {
-            tx.send(daemon.get("/settings")).unwrap();
-        });
-        let concurrent = rx.recv_timeout(Duration::from_secs(3));
-        writer.write_all(b"{}").unwrap();
-        drop(writer);
-        assert_eq!(pending.join().unwrap()["status"], "idle");
-        assert_eq!(concurrent.unwrap()["ok"], true);
-    });
-}
-
-#[test]
 fn clean_python_reference() {
     for name in ["missing", "current", "custom", "legacy", "invalid"] {
         golden(name, "", true);
@@ -558,7 +531,10 @@ fn stale_exited_owner_can_be_replaced() {
     let dir = root.path().join("runtime/happy-bot");
     fs::create_dir_all(&dir).unwrap();
     // A reaped child supplies an actual stale PID.
-    let mut old = Command::new("true").spawn().unwrap();
+    let mut old = command(root.path(), "invalid")
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
     let pid = old.id();
     old.wait().unwrap();
     fs::write(dir.join("token"), "stale").unwrap();
@@ -650,5 +626,124 @@ fn rejected_credentials_never_echo_values_or_unlock_actions() {
         assert!(health["settings_error"].as_str().unwrap().contains(key));
         assert_recovery(&d, None);
         assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
+    }
+}
+
+fn accounting_home() -> TempDir {
+    let root = make_root();
+    let mut model = json!({"provider":"openai_compatible","base_url":"https://example.invalid/v1",
+        "model":"demo","input_price":1,"monthly_cap":1});
+    let mut models = json!({"paid":model,"other":model});
+    model["monthly_cap"] = json!(0);
+    models["uncapped"] = model;
+    fs::write(
+        root.path().join("config/happy-bot/config.json"),
+        json!({"models":models}).to_string(),
+    )
+    .unwrap();
+    root
+}
+fn picker<'a>(health: &'a Value, name: &str) -> &'a Value {
+    health["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == name)
+        .unwrap()
+}
+
+#[test]
+fn accounting_is_per_model_and_prefers_original_store() {
+    let root = accounting_home();
+    let data = root.path().join("data/happy-bot");
+    let original = data.join("spend.json");
+    let other = root.path().join("relocated");
+    fs::create_dir(&other).unwrap();
+    fs::create_dir(data.join(".feature-files")).unwrap();
+    symlink(&other, data.join(".feature-files/accounting")).unwrap();
+    let daemon = Daemon::start(root);
+    let month = happy_bot_platform::local_month().unwrap();
+    let first = daemon.get("/health");
+    assert!(picker(&first, "paid").get("unavailable").is_none());
+    let ledger = json!({"1999-01":{"stale":{"cost":"oops"}}, &month:{
+        "paid":{"cost":2.0},"other":{"cost":"oops"},"unrelated":null}})
+    .to_string();
+    fs::write(other.join("spend.json"), &ledger).unwrap();
+    let health = daemon.get("/health");
+    assert_eq!(picker(&health, "paid")["unavailable"], true);
+    assert!(picker(&health, "paid").get("accounting_unknown").is_none());
+    assert_eq!(picker(&health, "other")["accounting_unknown"], true);
+    assert_eq!(picker(&health, "other")["unavailable"], true);
+    assert!(picker(&health, "uncapped").get("unavailable").is_none());
+    assert!(health["accounting_error"].is_string());
+    fs::write(&original, json!({month:{"paid":{"cost":0.5}}}).to_string()).unwrap();
+    let health = daemon.get("/health");
+    assert!(picker(&health, "paid").get("unavailable").is_none());
+    assert!(health.get("accounting_error").is_none());
+    for damaged in ["{", "[]", r#"{"a":"old"} garbage"#] {
+        fs::write(&original, damaged).unwrap();
+        let health = daemon.get("/health");
+        assert_eq!(picker(&health, "paid")["accounting_unknown"], true);
+        assert_eq!(fs::read_to_string(&original).unwrap(), damaged);
+    }
+    assert_eq!(
+        fs::read_to_string(other.join("spend.json")).unwrap(),
+        ledger
+    );
+}
+
+fn pipe(path: &Path) {
+    nix::unistd::mkfifo(
+        path,
+        nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
+    )
+    .unwrap();
+}
+
+#[test]
+fn pipes_cannot_stall_reads_shutdown_or_restart() {
+    for capped in [false, true] {
+        let root = if capped {
+            accounting_home()
+        } else {
+            make_root()
+        };
+        let ledger = root.path().join("data/happy-bot/spend.json");
+        let runtime = root.path().join("runtime/happy-bot");
+        pipe(&ledger);
+        pipe(&root.path().join("config/user-dirs.dirs"));
+        let mut daemon = Daemon::start(root);
+        let health = daemon.get("/health");
+        assert_eq!(health["accounting_error"].is_string(), capped);
+        assert_eq!(daemon.get("/settings")["ok"], true);
+        daemon.stop();
+        assert!(!runtime.join("daemon.json").exists());
+        assert!(!runtime.join("token").exists());
+        fs::remove_file(&ledger).unwrap();
+        let next = Daemon::start(std::mem::replace(&mut daemon.root, make_root()));
+        assert!(next.get("/health").get("accounting_error").is_none());
+    }
+}
+
+#[test]
+fn nonregular_oversized_or_dangling_config_requires_recovery() {
+    for kind in ["pipe", "oversized", "dangling"] {
+        let root = make_root();
+        let file = root.path().join("config/happy-bot/config.json");
+        match kind {
+            "pipe" => pipe(&file),
+            "oversized" => fs::File::create(&file)
+                .unwrap()
+                .set_len(8 * 1024 * 1024 + 1)
+                .unwrap(),
+            _ => symlink(root.path().join("absent"), &file).unwrap(),
+        }
+        let mut daemon = Daemon::start(root);
+        assert_recovery(&daemon, None);
+        daemon.stop();
+        fs::remove_file(&file).unwrap();
+        fs::write(&file, r#"{"history_days":0}"#).unwrap();
+        let next = Daemon::start(std::mem::replace(&mut daemon.root, make_root()));
+        assert_eq!(next.get("/settings")["settings"]["history_days"], 0);
     }
 }

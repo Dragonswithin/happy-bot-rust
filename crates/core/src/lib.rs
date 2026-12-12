@@ -1,6 +1,8 @@
 //! Shared configuration and desktop response types. The daemon combines a validated settings
 //! snapshot with session discovery and accounting. Health and settings are projections of the
 //! same snapshot. Serialization redacts credential values and performs no desktop I/O.
+mod accounting;
+pub use accounting::MonthlyCosts;
 mod models;
 pub mod schema;
 mod settings;
@@ -54,6 +56,8 @@ struct PickerModel<'a> {
     context_window: i64,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     unavailable: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    accounting_unknown: bool,
 }
 #[derive(Serialize)]
 struct Setup {
@@ -79,6 +83,8 @@ pub struct Health<'a> {
     photos: bool,
     settings_error: &'a str,
     settings_source: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accounting_error: Option<&'static str>,
 }
 impl Settings {
     pub fn response(
@@ -95,8 +101,12 @@ impl Settings {
             suggested_instructions: schema::Agent::default().instructions,
         }
     }
-    pub fn health(&self, state: SessionState, costs: &BTreeMap<String, f64>) -> Health<'_> {
+    pub fn needs_accounting(&self) -> bool {
+        self.value.models.values().any(schema::Model::capped)
+    }
+    pub fn health(&self, state: SessionState, costs: &MonthlyCosts) -> Health<'_> {
         let s = &self.value;
+        let mut accounting_error = None;
         let models = s
             .ranked()
             .into_iter()
@@ -104,20 +114,26 @@ impl Settings {
                 let m = &s.models[name];
                 let online = !m.private();
                 let cap = m.monthly_cap.as_f64().unwrap_or_default();
-                let cost = costs.get(name).copied().unwrap_or_default();
-                let over_cap =
-                    m.priced() && cap > 0. && (cost * 1e6).round_ties_even() / 1e6 >= cap;
+                let cost = costs.cost(name);
+                let accounting_unknown = m.capped() && cost.is_none();
+                if accounting_unknown {
+                    accounting_error =
+                        Some("Monthly spending is unavailable for one or more capped models.");
+                }
+                let over_cap = m.capped() && cost.is_none_or(|v| v >= cap);
                 PickerModel {
                     name,
                     online,
                     own_server: m.own_server,
                     vision: m.vision,
                     context_window: m.context_window,
+                    accounting_unknown,
                     unavailable: over_cap || (online && s.agent.local_only),
                 }
             })
             .collect();
         Health {
+            accounting_error,
             state,
             models,
             setup: Setup {

@@ -2,12 +2,12 @@
 //!
 //! Resolve UID, user groups, XDG user folders, executable and Flatpak terminal candidates,
 //! and the local calendar month's usage ledger. Each discovery read reflects the current
-//! session. Missing optional integrations and unreadable ledgers yield empty results.
+//! session. Missing integrations and inaccessible spending records are handled separately.
 //! The UID-derived port is checked for overflow and a broker presence check grants no authority.
 use super::*;
-use happy_bot_core::Broker;
+use happy_bot_core::{Broker, MonthlyCosts, read_regular};
 use nix::unistd::{Gid, Group, Uid, User};
-use std::fs;
+use std::io;
 use std::os::unix::fs::PermissionsExt;
 
 pub fn uid() -> u32 {
@@ -15,8 +15,9 @@ pub fn uid() -> u32 {
 }
 pub fn runtime_root() -> PathBuf {
     env::var_os("XDG_RUNTIME_DIR")
-        .filter(|s| !s.is_empty())
-        .map(|s| PathBuf::from(s).join("happy-bot"))
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("happy-bot"))
         .unwrap_or_else(|| PathBuf::from(format!("/tmp/happy-bot-{}", uid())))
 }
 pub fn default_port() -> Result<u16, String> {
@@ -73,7 +74,10 @@ impl DesktopPlatform for Native {
     }
     fn folders(&self, overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
         let home = home();
-        let dirs = fs::read_to_string(config_root().join("user-dirs.dirs")).unwrap_or_default();
+        let dirs = read_regular(&config_root().join("user-dirs.dirs"), 256 * 1024)
+            .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .unwrap_or_default();
         let mut result = BTreeMap::new();
         for (name, key) in [
             ("Desktop", "DESKTOP"),
@@ -130,34 +134,32 @@ impl DesktopPlatform for Native {
     }
 }
 
-pub fn monthly_costs() -> BTreeMap<String, f64> {
-    #[derive(serde::Deserialize)]
-    struct Usage {
-        #[serde(default)]
-        cost: f64,
-    }
-    type Ledger = BTreeMap<String, BTreeMap<String, Usage>>;
-    let Ok(bytes) = fs::read(accounting_path()) else {
-        return BTreeMap::new();
-    };
-    let Ok(mut ledger) = serde_json::from_slice::<Ledger>(&bytes) else {
-        return BTreeMap::new();
-    };
+pub fn local_month() -> Option<String> {
     let mut calendar = std::mem::MaybeUninit::uninit();
     // SAFETY: time accepts a null output, and localtime_r initializes the caller's
     // tm on success. Both pointers remain valid for the duration of the call.
     let local = unsafe {
         let now = nix::libc::time(std::ptr::null_mut());
         if nix::libc::localtime_r(&now, calendar.as_mut_ptr()).is_null() {
-            return BTreeMap::new();
+            return None;
         }
         calendar.assume_init()
     };
-    let month = format!("{:04}-{:02}", local.tm_year + 1900, local.tm_mon + 1);
-    ledger
-        .remove(&month)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(name, entry)| (name, entry.cost))
-        .collect()
+    Some(format!(
+        "{:04}-{:02}",
+        local.tm_year + 1900,
+        local.tm_mon + 1
+    ))
+}
+pub fn monthly_costs() -> MonthlyCosts {
+    let (Some(month), Ok(path)) = (local_month(), accounting_path()) else {
+        return MonthlyCosts::unavailable();
+    };
+    match read_regular(&path, 16 * 1024 * 1024) {
+        Ok(bytes) => MonthlyCosts::read(&bytes, &month),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
+            MonthlyCosts::empty()
+        }
+        Err(_) => MonthlyCosts::unavailable(),
+    }
 }

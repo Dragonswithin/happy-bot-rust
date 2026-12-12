@@ -47,8 +47,8 @@ pub fn home() -> PathBuf {
 }
 pub fn xdg(name: &str, fallback: &Path) -> PathBuf {
     env::var_os(name)
-        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
+        .filter(|v| v.is_absolute())
         .unwrap_or_else(|| fallback.to_owned())
 }
 pub fn config_root() -> PathBuf {
@@ -66,13 +66,18 @@ pub use linux::*;
 #[cfg(target_os = "windows")]
 pub type Native = Windows;
 
-pub fn accounting_path() -> PathBuf {
+pub fn accounting_path() -> std::io::Result<PathBuf> {
+    use std::{fs, io};
     let base = data_root();
     let original = base.join("spend.json");
     let anchor = base.join(".feature-files/accounting");
-    if !original.exists() && (anchor.is_symlink() || anchor.is_dir()) {
-        anchor.join("spend.json")
-    } else {
-        original
+    if !original.try_exists()? && !original.is_symlink() {
+        match fs::metadata(&anchor) {
+            Ok(meta) if meta.is_dir() => return Ok(anchor.join("spend.json")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !anchor.is_symlink() => {}
+            Err(e) => return Err(e),
+            _ => return Err(io::Error::other("invalid accounting storage location")),
+        }
     }
+    Ok(original)
 }

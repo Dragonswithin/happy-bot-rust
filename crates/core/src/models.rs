@@ -35,6 +35,9 @@ impl Model {
         host.eq_ignore_ascii_case("localhost")
             || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
     }
+    pub fn capped(&self) -> bool {
+        self.priced() && self.monthly_cap.as_f64().is_some_and(|cap| cap > 0.)
+    }
     pub fn priced(&self) -> bool {
         self.input_price.as_f64().unwrap_or_default() > 0.
             || self.output_price.as_f64().unwrap_or_default() > 0.

@@ -19,8 +19,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use happy_bot_core::{SCHEMA, SessionState, Settings, error};
 use happy_bot_platform::{self as platform, DesktopPlatform, Native};
 use serde::Serialize;
-use std::{env, net::Ipv4Addr, path::Path, sync::Arc};
+use std::{env, future::IntoFuture, net::Ipv4Addr, path::Path, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
+use tokio::{sync::Semaphore, time::timeout};
 
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -74,6 +75,26 @@ async fn authorize(
     next.run(req).await
 }
 
+// A timed-out filesystem call may still be running. Keep its slot until the
+// worker actually exits, and reserve independent capacity for interactive requests.
+static HEALTH_READS: Semaphore = Semaphore::const_new(3);
+static SETTINGS_READS: Semaphore = Semaphore::const_new(3);
+async fn bounded<T: Send + 'static>(
+    slots: &'static Semaphore,
+    limit: Duration,
+    read: impl FnOnce() -> T + Send + 'static,
+) -> std::result::Result<T, &'static str> {
+    let permit = slots.try_acquire().map_err(|_| "service busy")?;
+    let job = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        read()
+    });
+    timeout(limit, job)
+        .await
+        .map_err(|_| "read timed out")?
+        .map_err(|_| "read failed")
+}
+
 async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl IntoResponse {
     let health = req.method() == Method::GET && req.uri().path() == "/health";
     if let Err(reason) = &s.settings {
@@ -95,26 +116,31 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
     if !health && (req.method() != Method::GET || req.uri().path() != "/settings") {
         return reply(StatusCode::NOT_FOUND, error("unknown endpoint"));
     }
-    let job = tokio::task::spawn_blocking(move || {
+    let pool = if health {
+        &HEALTH_READS
+    } else {
+        &SETTINGS_READS
+    };
+    let result = bounded(pool, Duration::from_secs(2), move || {
         let settings = s.settings.as_ref().expect("validated snapshot");
         if health {
             let mut state = s.state.clone();
             state.root_broker = platform::broker();
-            reply(
-                StatusCode::OK,
-                settings.health(state, &platform::monthly_costs()),
-            )
+            let costs = if settings.needs_accounting() {
+                platform::monthly_costs()
+            } else {
+                happy_bot_core::MonthlyCosts::empty()
+            };
+            reply(StatusCode::OK, settings.health(state, &costs))
         } else {
             reply(
                 StatusCode::OK,
                 settings.response(Native.folders(&settings.value.folders), Native.terminals()),
             )
         }
-    });
-    match job.await {
-        Ok(response) => response,
-        Err(_) => reply(StatusCode::INTERNAL_SERVER_ERROR, error("internal error")),
-    }
+    })
+    .await;
+    result.unwrap_or_else(|msg| reply(StatusCode::SERVICE_UNAVAILABLE, error(msg)))
 }
 fn make_token() -> Result<String> {
     let mut bytes = [0u8; 32];
@@ -145,8 +171,17 @@ fn port() -> Result<u16> {
         None => Ok(platform::default_port()?),
     }
 }
-#[tokio::main]
-pub async fn run() -> Result<()> {
+pub fn run() -> Result<()> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(20)
+        .enable_all()
+        .build()?;
+    let result = rt.block_on(serve());
+    rt.shutdown_timeout(Duration::from_millis(250));
+    result
+}
+async fn serve() -> Result<()> {
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port()?)).await?;
     let port = listener.local_addr()?.port();
     // Install signal handlers before token/state become visible to clients.
@@ -155,7 +190,11 @@ pub async fn run() -> Result<()> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut runtime = crate::runtime::Published::open(platform::runtime_root())?;
     let config = platform::config_root().join(Path::new("happy-bot/config.json"));
-    let settings = Settings::load(&config, &platform::home());
+    let settings = bounded(&SETTINGS_READS, Duration::from_secs(3), move || {
+        Settings::load(&config, &platform::home())
+    })
+    .await
+    .unwrap_or_else(|err| Err(format!("could not read config.json: {err}")));
     let status = if settings.is_ok() { "idle" } else { "recovery" };
     let session = Session {
         settings,
@@ -177,11 +216,22 @@ pub async fn run() -> Result<()> {
     runtime.write("token", session.token.as_bytes())?;
     runtime.write("daemon.json", &serde_json::to_vec_pretty(&session.state)?)?;
     let router = application(Router::new(), Arc::new(session));
-    axum::serve(listener, router)
+    let (stop, wait) = tokio::sync::oneshot::channel();
+    let server = axum::serve(listener, router)
         .with_graceful_shutdown(async move {
-            tokio::select! {_=term.recv()=>{},_=interrupt.recv()=>{}}
+            let _ = wait.await;
         })
-        .await?;
+        .into_future();
+    tokio::pin!(server);
+    tokio::select! {
+        result=&mut server => return Ok(result?),
+        _=term.recv()=>{},
+        _=interrupt.recv()=>{}
+    }
+    let _ = stop.send(());
+    if let Ok(result) = timeout(Duration::from_millis(500), server).await {
+        result?;
+    }
     Ok(())
 }
 
