@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+root=$(cd "$(dirname "$0")/../.." && pwd)
+kde=$(cd "${1:-$root/../happy-bot-kde}" && pwd)
+bin=$(cd "${CARGO_TARGET_DIR:-$root/target}/debug" && pwd)
+source "$root/tests/qt-runner.sh"
+runner=$(find_qt_runner)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp"/{home/Documents,config/happy-bot,cache,data,state,qml}
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
+export XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_DIRS=/usr/share
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+export HAPPY_BOT_CLIENT="$bin/happy-bot" PATH="$bin:$PATH"
+unset HAPPY_BOT_DAEMON_URL DBUS_SESSION_BUS_ADDRESS WAYLAND_SOCKET SWAYSOCK
+cp "$root/tests/assistant"/tst_*.qml "$tmp/qml/"
+cp -R "$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents/"{ui,images} "$tmp/"
+cd "$tmp"
+"$kde/scripts/test_session.sh" bash -eu -c '
+    python3 -IB "$1/tests/assistant/model.py" & model=$!
+    daemon=""
+    trap "kill $model; if [[ -n \${daemon:-} ]];then kill \$daemon;fi;wait" EXIT
+    for ((i=0;i<150;i++));do [[ -s config/happy-bot/config.json ]] && break;sleep 0.03;done
+    happy-bot-daemon --foreground --port 0 & daemon=$!
+    for ((i=0;i<150;i++));do [[ -s "$XDG_RUNTIME_DIR/happy-bot/daemon.json" ]] && break;sleep 0.03;done
+    happy-bot status >/dev/null
+    "$2" -import "$PWD/ui" -input "$PWD/qml"
+    happy-bot ask --ephemeral --model Demo Hello | grep -q "First café ✓"
+' bash "$root" "$runner"
