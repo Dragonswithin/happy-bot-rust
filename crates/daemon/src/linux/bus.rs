@@ -35,6 +35,26 @@ pub(super) async fn proxy(service: &str, path: &str, interface: &str) -> Result<
     .await
     .map_err(unavailable)
 }
+/// A home page refresh must not activate a missing desktop component.
+pub(super) async fn running(service: &str, path: &str, interface: &str) -> Result<Proxy<'static>> {
+    let bus = proxy(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+    )
+    .await?;
+    let owned: bool = bus
+        .call("NameHasOwner", &(service,))
+        .await
+        .map_err(unavailable)?;
+    if !owned {
+        return Err(Fault::new(
+            "unavailable",
+            "The desktop service is not running.",
+        ));
+    }
+    proxy(service, path, interface).await
+}
 pub(super) fn desktop(name: &str) -> bool {
     std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()

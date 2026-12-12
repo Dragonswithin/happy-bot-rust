@@ -8,10 +8,10 @@ pub(super) const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 pub(super) const NIGHT_SCHEMA: &str = "org.gnome.settings-daemon.plugins.color";
 pub(super) const COLOR_SCHEMA: &str = "org.gnome.desktop.interface";
 pub(super) async fn keyboard() -> Result<Proxy<'static>> {
-    bus::proxy("org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts").await
+    bus::running("org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts").await
 }
 pub(super) async fn notifications() -> Result<Proxy<'static>> {
-    bus::proxy(
+    bus::running(
         "org.freedesktop.Notifications",
         "/org/freedesktop/Notifications",
         "org.freedesktop.Notifications",
@@ -19,7 +19,7 @@ pub(super) async fn notifications() -> Result<Proxy<'static>> {
     .await
 }
 pub(super) async fn brightness() -> Result<(Option<Proxy<'static>>, i32, i32)> {
-    let service = bus::proxy(
+    let service = bus::running(
         "org.kde.Solid.PowerManagement",
         "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
         "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
@@ -133,7 +133,7 @@ pub(super) async fn item(key: &str) -> Result {
                 read_command("gsettings", &["get", NIGHT_SCHEMA, "night-light-enabled"]).await?
                     == "true"
             } else {
-                bus::proxy(
+                bus::running(
                     "org.kde.KWin",
                     "/org/kde/KWin/NightLight",
                     "org.kde.KWin.NightLight",

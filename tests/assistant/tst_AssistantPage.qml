@@ -51,11 +51,24 @@ Item {
             tryVerify(() => panel.answers[0]?.title === "= 42")
             panel.answerChosen(panel.answers[0])
             compare(session.recentAnswers[0].action.target, "42")
+            tryVerify(() => findChild(page, "assistantSearchField").canPaste)
             page.acceptField()
             tryCompare(session, "finder", "calculate")
             tryCompare(session, "searching", false)
             compare(session.hits[0].title, "= 42")
             compare(session.entries.count, 0)
+            session.stopFinding()
+        }
+        function test_calendar() {
+            session.showCalendar()
+            tryCompare(page, "calendarVisible", true)
+            tryCompare(findChild(page, "calendarNotSetUp"), "visible", true)
+            const city = findChild(page, "worldClockCity")
+            city.text = "Tokyo"
+            city.accepted()
+            tryVerify(() => !!findChild(page, "worldClock-0"))
+            compare(findChild(page, "worldClock-0").modelData.zone, "Asia/Tokyo")
+            tryCompare(city, "text", "")
             session.stopFinding()
         }
         function test_clickChoice() {
@@ -98,7 +111,11 @@ Item {
             tryCompare(volume, "value", 42)
             const mute = findChild(page, "quickMute")
             verify(mute.visible && mute.enabled && !mute.checked)
+            const controls = findChild(page, "assistantQuickSettings")
+            waitForRendering(mute)
+            tryVerify(() => mute.width > 0 && mute.height > 0 && controls.state.volume?.percent === 42)
             mouseClick(mute)
+            tryVerify(() => !controls.writes && controls.state.volume?.muted === true)
             tryCompare(mute, "checked", true)
             const original = session.ui
             session.ui = Object.assign({}, original, { robot_mascot: false })

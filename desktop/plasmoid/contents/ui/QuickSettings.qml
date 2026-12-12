@@ -33,21 +33,35 @@ ColumnLayout {
     property var state: ({})
     property string problem: ""
     property var pending: null  // {setting, value} waiting for `sendDelay`
+    property int revision: 0
+    property int writes: 0
     readonly property int refreshMs: 5000
     spacing: Kirigami.Units.largeSpacing
 
     function load() {
-        if (!page.visible) return;
+        if (!page.visible || page.writes) return;
+        const revision = ++page.revision;
         page.session.request("GET", "/quick-settings", null, data => {
-            if (!sendDelay.running && !volume.pressed && !brightness.pressed) page.state = data;
-        }, data => page.problem = data?.error || Messages.i18n("The settings could not be read."));
+            if (revision === page.revision && !sendDelay.running && !volume.pressed && !brightness.pressed)
+                page.state = data;
+        }, data => {
+            if (revision === page.revision)
+                page.problem = data?.error || Messages.i18n("The settings could not be read.");
+        });
     }
     function change(setting, value) {
         page.problem = "";
-        page.session.request("POST", "/quick-settings", { setting, value }, data => page.state = data,
-                             data => {
-            page.problem = data?.error || Messages.i18n("That could not be changed.");
-            page.load();  // show what is really in effect
+        const revision = ++page.revision;
+        ++page.writes;
+        page.session.request("POST", "/quick-settings", { setting, value }, data => {
+            --page.writes;
+            if (revision === page.revision) page.state = data;
+            else if (!page.writes) page.load();
+        }, data => {
+            --page.writes;
+            if (revision === page.revision)
+                page.problem = data?.error || Messages.i18n("That could not be changed.");
+            page.load();
         });
     }
     // The sliders follow the computer's state, except while held or while a moved value waits to be sent: a
