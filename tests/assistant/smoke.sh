@@ -8,11 +8,26 @@ source "$root/tests/qt-runner.sh"
 runner=$(find_qt_runner)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp"/{home/Documents,config/happy-bot,cache,data,state,qml}
+mkdir -p "$tmp"/{home/Documents,config/happy-bot,cache,data,state,qml,bin}
+cat > "$tmp/bin/wpctl" <<'FIXTURE'
+#!/bin/sh
+case "$1" in
+    get-volume)
+        level=0.42
+        if test -e "$HOME/level"; then read -r level < "$HOME/level"; fi
+        echo "Volume: $level"
+        if test -e "$HOME/muted"; then echo "[MUTED]"; fi ;;
+    set-mute)
+        if test "$3" = 1; then touch "$HOME/muted"; else rm -f "$HOME/muted"; fi ;;
+    set-volume) echo "$3" > "$HOME/level" ;;
+    *) exit 1 ;;
+esac
+FIXTURE
+chmod +x "$tmp/bin/wpctl"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
 export XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_DIRS=/usr/share
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
-export HAPPY_BOT_CLIENT="$bin/happy-bot" PATH="$bin:$PATH"
+export HAPPY_BOT_CLIENT="$bin/happy-bot" PATH="$tmp/bin:$bin:$PATH"
 unset HAPPY_BOT_DAEMON_URL DBUS_SESSION_BUS_ADDRESS WAYLAND_SOCKET SWAYSOCK
 cp "$root/tests/assistant"/tst_*.qml "$tmp/qml/"
 package="$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents"

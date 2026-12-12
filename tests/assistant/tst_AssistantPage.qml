@@ -91,6 +91,45 @@ Item {
             compare(page.webStartIndex, 0)
             session.stopFinding()
         }
+        function test_quickSettings() {
+            session.showQuickSettings()
+            tryCompare(page, "quickSettingsVisible", true)
+            const volume = findChild(page, "quickVolume")
+            tryCompare(volume, "value", 42)
+            const mute = findChild(page, "quickMute")
+            verify(mute.visible && mute.enabled && !mute.checked)
+            mouseClick(mute)
+            tryCompare(mute, "checked", true)
+            const original = session.ui
+            session.ui = Object.assign({}, original, { robot_mascot: false })
+            tryCompare(page, "nativeLook", true)
+            verify(mute.checked)
+            compare(findChild(page, "quickSettingsProblem").visible, false)
+            session.ui = original
+            session.stopFinding()
+            tryCompare(page, "quickSettingsVisible", false)
+        }
+        function test_tasks() {
+            session.showTasks()
+            const tasks = findChild(page, "assistantTasks")
+            tryCompare(tasks, "visible", true)
+            tasks.edit(null)
+            const title = findChild(tasks, "taskTitle")
+            tryCompare(title, "activeFocus", true)
+            title.text = "Pick up parts"
+            keyClick(Qt.Key_Return)
+            tryVerify(() => !tasks.busy && tasks.tasks.length === 1)
+            verify(!tasks.draft)
+            const id = tasks.tasks[0].id
+            const done = findChild(tasks, "taskDone-" + id)
+            verify(done.visible && !done.checked)
+            mouseClick(done)
+            tryVerify(() => !tasks.busy && tasks.tasks[0].done)
+            session.stopFinding()
+            session.showTasks()
+            tryVerify(() => tasks.tasks[0].done && tasks.tasks[0].id === id)
+            session.stopFinding()
+        }
         function test_transcript() {
             page.ask("Hello from the window")
             tryCompare(session, "busy", false, 6000)
