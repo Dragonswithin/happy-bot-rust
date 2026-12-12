@@ -1,0 +1,184 @@
+//! Streaming model adapters. An incomplete stream never authorizes a tool call.
+mod body;
+mod stream;
+use super::{
+    api::{Fault, Result},
+    network,
+};
+use happy_bot_core::schema::Model;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+#[derive(Clone, Copy, Default, serde::Serialize)]
+pub(super) struct Usage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+}
+impl std::ops::AddAssign for Usage {
+    fn add_assign(&mut self, other: Self) {
+        self.input_tokens += other.input_tokens;
+        self.output_tokens += other.output_tokens;
+        self.cache_read_tokens += other.cache_read_tokens;
+        self.cache_write_tokens += other.cache_write_tokens;
+    }
+}
+pub(super) struct Reply {
+    pub message: Value,
+    pub usage: Usage,
+    pub truncated: bool,
+}
+
+fn request(
+    model: &Model,
+    method: reqwest::Method,
+    path: &str,
+    deadline: Duration,
+) -> Result<reqwest::RequestBuilder> {
+    let base = network::endpoint(&model.base_url)?;
+    if base.query().is_some() {
+        return Err(Fault::invalid("Use the API root without a query string."));
+    }
+    let url = network::endpoint(&format!("{}/{path}", model.base_url.trim_end_matches('/')))?;
+    if base.origin() != url.origin() {
+        return Err(Fault::invalid("Unexpected service address."));
+    }
+    let client = network::client(&url, deadline)?;
+    let mut builder = client.request(method, url);
+    let headers = network::headers(&model.headers)?;
+    if model.provider == "anthropic" {
+        if !headers.contains_key("anthropic-version") {
+            builder = builder.header("anthropic-version", "2026-10-21");
+        }
+        if !model.api_key.is_empty() && !headers.contains_key("x-api-key") {
+            builder = builder.header("x-api-key", &model.api_key);
+        }
+    } else if !model.api_key.is_empty() && !headers.contains_key("authorization") {
+        builder = builder.bearer_auth(&model.api_key);
+    }
+    Ok(builder.headers(headers))
+}
+pub(super) async fn list(model: &Model) -> Result {
+    let response = request(
+        model,
+        reqwest::Method::GET,
+        "models",
+        Duration::from_secs(10),
+    )?
+    .send()
+    .await
+    .map_err(network::unreachable)?;
+    let bytes = network::read(response, 4 * 1024 * 1024).await?;
+    let v: Value =
+        serde_json::from_slice(&bytes).map_err(|_| Fault::failed("Expected a model list."))?;
+    let rows = v
+        .get("data")
+        .or_else(|| v.get("models"))
+        .unwrap_or(&v)
+        .as_array()
+        .ok_or_else(|| {
+            Fault::failed("This service cannot list its models. Enter the model ID manually.")
+        })?;
+    let items = rows
+        .iter()
+        .filter_map(|r| {
+            let id = r
+                .get("id")
+                .or_else(|| r.get("name"))
+                .unwrap_or(r)
+                .as_str()?
+                .trim();
+            if id.is_empty() || id.len() > 512 {
+                return None;
+            }
+            let window = [
+                "context_window",
+                "context_length",
+                "n_ctx",
+                "max_context_length",
+                "max_input_tokens",
+            ]
+            .iter()
+            .find_map(|&k| r[k].as_u64())
+            .unwrap_or_default();
+            Some(json!({"id":id,"context_window":window}))
+        })
+        .take(5000)
+        .collect::<Vec<_>>();
+    Ok(json!({"ok":true,"models":items}))
+}
+fn simplify(body: &mut Value) -> bool {
+    for key in [
+        "chat_template_kwargs",
+        "reasoning_effort",
+        "stream_options",
+        "reasoning",
+        "thinking",
+        "output_config",
+        "cache_control",
+    ] {
+        if body.as_object_mut().expect("request").remove(key).is_some() {
+            if key == "cache_control" {
+                for field in ["tools", "system"] {
+                    for item in body
+                        .get_mut(field)
+                        .and_then(Value::as_array_mut)
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(map) = item.as_object_mut() {
+                            map.remove(key);
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+    }
+    false
+}
+pub(super) async fn complete(
+    model: &Model,
+    messages: &[Value],
+    tools: &[Value],
+    emit: impl AsyncFnMut(Value) -> Result<()>,
+) -> Result<Reply> {
+    let route = match model.provider.as_str() {
+        "openai_compatible" => "chat/completions",
+        "openai_responses" => "responses",
+        "anthropic" => "messages",
+        _ => return Err(Fault::invalid("Choose a supported model provider.")),
+    };
+    let mut body = body::build(model, messages, tools);
+    let response = loop {
+        let mut builder = request(
+            model,
+            reqwest::Method::POST,
+            route,
+            Duration::from_secs(1800),
+        )?
+        .header("accept", "text/event-stream");
+        if model.provider == "anthropic"
+            && body.get("thinking").is_some()
+            && !model
+                .headers
+                .keys()
+                .any(|k| k.eq_ignore_ascii_case("anthropic-beta"))
+        {
+            builder = builder.header("anthropic-beta", "thinking-binding-controls-2026-08-01");
+        }
+        let res = builder
+            .json(&body)
+            .send()
+            .await
+            .map_err(network::unreachable)?;
+        if res.status().is_success() {
+            break res;
+        }
+        if res.status().as_u16() != 400 || !simplify(&mut body) {
+            return Err(network::status(res.status()));
+        }
+    };
+    stream::consume(response, model, emit).await
+}

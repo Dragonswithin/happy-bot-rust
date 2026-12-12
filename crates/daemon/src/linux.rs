@@ -7,9 +7,13 @@
 //! no-store caching. Axum serves independent connections while blocking discovery runs on
 //! Tokio's blocking pool. Startup errors propagate to main. On SIGTERM or Ctrl-C the server
 //! drains requests, then drops the runtime guard to remove matching files owned by this run.
+mod accounting;
 mod actions;
 mod api;
+mod history;
+mod network;
 mod preferences;
+mod provider;
 mod search;
 mod store;
 use axum::{
@@ -31,6 +35,7 @@ use tokio::{sync::Semaphore, time::timeout};
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Session {
+    archive: history::Archive,
     settings: std::result::Result<preferences::Profile, String>,
     state: SessionState,
     token: String,
@@ -252,9 +257,18 @@ async fn serve() -> Result<()> {
             root_broker: platform::broker(),
         },
         token: make_token()?,
+        archive: Default::default(),
         recent: Default::default(),
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
     };
+    if let Ok(profile) = &session.settings
+        && session
+            .archive
+            .retention(profile.read().value.history_days)
+            .is_err()
+    {
+        eprintln!("Some conversations could not be checked for retention.");
+    }
     runtime.write("token", session.token.as_bytes())?;
     runtime.write("daemon.json", &serde_json::to_vec_pretty(&session.state)?)?;
     let router = application(Router::new(), Arc::new(session));
@@ -326,6 +340,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let session = Session {
             settings: preferences::Profile::load(&home.path().join("config.json"), home.path()),
+            archive: Default::default(),
             recent: Default::default(),
             hosts: [addr.to_string(), format!("localhost:{}", addr.port())],
             token: "test".into(),

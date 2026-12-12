@@ -1,0 +1,523 @@
+//! Private, version-one conversation archives and the session's turn registry.
+//! Claim, forget and finish are serialized. A cancelled turn that outlives
+//! "clear history" cannot put its old contents back on disk.
+use super::{
+    Session, accounting,
+    api::{self, Fault, Input, Result},
+    platform, store,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard},
+    time::Instant,
+};
+use tokio::sync::Notify;
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(super) struct Chat {
+    version: u8,
+    pub id: String,
+    pub title: String,
+    pub created: f64,
+    pub updated: f64,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub workspace: String,
+    pub messages: Vec<Value>,
+    events: Vec<Value>,
+    #[serde(default)]
+    pub context_usage: Value,
+    #[serde(flatten)]
+    other: BTreeMap<String, Value>,
+}
+fn missing() -> Fault {
+    Fault::missing("That conversation is no longer saved.")
+}
+pub(super) fn valid_id(s: &str) -> bool {
+    (4..=64).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+fn directory() -> Result<PathBuf> {
+    let folder = platform::data_root().join("conversations");
+    if folder.is_symlink() {
+        return Err(store::storage());
+    }
+    Ok(folder)
+}
+fn path(id: &str) -> Result<PathBuf> {
+    if !valid_id(id) {
+        return Err(missing());
+    }
+    Ok(directory()?.join(format!("{id}.json")))
+}
+fn title(text: &str) -> String {
+    let title = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if title.chars().count() <= 80 {
+        return title;
+    }
+    let cropped = title.chars().take(79).collect::<String>();
+    format!("{}…", cropped.trim_end())
+}
+impl Chat {
+    fn new(text: &str) -> Result<Self> {
+        let now = store::now();
+        Ok(Self {
+            version: 1,
+            id: store::random_id()?,
+            title: title(text),
+            created: now,
+            updated: now,
+            pinned: false,
+            model: String::new(),
+            workspace: String::new(),
+            messages: vec![],
+            events: vec![],
+            context_usage: Value::Null,
+            other: Default::default(),
+        })
+    }
+    fn from_disk(id: &str) -> Result<Self> {
+        let data = store::bytes(&path(id)?, 32 * 1024 * 1024)
+            .map_err(|_| store::storage())?
+            .ok_or_else(missing)?;
+        let chat: Self = serde_json::from_slice(&data).map_err(|_| store::storage())?;
+        if chat.id != id
+            || chat.version != 1
+            || !chat.events.iter().all(Value::is_object)
+            || !chat.messages.iter().all(|m| {
+                matches!(
+                    m["role"].as_str(),
+                    Some("system" | "assistant" | "user" | "tool")
+                )
+            })
+        {
+            return Err(store::storage());
+        }
+        Ok(chat)
+    }
+    fn save(&self) -> Result<()> {
+        store::save(
+            &path(&self.id)?,
+            &serde_json::to_value(self).map_err(|_| store::storage())?,
+        )
+    }
+    pub fn record(&mut self, mut event: Value) {
+        match event["type"].as_str().unwrap_or_default() {
+            "context_usage" => {
+                self.context_usage = event;
+                return;
+            }
+            "start" | "thinking" | "tool_progress" => return,
+            "text_delta" => {
+                let text = event["text"].as_str().unwrap_or_default();
+                if let Some(last) = self.events.last_mut().filter(|e| e["type"] == "text_delta")
+                    && let Value::String(joined) = &mut last["text"]
+                {
+                    if joined.len() < 80_000 {
+                        if joined.len() + text.len() <= 20_000 {
+                            joined.push_str(text);
+                        } else {
+                            joined.extend(
+                                text.chars()
+                                    .take(20_000usize.saturating_sub(joined.chars().count())),
+                            );
+                        }
+                    }
+                    return;
+                }
+                event["text"] = text.chars().take(20_000).collect::<String>().into();
+            }
+            "tool_result" if event["show_text"] != true => {
+                event["text"] = event["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(500)
+                    .collect::<String>()
+                    .into();
+            }
+            _ => {}
+        }
+        self.events.push(event);
+    }
+    fn summary(&self) -> Value {
+        json!({"id":self.id,"title":self.title,"created":self.created,"updated":self.updated,"pinned":self.pinned,"requests":self.events.iter().filter(|e|e["type"]=="user").count()})
+    }
+    fn view(&self) -> Value {
+        json!({"ok":true,"id":self.id,"title":self.title,"created":self.created,"model":self.model,"events":self.events,"context_usage":self.context_usage})
+    }
+    fn markdown(&self, level: usize) -> String {
+        fn turns<'a>(
+            items: &'a [Value],
+            field: &str,
+            bot: &str,
+        ) -> Vec<Vec<(&'static str, &'a str)>> {
+            let mut turns = vec![];
+            for item in items {
+                let Some(text) = item["text"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let user = item[field] == "user";
+                if !user && item[field] != bot {
+                    continue;
+                }
+                if user || turns.is_empty() {
+                    turns.push(vec![]);
+                }
+                turns
+                    .last_mut()
+                    .unwrap()
+                    .push((if user { "You" } else { "Happy Bot" }, text));
+            }
+            turns
+        }
+        let mut full = turns(&self.messages, "role", "assistant");
+        let shown = turns(&self.events, "type", "text_delta");
+        full.resize_with(full.len().max(shown.len()), Vec::new);
+        for (a, b) in full.iter_mut().zip(shown) {
+            a.extend(b.into_iter().skip(a.len()));
+        }
+        let heading = "#".repeat(level);
+        let name = self.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut output = format!(
+            "{heading} {}",
+            if name.is_empty() {
+                "Untitled conversation"
+            } else {
+                &name
+            }
+        );
+        for (speaker, text) in full.into_iter().flatten() {
+            output.push_str(&format!("\n\n{heading}# {speaker}\n\n{text}"));
+        }
+        output.push('\n');
+        output
+    }
+}
+
+struct Active {
+    cancel: Arc<Notify>,
+    discard: bool,
+    ephemeral: bool,
+    pin: Option<bool>,
+}
+#[derive(Default)]
+struct Index {
+    memory: BTreeMap<String, Chat>,
+    active: BTreeMap<String, Active>,
+    watching: BTreeMap<String, (String, Instant)>,
+}
+#[derive(Default)]
+pub(super) struct Archive(Mutex<Index>);
+impl Index {
+    fn get(&self, id: &str) -> Result<Chat> {
+        if let Some(chat) = self.memory.get(id) {
+            return Ok(chat.clone());
+        }
+        Chat::from_disk(id)
+    }
+    fn ids(&self) -> Result<BTreeSet<String>> {
+        let mut ids: BTreeSet<_> = self.memory.keys().cloned().collect();
+        let dir = directory()?;
+        if !dir.try_exists().map_err(|_| store::storage())? {
+            return Ok(ids);
+        }
+        for item in fs::read_dir(dir).map_err(|_| store::storage())? {
+            let item = item.map_err(|_| store::storage())?;
+            if item.file_type().is_ok_and(|f| f.is_file())
+                && let Some(id) = item
+                    .file_name()
+                    .to_str()
+                    .and_then(|s| s.strip_suffix(".json"))
+                    .filter(|s| valid_id(s))
+            {
+                ids.insert(id.to_owned());
+            }
+        }
+        Ok(ids)
+    }
+    fn summaries(&self) -> Result<Vec<Value>> {
+        let mut items: Vec<_> = self
+            .ids()?
+            .iter()
+            .filter_map(|id| self.get(id).ok().map(|c| c.summary()))
+            .collect();
+        items.sort_by(|a, b| {
+            b["pinned"]
+                .as_bool()
+                .cmp(&a["pinned"].as_bool())
+                .then_with(|| {
+                    b["updated"]
+                        .as_f64()
+                        .partial_cmp(&a["updated"].as_f64())
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+        });
+        Ok(items)
+    }
+    fn prune(&mut self, days: i64) -> Result<()> {
+        let cutoff = store::now() - days as f64 * 86400.;
+        for id in self.ids()? {
+            if days > 0 && self.active.contains_key(&id) {
+                continue;
+            }
+            if let Ok(chat) = Chat::from_disk(&id)
+                && (days == 0 || (!chat.pinned && chat.updated > 0. && chat.updated < cutoff))
+            {
+                fs::remove_file(path(&id)?).map_err(|_| store::storage())?;
+            }
+        }
+        if days > 0 {
+            self.memory.retain(|_, c| c.pinned || c.updated >= cutoff);
+        }
+        Ok(())
+    }
+    fn delete(&mut self, chosen: Option<&str>) -> Result {
+        let ids = if let Some(id) = chosen {
+            BTreeSet::from([id.to_owned()])
+        } else {
+            let mut ids = self.ids()?;
+            ids.extend(self.active.keys().cloned());
+            ids
+        };
+        let mut deleted = 0;
+        for id in ids {
+            let file = path(&id)?;
+            let mut found = false;
+            if file.try_exists().map_err(|_| store::storage())? {
+                // Never guess that an unrelated or unrecognized record is ours.
+                if Chat::from_disk(&id).is_err() {
+                    continue;
+                }
+                fs::remove_file(file).map_err(|_| store::storage())?;
+                found = true;
+            }
+            if let Some(active) = self.active.get_mut(&id) {
+                active.discard = true;
+                active.cancel.notify_one();
+                found = true;
+            }
+            if self.memory.remove(&id).is_some() || found {
+                deleted += 1;
+            }
+        }
+        if chosen.is_some() && deleted == 0 {
+            return Err(missing());
+        }
+        Ok(json!({"ok":true,"deleted":deleted}))
+    }
+    fn export(&self, r: &Input) -> Result {
+        let dest = Path::new(r.arg("path"));
+        if r.flag("all") == !r.arg("id").is_empty()
+            || !dest.is_absolute()
+            || !dest
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("md"))
+            || !dest.parent().is_some_and(Path::is_dir)
+        {
+            return Err(Fault::invalid(
+                "Select one chat or all chats and a local Markdown (.md) destination.",
+            ));
+        }
+        let (count, markdown) = if r.flag("all") {
+            let mut summaries = self.summaries()?;
+            if summaries.is_empty() {
+                return Err(Fault::invalid("There are no conversations to export."));
+            }
+            summaries.sort_by(|a, b| {
+                a["created"]
+                    .as_f64()
+                    .partial_cmp(&b["created"].as_f64())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let mut output = "# Happy Bot conversations\n".to_owned();
+            for item in &summaries {
+                let chat = self.get(item["id"].as_str().ok_or_else(missing)?)?;
+                output.push('\n');
+                output.push_str(&chat.markdown(2));
+                if output.len() > 128 * 1024 * 1024 {
+                    return Err(Fault::failed("Export one conversation at a time."));
+                }
+            }
+            (summaries.len(), output)
+        } else {
+            (1, self.get(r.arg("id"))?.markdown(1))
+        };
+        store::replace(dest, markdown.as_bytes())?;
+        Ok(json!({"ok":true,"count":count}))
+    }
+}
+impl Archive {
+    fn lock(&self) -> Result<MutexGuard<'_, Index>> {
+        self.0.lock().map_err(|_| store::storage())
+    }
+    pub fn retention(&self, days: i64) -> Result<()> {
+        self.lock()?.prune(days)
+    }
+    pub fn get(&self, id: &str) -> Result<Chat> {
+        self.lock()?.get(id)
+    }
+    pub fn claim(&self, id: &str, text: &str, ephemeral: bool) -> Result<(Chat, Arc<Notify>)> {
+        let mut index = self.lock()?;
+        if index.active.contains_key(id) || index.active.len() >= 12 {
+            return Err(Fault::new(
+                "busy",
+                "A request is still running. Stop it or wait for it to finish.",
+            ));
+        }
+        let mut chat = if !id.is_empty() && !ephemeral {
+            match index.get(id) {
+                Ok(c) => c,
+                Err(e) if e.code == "not_found" => Chat::new(text)?,
+                Err(e) => return Err(e),
+            }
+        } else {
+            Chat::new(text)?
+        };
+        let cancel = Arc::new(Notify::new());
+        if chat.title.is_empty() {
+            chat.title = title(text);
+        }
+        index.active.insert(
+            chat.id.clone(),
+            Active {
+                cancel: cancel.clone(),
+                discard: false,
+                ephemeral,
+                pin: None,
+            },
+        );
+        chat.record(json!({"type":"user","text":text}));
+        Ok((chat, cancel))
+    }
+    pub fn finish(&self, mut chat: Chat, days: i64) -> Result<()> {
+        let mut index = self.lock()?;
+        let Some(active) = index.active.remove(&chat.id) else {
+            return Ok(());
+        };
+        if active.discard || active.ephemeral {
+            return Ok(());
+        }
+        if let Some(pin) = active.pin {
+            chat.pinned = pin;
+        }
+        chat.updated = store::now();
+        let save = if days > 0 { chat.save() } else { Ok(()) };
+        index.memory.insert(chat.id.clone(), chat);
+        while index.memory.len() > 20 {
+            let Some(id) = index
+                .memory
+                .values()
+                .filter(|c| !index.active.contains_key(&c.id))
+                .min_by(|a, b| a.updated.total_cmp(&b.updated))
+                .map(|c| c.id.clone())
+            else {
+                break;
+            };
+            index.memory.remove(&id);
+        }
+        save?;
+        index.prune(days)
+    }
+    pub fn watching(&self, id: &str) -> bool {
+        self.lock().is_ok_and(|index| {
+            index
+                .watching
+                .values()
+                .any(|(shown, t)| shown == id && t.elapsed().as_secs() <= 150)
+        })
+    }
+}
+pub(super) fn route(s: &Session, r: &Input) -> Result {
+    let mut index = s.archive.lock()?;
+    let id = r.arg("id");
+    match r.path.as_str() {
+        "/conversations" => Ok(
+            json!({"ok":true,"conversations":index.summaries()?.into_iter().take(200).collect::<Vec<_>>()}),
+        ),
+        "/conversation" => Ok(index.get(id)?.view()),
+        "/cancel" => {
+            let active = index.active.get(r.arg("conversation_id"));
+            if let Some(turn) = active {
+                turn.cancel.notify_one();
+            }
+            Ok(json!({"ok":true,"cancelled":active.is_some()}))
+        }
+        "/conversations/pin" => {
+            let pin = r.flag("pinned");
+            let mut chat = index.get(id)?;
+            chat.pinned = pin;
+            if s.settings().value.history_days > 0 {
+                chat.save()?;
+            }
+            if let Some(c) = index.memory.get_mut(id) {
+                c.pinned = pin;
+            }
+            if let Some(a) = index.active.get_mut(id) {
+                a.pin = Some(pin);
+            }
+            Ok(api::ok())
+        }
+        "/conversations/export" => index.export(r),
+        "/conversations/delete" => index.delete((!r.flag("all")).then_some(id)),
+        "/history/clear" if r.body.as_object().is_some_and(|m| m.len() == 1) => match r.arg("kind")
+        {
+            "conversations" => index.delete(None),
+            "usage" => accounting::clear_past(),
+            "search" => {
+                s.recent.lock().map_err(|_| store::storage())?.clear();
+                Ok(api::ok())
+            }
+            _ => Err(Fault::invalid("Choose one type of saved data to clear.")),
+        },
+        "/chat/viewing" => {
+            let client = r.arg("client");
+            let shown = r.arg("conversation");
+            if !matches!(client, "app" | "panel") || (!shown.is_empty() && !valid_id(shown)) {
+                return Err(Fault::invalid("Give the client and a conversation ID."));
+            }
+            index
+                .watching
+                .insert(client.to_owned(), (shown.to_owned(), Instant::now()));
+            Ok(api::ok())
+        }
+        _ => Err(Fault::invalid("Choose a conversation action.")),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn replay_joins_text_and_skips_progress_and_provider_history() {
+        let mut chat = Chat::new(&"🦀".repeat(82)).unwrap();
+        assert_eq!(chat.title.chars().count(), 80);
+        assert!(chat.title.ends_with('…'));
+        chat.messages.push(json!({"role":"tool","text":"private"}));
+        for e in [
+            json!({"type":"user","text":"Hi"}),
+            json!({"type":"text_delta","text":"A"}),
+            json!({"type":"thinking"}),
+            json!({"type":"text_delta","text":"B"}),
+            json!({"type":"tool_progress"}),
+            json!({"type":"context_usage","used":40}),
+        ] {
+            chat.record(e)
+        }
+        assert_eq!(chat.events.len(), 2);
+        assert_eq!(chat.events[1]["text"], "AB");
+        assert_eq!(chat.context_usage["used"], 40);
+        assert!(!chat.view().to_string().contains("private"));
+        assert!(chat.markdown(1).ends_with("## Happy Bot\n\nAB\n"));
+        for bad in ["../test", "a", "/etc/passwd", "foo.json"] {
+            assert!(!valid_id(bad));
+        }
+    }
+}

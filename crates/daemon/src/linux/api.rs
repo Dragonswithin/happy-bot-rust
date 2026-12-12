@@ -120,6 +120,17 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         Err(e) => return e.response(),
     };
     let result = match (r.method.as_str(), r.path.as_str()) {
+        ("GET", "/conversations" | "/conversation")
+        | (
+            "POST",
+            "/cancel"
+            | "/conversations/pin"
+            | "/conversations/delete"
+            | "/conversations/export"
+            | "/history/clear"
+            | "/chat/viewing",
+        ) => blocking(move || super::history::route(&s, &r)).await,
+        ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await
         }

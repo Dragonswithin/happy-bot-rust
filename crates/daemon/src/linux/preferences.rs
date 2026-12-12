@@ -273,6 +273,7 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
     if r.method == axum::http::Method::GET {
         return Ok(json!({"ok":true,"facts":session.settings().value.agent.remembered_facts}));
     }
+    let retention = session.settings().value.history_days;
     let saved = session.profile().change(|v| {
         match r.path.as_str() {
             "/ui" => v["ui"].as_object_mut().ok_or_else(store::storage)?.extend(
@@ -291,6 +292,9 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
         }
         Ok(())
     })?;
+    if saved.value.history_days != retention {
+        session.archive.retention(saved.value.history_days)?;
+    }
     Ok(if r.path == "/ui" {
         json!({"ok":true,"ui":saved.value.ui})
     } else {
