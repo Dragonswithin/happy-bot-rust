@@ -11,7 +11,7 @@ Ctrl+, for settings in the shared window or `happy-bot ask --ephemeral "Hello"` 
 The [user-local preview](docs/INSTALL.md) restores the KDE interface, streamed replies,
 cancellation, chat archives, model configuration, attachments and a first set of tools.
 Several settings and tiles still need their services. Desktop control, scheduled work,
-voice and hardware alerts are among the outstanding [workflows](docs/ROADMAP.md).
+voice and full model provisioning are among the outstanding [workflows](docs/ROADMAP.md).
 Use an isolated profile for testing. This build can write settings and conversations.
 
 Linux desktop development targets **native Wayland only**. Plasma and GNOME come first.

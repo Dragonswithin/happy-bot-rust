@@ -51,3 +51,59 @@ and mascot changes, keyboard focus, nested settings, a mock provider, refusal of
 a hosted handoff and a recording opener. These results cover the tested states
 only. In particular, first-run setup on a clean distribution, non-KDE desktop
 integration and a full visual comparison of each page are still open.
+
+## Web finder and desktop session · 12 December 2026
+
+The finder accepts explicit web searches, opens HTTP and HTTPS results, displays
+site icons from available local caches, and lets the user pin, hide and restore
+sites. A pin stores the homepage. Optional browser suggestions use temporary
+copies of history databases from Firefox, Chromium and Ladybird families.
+Clearing suggestions invalidates delayed saves, including across a restart.
+Removing a recent entry leaves source databases untouched. The synthetic
+contract tests use Firefox, Chromium bookmarks and KDE activity fixtures.
+More variations of the browsers' schemas and real profile sizes need coverage.
+
+The shared app listens for a second launch and for settings, setup and saved
+chat requests. On Plasma it can start on the floating button. The regular
+Wayland host remains available with `happy-bot app window`. A private KWin
+session exercised the floating button, Home, typing into the finder, opening
+Settings over the finder, resizing the bar from 11 to 17 grid units, switching
+to an icon, returning to the field and reading back `Meta+H`. The compositor
+in that test had global shortcuts disabled. The result establishes assignment
+and readback only. Login startup and physical display changes still need checks.
+The shared tray icon depends on tray support in the session.
+
+### System info and thermal alerts
+
+The background sampler starts with the Wayland session. **System info** shows
+processor, memory, network, disk and graphics readings where available.
+**Settings → Notifications → Adjust sensor readings and alarms** supports
+per-channel limits, offsets, notes and Ignore. Desktop notifications depend on
+`notify-send` and the desktop's notification service.
+
+A high reading alone does not establish overheating. The [Linux driver
+documentation](https://docs.kernel.org/hwmon/k10temp.html) distinguishes
+cooling control (`Tctl`) from die temperature (`Tdie`). The sampler applies
+driver thresholds only to their own channels. In Recommended mode it leaves
+unknown CPU limits unset. It preserves hardware alarms and sensor faults.
+The heat expression uses the chosen channel's high or critical threshold.
+
+AMD lists 100 °C as the maximum operating temperature for the
+[Ryzen AI Max 385](https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-max-385.html)
+and [Ryzen AI Max+ 395](https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-max-plus-395.html).
+These are the two [Framework Desktop model options](https://frame.work/product_specs/framework-desktop-mainboard-amd-ryzen-ai-max-300-series)
+covered by the model check. A matching `k10temp` or `zenpower` die channel with
+no reported upper limit gets one normal-priority advisory after a continuous
+minute **above** 100 °C. A sample at the limit or a long gap breaks the streak.
+No model-based limit is assigned to a board probe, control value or chiplet.
+Absence of a notification cannot establish a safe operating temperature.
+
+`cargo test -p happy-bot-daemon --locked system::` exercises the model rules,
+overrides, sample gaps, repeated SMART reports, activity cues and dismissal.
+`tests/system.sh` runs the Rust daemon and CLI with a private process namespace,
+synthetic sensors and a recording notifier. It verifies one immediate device
+alarm, suppression after changing the rule, rejection of a stale process,
+protection of the daemon and an audited request to quit a test child. Real disk
+authorization, third-party hardware and notifications under sustained physical
+load remain unverified. No stress test or system-wide permission change is
+part of the automated suite.

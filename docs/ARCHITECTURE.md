@@ -21,8 +21,10 @@ opens the same search page as the app. The staged desktop entry runs `happy-bot 
 The CLI checks for a Wayland display, and the Qt host explicitly selects the Wayland plugin.
 Both surfaces use the original mascot and action artwork, the saved Home layout and the
 same finder. The app and panel use Plasma controls on KDE. Other sessions use the portable Qt build. A [preview installer](INSTALL.md)
-switches the user-local build and checks the logged-in daemon. Global shortcuts, tray
-support, automatic migration and cross-distribution packaging are pending.
+switches the user-local build and checks the logged-in daemon. Plasma can assign the field's shortcut.
+The shared app uses a per-runtime Qt lock and a tray icon where supported. A second launch
+activates the first process through the authenticated Rust daemon. Other desktops still
+need shortcut integration and testing. Automatic migration and packaging remain open.
 
 The C++17 plugin sends one JSON request through a pipe to `happy-bot ui-request`. The
 Rust CLI rediscovers the private runtime on every call. The UI never needs the bearer token.
@@ -75,7 +77,9 @@ Read the Python v1/v2 config at XDG_CONFIG_HOME/happy-bot/config.json, falling b
 | Spending | Resolve the accounting feature-file anchor and read the current month's per-model cost for health. |
 | Windows | On later import, copy a consistent archive, preserve identifiers and map Linux paths once. Only prompt for unresolved paths. Keep the original available for rollback. |
 
-Any future schema change first backs up the store, validates a migrated copy, and atomically switches on success. The development build writes only its own session files. Recent selections and theme previews stay in memory.
+Any future schema change first backs up the store, validates a migrated copy, and atomically switches on success. The configured assistant writes settings, history, explicit preferences and costs. File
+selections stay in memory. The browser reader queries private snapshots only for enabled
+sources. History clears advance a cutoff and leave the browser and Plasma data intact.
 
 ## Port order
 
@@ -168,4 +172,9 @@ The daemon uses both workspace libraries. The CLI reuses platform discovery. The
 - The MIT-licensed QML and SVG artwork come from [Happy Bot KDE](https://github.com/Dragonswithin/happy-bot-kde/tree/b5f724f55961e6b7ea2f404b5ce712237add009a/plasmoid/io.github.dragonswithin.happybot/contents). The Plasma suite compares the images with `cmp` from diffutils, then checks both layouts with the same fixture. `tests/plasma/reference.sh` runs the upstream QML suite against the staged package.
 - The Linux desktop adapter delegates to the configured Baloo or plocate tools, or to the configured MCP server. Stdio isolation requires bubblewrap. Local open uses xdg-open or GIO. Application and settings results depend on GIO and KDE System Settings respectively. The explicit home-folder fallback has no external index dependency.
 - The user-local installer and launcher use Bash and GNU coreutils. The installer uses findutils and SHA-256 for build identity, diffutils for comparisons, grep for the unit marker and util-linux `flock` to serialize updates. Live checks use systemd's user manager, Linux `/proc` and jq. On Plasma, `kbuildsycoca6` refreshes application entries when available and `qdbus6` adds the field. The installer rehearsal uses bubblewrap, user namespaces and `systemd-analyze`.
+- Optional desktop helpers include qdbus6 for Plasma configuration, notify-send for
+  alerts, busctl and UDisks for SMART, smartctl for supported bridges, lspci and
+  nvidia-smi for graphics and journalctl for the previous shutdown reason. Per-drive
+  polling uses systemd-run through the system manager and its polkit authorization.
+  Package nudges only read existing caches through pacman, apt or dnf.
 - Bash, Git, Python 3, D-Bus and the reference `test_session.sh` run the desktop comparisons. Regenerating reference responses requires Python 3.12 or newer. The Qt 6 test runner needs QtTest. The reference smoke also uses jq and the original widget modules. The optional Wayland test needs Sway, swaymsg, wtype and grim. The screenshot check samples the close button only inside the private Sway session. `plocate-build` creates a disposable database when available. Session and index integration tests require bubblewrap and user namespaces. CI uses util-linux `setpriv` for root-owned containers. See [the desktop plan](WAYLAND.md) for manual checks.

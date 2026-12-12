@@ -165,9 +165,10 @@ hardware with an independent recovery path. Keep unsafe or unsupported cases mar
 - [ ] Restore local engines, provider presets, downloads, hardware-aware setup, draft tuning,
   catalog updates, storage placement, feature service management, diagnostics and recovery.
   Optional services must remain optional in a minimal installation.
-- [ ] Port the [KDE CPU alert rules](https://github.com/Dragonswithin/happy-bot-kde/blob/11cf125968a2257c3f2f70ecffd0edfc561bc50e/docs/USAGE.md#cpu-temperature-alerts)
-  and its synthetic load tests. Rust already preserves the notification switch, recommended,
-  custom and ignored modes, notes and offsets. It has no background hardware monitor yet.
+- [x] Port the [KDE CPU alert rules](https://github.com/Dragonswithin/happy-bot-kde/blob/11cf125968a2257c3f2f70ecffd0edfc561bc50e/docs/USAGE.md#cpu-temperature-alerts)
+  and its synthetic load tests. See [the monitoring record](PARITY.md#system-info-and-thermal-alerts).
+  The Wayland session sampler applies the notification switch, recommended, custom and
+  ignored modes, notes and offsets.
   Keep uncalibrated readings visible without assigning a universal 90/100 °C alarm. Use each
   channel's own limits, hardware flags and faults. Prefer a die reading among equal sources.
   Never compare AMD `Tctl`, chiplets or board probes to a die limit. With a matching Ryzen AI

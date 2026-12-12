@@ -3,7 +3,8 @@
 The preview supports **search, open and configured chat** in a Wayland login. A saved
 change or an assistant turn can now write to the active profile. Back it up separately
 before switching builds. Rolling back an application does not undo profile writes.
-Desktop automation, scheduled work, voice and hardware monitoring remain in progress.
+System info and sensor monitoring run during a Wayland login. Desktop automation,
+scheduled work and voice remain in progress.
 There is no automatic conversion of a KDE installation. The installer refuses
 to replace other clients, the KDE session unit or an unrecognized Rust service.
 
@@ -52,6 +53,13 @@ the installer restarts the managed Plasma shell to reload QML and the bridge. Th
 briefly hides the panels. Run `scripts/plasma-panel.sh` to retry placement, or add
 **Happy Bot Search** from the widget list if `qdbus6` is unavailable. Other desktops
 can launch the shared window from the menu.
+
+Use `happy-bot app` for the floating shortcut on Plasma or the regular window elsewhere.
+Use `happy-bot app window` for a separate desktop frame when starting the app.
+`happy-bot app settings` opens Settings. `happy-bot app setup` opens the wizard.
+A second launch uses the existing instance. Quit the old app from its menu before
+switching UI versions if you want a fresh window. The optional login entry starts the
+app alongside the daemon. The panel can run on its own.
 
 Reopen test windows after a UI update. Check the running app, the session service and
 the panel against `current`. Search for a disposable document with a unique name,
