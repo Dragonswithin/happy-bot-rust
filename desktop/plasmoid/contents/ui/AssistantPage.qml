@@ -84,12 +84,57 @@ ResultsView {
                 Qt.callLater(page.takeFocus)
         }
     }
+    // The reference Home panel stays attached to the field for commands,
+    // answers and application names. Other text uses the shared search rules.
+    Timer {
+        id: homeDelay
+        interval: 200
+        onTriggered: page.matchHome(false)
+    }
+    function matchHome(accept) {
+        homeDelay.stop()
+        const text = query
+        const seq = revision
+        if (!text || !canSearch || !shown || !session.onStartScreen) return
+        if (BarInput.isWebAddress(text)) {
+            if (accept) openWeb(text)
+            return
+        }
+        session.matchStart(text, found => {
+            if (seq !== page.revision || text !== page.query || !page.shown
+                || !page.canSearch || !page.session.onStartScreen) return
+            if (found.command || found.answers.length || found.apps.length) {
+                if (!accept) return
+                if (found.command) page.activate(found.command)
+                else if (found.answers.length) {
+                    picker.reset()
+                    page.session.startFinding("calculate")
+                    page.session.search(text)
+                    page.focusInput(true)
+                } else page.activate(found.apps[0])
+            } else if (accept) picker.accept(text)
+            else page.session.search(text)
+        })
+    }
     onQueryEdited: text => {
         ++revision
+        homeDelay.stop()
+        session.startSequence++
+        session.startMatch = null
         if (session.reader.article && text.trim()) session.reader.close()
-        picker.edited(text)
+        if (text.trim() && canSearch && shown && homeField && session.onStartScreen) {
+            picker.reset()
+            homeDelay.restart()
+        } else picker.edited(text)
     }
-    onSelectionMove: delta => picker.move(delta)
+    onSelectionMove: delta => {
+        if (homeField && session.startMatch && query) {
+            homeDelay.stop()
+            session.search(query)
+            return
+        }
+        picker.move(delta)
+    }
     onCompleteRequested: {
         const item = session.hits[Math.max(0, selectedIndex)]
         if (item) setInput(item.title)
@@ -104,7 +149,9 @@ ResultsView {
             openWeb(text)
             return
         }
-        if (!opening) picker.accept(text)
+        if (opening) return
+        if (homeField && text && session.onStartScreen && !picker.explicitAsk) matchHome(true)
+        else picker.accept(text)
     }
     function openWeb(text) {
         picker.reset()

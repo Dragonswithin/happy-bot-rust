@@ -319,6 +319,7 @@ Item {
     readonly property bool onStartScreen: finder === "" && !showingTasks && !showingPictures && !showingSystem
         && !showingCalendar && !showingQuickSettings
         && reader.article === null && selectionFix.fixing === null && helpDraft === null && (chatParked || entries.count === 0)
+    property int startSequence: 0
     property var startMatch: null  // what the start screen's text is ({text, command, answers, apps}), or null
     readonly property int startAnswerCount: 4
     readonly property int recentAnswerCount: 6
@@ -476,6 +477,8 @@ Item {
     }
 
     function clearSearch() {
+        session.startSequence++;
+        session.startMatch = null;
         session.searchReset();
         session.searchSequence += 1;
         session.libraryHits = [];
@@ -654,6 +657,7 @@ Item {
      *  kept in `startMatch` ({text, command, answers, apps}) for the welcome. */
     function matchStart(text, done) {
         const typed = String(text || "").trim();
+        const sequence = ++session.startSequence;
         const none = { command: null, answers: [], apps: [] };
         if (!typed) {
             session.startMatch = null;
@@ -662,6 +666,7 @@ Item {
         }
         request("GET", "/quick?scope=start&q=" + encodeURIComponent(typed), null, function(data) {
             const results = data.results || [];
+            if (session.startSequence !== sequence) return;
             const found = { command: results.find(hit => hit.action?.type === "command") || null,
                             answers: results.filter(hit => ["copy", "character"].indexOf(hit.action?.type) >= 0)
                                 .slice(0, session.startAnswerCount),
@@ -670,6 +675,7 @@ Item {
                 ? Object.assign({ text: typed }, found) : null;
             if (done) done(found);
         }, function(data) {
+            if (session.startSequence !== sequence) return;
             session.startMatch = null;
             if (done) done(none);
         });

@@ -41,6 +41,23 @@ Item {
             compare(session.entries.count, 0)
             session.stopFinding()
         }
+        function test_homeAnswer() {
+            page.setInput("10 days ago")
+            const panel = findChild(page, "startMatchPanel")
+            tryCompare(panel, "shown", true)
+            verify(page.welcomeVisible)
+            compare(panel.answers.length, 1)
+            page.setInput("6*7")
+            tryVerify(() => panel.answers[0]?.title === "= 42")
+            panel.answerChosen(panel.answers[0])
+            compare(session.recentAnswers[0].action.target, "42")
+            page.acceptField()
+            tryCompare(session, "finder", "calculate")
+            tryCompare(session, "searching", false)
+            compare(session.hits[0].title, "= 42")
+            compare(session.entries.count, 0)
+            session.stopFinding()
+        }
         function test_clickChoice() {
             page.ask("Offer choices")
             tryCompare(session, "busy", false, 6000)
