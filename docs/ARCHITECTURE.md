@@ -9,7 +9,7 @@ One desktop-session daemon owns the user's configuration and exposes authenticat
 
 ## Interface
 
-The Linux UI requires native Wayland. One search window serves Plasma, GNOME, Sway, COSMIC
+The Linux UI requires native Wayland. One application window serves Plasma, GNOME, Sway, COSMIC
 and Hyprland. Prioritize Plasma and GNOME. Exercise Sway throughout development, then verify
 COSMIC and Hyprland separately. The [desktop test plan](WAYLAND.md) tracks panel or launcher
 integration, shortcuts and window control per compositor. Keep these adapters optional and
@@ -20,7 +20,7 @@ The applet handles inline focus and an anchored popup on a horizontal panel. A v
 opens the same search page as the app. The staged desktop entry runs `happy-bot app`.
 The CLI checks for a Wayland display, and the Qt host explicitly selects the Wayland plugin.
 Both surfaces use the original mascot and action artwork, the saved Home layout and the
-same finder. Only the panel loads Plasma modules. A [preview installer](INSTALL.md)
+same finder. The app and panel use Plasma controls on KDE. Other sessions use the portable Qt build. A [preview installer](INSTALL.md)
 switches the user-local build and checks the logged-in daemon. Global shortcuts, tray
 support, automatic migration and cross-distribution packaging are pending.
 
@@ -31,11 +31,20 @@ search contracts](SEARCH.md#session-and-search-contracts) for configuration and 
 
 ### Native mode and the toolkit decision
 
-The search prototype uses Qt Quick Controls with a small Qt host and QML plugin. It reads
-the configured Native or mascot theme and lets the user preview changes in memory. The full
-application toolkit and distribution terms remain open. Slint is another candidate. On KDE, genuine desktop widget styling requires its Qt backend and Qt widget style. This adds Qt development libraries at build time, Qt libraries and the desktop style plugin at runtime, and software rendering on this backend. Test a nested dialog against the selected KDE style, palette, focus ring, disabled and checked states, then switch between Native and mascot themes with it open. [Qt backend](https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_qt/) and [widget styles](https://docs.slint.dev/latest/docs/slint/reference/std-widgets/style/).
+The shared UI uses Qt Quick Controls. The Plasma applet loads Kirigami, Plasma
+components, LayerShellQt and KSvg. On other Wayland sessions the build uses the
+same QML views with Qt controls, a small set of layout and theme adapters and
+the very same mascot drawings. Set `HAPPY_BOT_PORTABLE=1` on KDE to exercise
+that path. The assistant uses one field across Home, search and chat. The
+panel's own inline field uses the same selection controller. A search miss
+shows Ask and waits for a click or a deliberate selection. In an existing
+conversation Enter sends a follow-up.
 
-Happy Bot's own source can retain MIT. Slint's GPLv3 option requires distributing the combined work under GPLv3. The royalty-free desktop license permits distribution with application attribution and its own conditions. Qt and its plugins have separate distribution obligations. Before adopting Slint, choose the applicable distribution terms and verify native appearance. The alternative is a Qt Quick Controls/Kirigami application backed by Rust, retaining the KDE-native controls and reviewing Qt/KDE library terms independently. [Slint licensing options](https://slint.dev/get-started) and [royalty-free license](https://slint.dev/agreements/slint-royalty-free-license.pdf).
+Native follows the toolkit palette. Mascot mode tints controls and surfaces using
+the selected character. Test the settings window through the application entry
+point with a non-default mascot and switch to Native while a page is open. Test
+both packages with `tests/assistant/smoke.sh`, passing the reference path
+and, for portable controls, `portable` as the second argument.
 
 ## Platform boundary
 
@@ -145,13 +154,14 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - tempfile isolates test homes.
 - ureq provides bounded session probes, client requests and HTTP MCP calls. Only the Linux daemon needs its rustls support for HTTPS indexes. The locked TLS backend uses AWS-LC. Check the actual linked libraries when packaging. A source build may require a C toolchain, CMake and Perl.
 
-The daemon uses both workspace libraries. The CLI reuses platform discovery. The platform crate shares the core broker type. The search prototype uses Qt Quick on both Linux surfaces. This is provisional for the full application.
+The daemon uses both workspace libraries. The CLI reuses platform discovery. The platform crate shares the core broker type. Both Linux surfaces use Qt Quick.
 
 ### Desktop prototype and integration tests
 
 - CMake 3.20 or newer and a C++17 compiler build the small Qt host and QML plugin. Qt 6 Core provides the request pipe and process lifecycle. Qt Qml loads the shared components. Qt Widgets supplies the application host for widget-based styles, with Qt GUI and the native Wayland platform plugin.
-- Qt Quick, Controls, Layouts and the Qt SVG image plugin render both surfaces. The desktop bridge uses Qt Core's home directory and MIME names by extension. Qt GUI handles explicit copies to the clipboard. `QtQuick.Controls.impl.IconImage` handles themed icons and tints the bundled artwork. As a Qt implementation module it needs a compatibility check on each target. Only the optional panel imports Plasma 6, Kirigami and KSvg, which draws the mascot layers. The host and panel share one staged UI directory. No separate QML runner or Python process is needed at runtime.
-- The MIT-licensed SVG files come from [Happy Bot KDE](https://github.com/Dragonswithin/happy-bot-kde/tree/82f87f383e1e76928f44fd1be10903361851c947/plasmoid/io.github.dragonswithin.happybot/contents/images). `PanelMascot.qml` adapts its idle character animation and `homeLayout.js` adapts its saved tile placement. The Plasma suite compares the artwork with `cmp` from diffutils, then checks both implementations with the same fixture.
+- Qt Quick, Controls, Layouts, Shapes, Templates, Window, Dialogs, QtQml Models and Qt SVG render the shared interface. Qt GUI supplies theme icons, standard paths and the clipboard. The portable controls use `QtQuick.Controls.impl.IconImage`, so check compatibility with the distribution's Qt version. Install a freedesktop icon theme such as Breeze or Adwaita. Qt WebEngine is optional for embedded library articles.
+- The KDE package also uses QtCore, Plasma 6 components, Kirigami, KCMUtils, KSvg and LayerShellQt. Python 3 with the standard library runs `desktop/stage-portable.py` at build time to substitute the cross-desktop components and export the SVG groups. The runtime uses the Rust client, a small Qt host and a QML plugin.
+- The MIT-licensed QML and SVG artwork come from [Happy Bot KDE](https://github.com/Dragonswithin/happy-bot-kde/tree/b5f724f55961e6b7ea2f404b5ce712237add009a/plasmoid/io.github.dragonswithin.happybot/contents). The Plasma suite compares the images with `cmp` from diffutils, then checks both layouts with the same fixture. `tests/plasma/reference.sh` runs the upstream QML suite against the staged package.
 - The Linux desktop adapter delegates to the configured Baloo or plocate tools, or to the configured MCP server. Stdio isolation requires bubblewrap. Local open uses xdg-open or GIO. Application and settings results depend on GIO and KDE System Settings respectively. The explicit home-folder fallback has no external index dependency.
 - The user-local installer and launcher use Bash and GNU coreutils. The installer uses findutils and SHA-256 for build identity, diffutils for comparisons, grep for the unit marker and util-linux `flock` to serialize updates. Live checks use systemd's user manager, Linux `/proc` and jq. On Plasma, `kbuildsycoca6` refreshes application entries when available and `qdbus6` adds the field. The installer rehearsal uses bubblewrap, user namespaces and `systemd-analyze`.
-- Bash, Git, Python 3, D-Bus and the reference `test_session.sh` run the desktop comparisons. Regenerating reference responses requires Python 3.12 or newer. The Qt 6 test runner needs QtTest. The reference smoke also uses jq and the original widget modules. The optional Wayland test needs Sway, swaymsg and wtype. `plocate-build` creates a disposable database when available. Session and index integration tests require bubblewrap and user namespaces. CI uses util-linux `setpriv` for root-owned containers. See [the desktop plan](WAYLAND.md) for manual checks.
+- Bash, Git, Python 3, D-Bus and the reference `test_session.sh` run the desktop comparisons. Regenerating reference responses requires Python 3.12 or newer. The Qt 6 test runner needs QtTest. The reference smoke also uses jq and the original widget modules. The optional Wayland test needs Sway, swaymsg, wtype and grim. The screenshot check samples the close button only inside the private Sway session. `plocate-build` creates a disposable database when available. Session and index integration tests require bubblewrap and user namespaces. CI uses util-linux `setpriv` for root-owned containers. See [the desktop plan](WAYLAND.md) for manual checks.

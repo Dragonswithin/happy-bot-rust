@@ -42,7 +42,10 @@ if [[ "$1" == wayland ]]; then
     command -v plocate-build
 fi
 "${runner[@]}" env -i HOME="$tmp/home" PATH="$PATH" LANG=C.UTF-8 "${action[@]}"
-if [[ "$1" == plasma ]]; then
+if [[ "$1" == wayland ]]; then
+    "${runner[@]}" env -i HOME="$tmp/home" PATH="$PATH" LANG=C.UTF-8 tests/assistant/smoke.sh "$kde" portable
+else
+    "${runner[@]}" env -i HOME="$tmp/home" PATH="$PATH" LANG=C.UTF-8 tests/assistant/smoke.sh "$kde"
     # The smaller logical desktop forces the saved Home grid to reserve
     # scrollbar room. A single run at the default scale misses this layout.
     "${runner[@]}" env -i HOME="$tmp/home" PATH="$PATH" LANG=C.UTF-8 QT_SCALE_FACTOR=2 "${action[@]}"

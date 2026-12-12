@@ -16,7 +16,9 @@ export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 export HAPPY_BOT_CLIENT="$bin/happy-bot" PATH="$tmp/bin:$bin:$PATH"
 unset HAPPY_BOT_DAEMON_URL HAPPY_BOT_PLOCATE_DB DBUS_SESSION_BUS_ADDRESS WAYLAND_SOCKET SWAYSOCK
 cp "$root/tests/desktop"/tst_*.qml "$tmp/qml/"
-cp -R "$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents/"{ui,images} "$tmp/"
+package="$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents"
+cp -R "$package/portable" "$tmp/ui"
+cp -R "$package/images" "$tmp/"
 cp "$bin/desktop/share/applications/"*.desktop "$tmp/data/applications/"
 cp "$root/tests/desktop/"{run.sh,wayland.py} "$tmp/"
 cd "$tmp"

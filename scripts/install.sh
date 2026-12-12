@@ -89,6 +89,9 @@ else
     mkdir "$stage/app"
     cp -R "$build/desktop/." "$stage/app/"
     install -m 0755 "$build/happy-bot" "$build/happy-bot-daemon" "$stage/app/bin/"
+    for file in App.qml HappyBot/Bridge/{qmldir,libhappybotbridge.so} Native/Theme.qml; do
+        [[ -r "$stage/app/$package/contents/portable/$file" ]] || fail "Portable UI missing $file"
+    done
     next=$(release_name "$stage/app")
     if valid_release "$next"; then
         diff -qr "$stage/app" "$store/$next" || fail 'Installed build differs from its digest.'

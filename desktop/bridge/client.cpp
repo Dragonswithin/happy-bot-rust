@@ -10,6 +10,8 @@
 #include <QProcess>
 #include <QQmlExtensionPlugin>
 #include <QTimer>
+#include <QStandardPaths>
+#include <QUrl>
 #include <qqml.h>
 
 class Request : public QObject {
@@ -40,7 +42,16 @@ class Request : public QObject {
     }
 
 public:
-    ~Request() override { cancel(); }
+    ~Request() override {
+        active.clear();
+        for (QProcess *child : findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
+            child->disconnect(this);
+            if (child->state() != QProcess::NotRunning) {
+                child->kill();
+                child->waitForFinished(250);
+            }
+        }
+    }
 
     Q_INVOKABLE void cancel() {
         if (auto *old = active.data()) {
@@ -120,12 +131,30 @@ public:
     }
 };
 
+class Locations : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QUrl home READ home CONSTANT)
+    Q_PROPERTY(QUrl pictures READ pictures CONSTANT)
+    Q_PROPERTY(QUrl documents READ documents CONSTANT)
+    Q_PROPERTY(QUrl data READ data CONSTANT)
+    static QUrl location(QStandardPaths::StandardLocation type) {
+        return QUrl::fromLocalFile(QStandardPaths::writableLocation(type));
+    }
+public:
+    QUrl home() const { return location(QStandardPaths::HomeLocation); }
+    QUrl pictures() const { return location(QStandardPaths::PicturesLocation); }
+    QUrl documents() const { return location(QStandardPaths::DocumentsLocation); }
+    QUrl data() const { return location(QStandardPaths::GenericDataLocation); }
+};
+
 class ClientPlugin : public QQmlExtensionPlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
 public:
     void registerTypes(const char *uri) override {
         qmlRegisterType<Request>(uri, 1, 0, "Request");
+        qmlRegisterSingletonType<Locations>(uri, 1, 0, "Locations",
+            [](QQmlEngine *, QJSEngine *) -> QObject * { return new Locations; });
         qmlRegisterType<Presentation>(uri, 1, 0, "Presentation");
     }
 };

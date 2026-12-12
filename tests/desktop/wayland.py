@@ -63,10 +63,34 @@ def window():
     return f'"{APP_ID}"' in state.decode()
 
 
+def check_icon():
+    # KWin supplies the desktop theme. This Sway session deliberately has
+    # none, so a missing fallback leaves an empty rounded close button.
+    def find(node):
+        if node.get("app_id") == APP_ID:
+            return node
+        for child in node["nodes"] + node["floating_nodes"]:
+            if result := find(child):
+                return result
+
+    node = find(json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"], timeout=3)))
+    assert node and node["rect"]["width"] < 1250, "Window should float at its requested size"
+    rect, surface = node["rect"], node["window_rect"]
+    x = rect["x"] + surface["x"] + surface["width"] - 32
+    y = rect["y"] + surface["y"] + 32
+    picture = subprocess.check_output(
+        ["grim", "-g", f"{x - 10},{y - 10} 20x20", "-t", "ppm", "-"], timeout=4)
+    pixels = picture.split(b"\n", 3)[-1]
+    brightness = [sum(pixels[i:i + 3]) // 3 for i in range(0, len(pixels), 3)]
+    assert max(brightness) - min(brightness) > 84, "Missing or indistinct close icon"
+    print("PASS visible close icon without a configured desktop theme")
+
+
 def verify_search(config):
     with daemon(config):
         wait_for(window)
         time.sleep(.4)
+        check_icon()
         type_keys("tax return", "-s", "500", "-k", "Down", "-k", "Return")
         wait_for(OPENED.is_file)
         assert OPENED.read_text().splitlines() == [DOCS[1]]

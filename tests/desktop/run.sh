@@ -22,7 +22,7 @@ if command -v plocate >/dev/null && command -v plocate-build >/dev/null; then
 fi
 echo "Testing the $index backend"
 cat >config/happy-bot/config.json <<JSON
-{"agent":{"local_only":true},"ui":{"robot_style":"rivet"},
+{"agent":{"local_only":true},"ui":{"robot_style":"rivet","first_run_skipped":true},
  "tool_servers":{"s":{"command":"happy-bot","args":["file-index-serve","--index","$index"],"read_only":true}},
  "roles":{"file_search":{"server":"s","tool":"find_files"}}}
 JSON

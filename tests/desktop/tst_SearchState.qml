@@ -4,91 +4,76 @@ import "../ui" as Happy
 
 TestCase {
     name: "InstantSearch"
-    Happy.SearchState { id: results }
-    SignalSpy { id: chosen; target: results; signalName: "chosen" }
-    readonly property var first: ({ id: "pdf", kind: "file" })
-    readonly property var second: ({ id: "café", kind: "file" })
-    readonly property var app: ({ id: "app1", kind: "quick" })
-    readonly property var folder: ({ id: "dir2", kind: "quick" })
-
+    Happy.AssistantSession { id: client; autoConnect: false }
+    Happy.SearchSelection { id: results; session: client; query: "tax" }
+    SignalSpy { id: chosen; target: results; signalName: "activate" }
+    SignalSpy { id: ask; target: results; signalName: "ask" }
+    readonly property var first: ({id: "pdf", title: "tax.pdf", location: "/tax.pdf", kind: "file"})
+    readonly property var second: ({id: "café", title: "tax café", location: "/tax café", kind: "file"})
     function init() {
-        results.reset(" tax return ", true)
+        client.clearSearch()
+        results.query = "tax"
+        client.searchedText = "tax"
+        client.searching = true
         chosen.clear()
+        ask.clear()
     }
     function test_enterWhileSearching() {
-        compare(results.query, "tax return")
-        results.accept()
-        results.receive(results.revision, false, [app], "")
+        results.accept("tax")
+        client.fileHits = [first, second]
         compare(chosen.count, 0)
-        results.receive(results.revision, true, [first, second], "")
+        client.searching = false
         compare(chosen.count, 1)
         compare(chosen.signalArguments[0][0].id, first.id)
-        verify(!results.enterQueued)
+        compare(results.queued, "")
     }
     function test_preserveSelectionAcrossSources() {
-        results.receive(results.revision, false, [app, folder], "")
+        client.fileHits = [first, second]
         results.move(1)
-        compare(results.selected.id, folder.id)
-        results.receive(results.revision, true, [first, second], "")
-        compare(results.selectedIndex, 3)
-        results.accept()
-        compare(chosen.signalArguments[0][0].id, folder.id)
-        results.move(-1)
-        compare(results.selected.id, app.id)
+        compare(results.index, 1)
+        client.quickHits = [{id: "app", title: "tax", kind: "quick", action: {type: "launch"}}]
+        compare(results.index, 2)
+        results.accept("tax")
+        client.searching = false
+        compare(chosen.signalArguments[0][0].id, second.id)
     }
     function test_oneHeadingPerKind() {
-        const items = ["settings", "launch", "settings", "launch"].map(
-            (type, i) => ({id: String(i), kind: "quick", action: {type: type}}))
-        results.receive(results.revision, false, items, "")
-        compare(results.matches.map(hit => hit.id), ["0", "2", "1", "3"])
-        results.move(1)
-        results.receive(results.revision, true, [first], "")
-        compare(results.selected.id, "2")
-        compare(results.selectedIndex, 2)
+        client.quickHits = ["settings", "launch", "settings", "launch"].map(
+            (type, i) => ({id: String(i), kind: "quick", action: {type}}))
+        compare(client.hits.map(hit => hit.id), ["1", "3", "0", "2"])
     }
     function test_ignoreLateRepliesAndForgetPendingActivation() {
-        const old = results.revision
-        results.accept()
-        results.reset("new", true)
-        results.receive(old, true, [first], "wrong error")
-        results.receive(old, false, [app], "")
-        compare(results.fileError, "")
-        compare(results.matches.length, 0)
-        results.receive(results.revision, true, [second], "")
-        results.receive(results.revision, false, [], "")
+        results.accept("tax")
+        results.query = "new"
+        results.edited("new")
+        client.fileHits = [first]
+        client.searching = false
         compare(chosen.count, 0)
-        compare(results.selected.id, second.id)
-        results.reset("", false)
-        results.choose(second.id)
-        compare(chosen.count, 0)
+        client.clearSearch()
+        compare(results.queued, "")
     }
     function test_missAndFailureRequireExplicitAsk() {
-        for (const error of ["", "provider unavailable"]) {
-            results.reset("a miss", true)
-            results.accept()
-            results.receive(results.revision, true, [], error)
-            results.receive(results.revision, false, [], "")
-            results.accept()
-            compare(results.selectedIndex, -1)
-            compare(results.notice, "")
-            compare(results.fileError, error)
-            compare(results.rows.length, 1)
-            results.move(1)
-            compare(results.selected.kind, "ask")
-            results.accept()
-            verify(results.notice.includes("No message"))
-            compare(chosen.count, 0)
-        }
+        results.accept("tax")
+        client.searchError = "unavailable"
+        client.searching = false
+        results.accept("tax")
+        compare(results.index, -1)
+        compare(ask.count, 0)
+        results.move(1)
+        verify(results.explicitAsk)
+        results.accept("tax")
+        compare(ask.signalArguments[0][0], "tax")
+        compare(chosen.count, 0)
     }
     function test_recentRequiresNavigation() {
-        results.reset(" ", true)
-        results.accept()
-        results.receive(results.revision, false, [first, second], "")
-        results.accept()
+        client.clearSearch()
+        client.showingRecent = true
+        client.recentHits = [first, second]
+        results.query = ""
+        results.accept("")
         compare(chosen.count, 0)
-        compare(results.rows.length, 2)
         results.move(-1)
-        results.accept()
+        results.accept("")
         compare(chosen.signalArguments[0][0].id, second.id)
     }
 }
