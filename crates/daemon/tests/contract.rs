@@ -29,7 +29,7 @@ fn command(root: &Path, port: &str) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_happy-bot-daemon"));
     cmd.env_clear()
         .current_dir(root)
-        .env("PATH", "bin")
+        .env("PATH", root.join("bin"))
         .env("HOME", "/happy-bot-fixture/home")
         .env("LOGNAME", "test-user")
         .env("XDG_RUNTIME_DIR", root.join("runtime"))
@@ -40,7 +40,11 @@ fn command(root: &Path, port: &str) -> Command {
 }
 impl Daemon {
     fn start(root: TempDir) -> Self {
-        let mut child = command(root.path(), "0").spawn().unwrap();
+        let cmd = command(root.path(), "0");
+        Self::start_command(root, cmd)
+    }
+    fn start_command(root: TempDir, mut cmd: Command) -> Self {
+        let mut child = cmd.spawn().unwrap();
         let runtime = root.path().join("runtime/happy-bot");
         let deadline = Instant::now() + Duration::from_secs(5);
         let state: Value = loop {
@@ -96,6 +100,25 @@ impl Daemon {
         let body = r.body_mut().read_to_vec().unwrap();
         assert_eq!(body.len(), size);
         serde_json::from_slice(&body).unwrap()
+    }
+    fn post(&self, path: &str, payload: Value, expected: u16) -> Value {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(4)))
+            .build()
+            .into();
+        let mut result = agent
+            .post(format!("http://{}{path}", self.addr()))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Content-Type", "application/json")
+            .send(payload.to_string())
+            .unwrap();
+        let status = result.status().as_u16();
+        let body: Value =
+            serde_json::from_slice(&result.body_mut().read_to_vec().unwrap()).unwrap();
+        assert_eq!(status, expected, "{body}");
+        body
     }
     fn raw(&self, method: &str, path: &str, host: &str, extra: &str) -> (u16, Value) {
         let mut s = TcpStream::connect(self.addr()).unwrap();
@@ -757,5 +780,174 @@ fn nonregular_oversized_or_dangling_config_requires_recovery() {
         fs::write(&file, r#"{"history_days":0}"#).unwrap();
         let next = Daemon::start(std::mem::replace(&mut daemon.root, make_root()));
         assert_eq!(next.get("/settings")["settings"]["history_days"], 0);
+    }
+}
+
+fn folder_daemon(retention: u32) -> Daemon {
+    let root = make_root();
+    let home = root.path().join("home");
+    fs::create_dir_all(home.join("Documents")).unwrap();
+    let apps = root.path().join("data/applications");
+    fs::create_dir_all(&apps).unwrap();
+    for (file, name, extra) in [
+        ("catalog", "Tax Catalog", ""),
+        ("hidden", "Tax Hidden", "Hidden=true"),
+        ("kcm_demo", "Tax Page", "NoDisplay=true"),
+    ] {
+        fs::write(
+            apps.join(format!("{file}.desktop")),
+            format!("[Desktop Entry]\nType=Application\nName={name}\nExec=example\n{extra}\n"),
+        )
+        .unwrap();
+    }
+    for program in ["xdg-open", "gio", "systemsettings"] {
+        let exe = root.path().join("bin").join(program);
+        fs::write(
+            &exe,
+            "#!/bin/sh\nprintf '%s\\n' \"$#\" \"$@\" >> \"$HOME/opened\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let config = json!({
+        "history_days":retention,
+        "tool_servers":{"disk":{"command":"/unused/happy-bot","args":["file-index-serve","--index","folders"],"read_only":true}},
+        "roles":{"file_search":{"server":"disk","tool":"find_files"}}
+    });
+    fs::write(
+        root.path().join("config/happy-bot/config.json"),
+        config.to_string(),
+    )
+    .unwrap();
+    let mut cmd = command(root.path(), "0");
+    cmd.env("HOME", home)
+        .env("XDG_DATA_DIRS", root.path().join("empty"));
+    Daemon::start_command(root, cmd)
+}
+
+#[test]
+fn searches_opens_and_rechecks_the_exact_file() {
+    let daemon = folder_daemon(1);
+    let home = daemon.root.path().join("home");
+    let first = home.join("Documents/Café tax return $(demo) '26.pdf");
+    let second = home.join("Documents/Tax previous return.pdf");
+    for item in [&first, &second, &home.join(".tax return.pdf")] {
+        fs::write(item, "temporary test").unwrap();
+    }
+    let result = daemon.get("/search?q=tax%20return");
+    assert_eq!(result["hits"].as_array().unwrap().len(), 2);
+    let hit = &result["hits"][0];
+    assert_eq!(hit["location"], first.to_string_lossy().as_ref());
+    assert_eq!(hit["kind"], "file");
+    assert!(!home.join("opened").exists());
+    assert_eq!(
+        daemon.get("/search?q=tax&limit=0")["hits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(daemon.get("/search?q=missing")["hits"], json!([]));
+    let selected = json!({"location":hit["location"],"id":hit["id"]});
+    assert_eq!(daemon.post("/open", selected.clone(), 200)["ok"], true);
+    assert_eq!(daemon.get("/quick/recent")["results"][0]["id"], hit["id"]);
+    fs::rename(&second, &first).unwrap();
+    daemon.post("/open", selected.clone(), 400);
+    assert_eq!(daemon.get("/quick/recent")["results"], json!([]));
+    fs::remove_file(&first).unwrap();
+    daemon.post("/open", selected, 400);
+    assert_eq!(
+        fs::read_to_string(home.join("opened")).unwrap(),
+        format!("1\n{}\n", first.display())
+    );
+}
+
+#[test]
+fn private_files_and_unregistered_actions_stay_closed() {
+    let daemon = folder_daemon(0);
+    let home = daemon.root.path().join("home");
+    let private = daemon.root.path().join("config/happy-bot/config.json");
+    let alias = home.join("alias");
+    symlink(&private, &alias).unwrap();
+    let hard = home.join("hard");
+    fs::hard_link(&private, &hard).unwrap();
+    let unlisted = home.join("bad.desktop");
+    fs::write(
+        &unlisted,
+        "[Desktop Entry]\nType=Application\nExec=example\n",
+    )
+    .unwrap();
+    for file in [
+        private,
+        alias,
+        hard,
+        unlisted.clone(),
+        "/proc/self/status".into(),
+        "/dev/null".into(),
+        "https://example.invalid".into(),
+        ".".into(),
+    ] {
+        daemon.post("/open", json!({"location":file}), 400);
+    }
+    for (kind, target) in [
+        ("command", "arbitrary"),
+        ("settings", "kcm_absent"),
+        ("launch", unlisted.to_str().unwrap()),
+        ("ask", "a question"),
+        ("other", "x"),
+    ] {
+        daemon.post(
+            "/quick/activate",
+            json!({"action":{"type":kind,"target":target}}),
+            400,
+        );
+    }
+    assert!(!home.join("opened").exists());
+    daemon.post("/open", json!({"location":home.join("Documents")}), 200);
+    assert_eq!(daemon.get("/quick/recent")["results"], json!([]));
+}
+
+#[test]
+fn quick_results_revalidate_registered_shortcuts() {
+    let daemon = folder_daemon(1);
+    let results = daemon.get("/quick?q=tax");
+    let rows = results["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let launch = &rows[0]["action"];
+    let settings = &rows[1]["action"];
+    assert_eq!(launch["type"], "launch");
+    assert_eq!(settings["type"], "settings");
+    let command = daemon.get("/quick?q=open%20doc&scope=commands")["results"][0]["action"].clone();
+    assert_eq!(command["type"], "command");
+    for action in [launch, settings, &command] {
+        daemon.post("/quick/activate", json!({"action":action}), 200);
+    }
+    fs::remove_file(launch["target"].as_str().unwrap()).unwrap();
+    daemon.post("/quick/activate", json!({"action":launch}), 400);
+    let root = daemon.root.path();
+    assert_eq!(
+        fs::read_to_string(root.join("home/opened")).unwrap(),
+        format!(
+            "2\nlaunch\n{}/data/applications/catalog.desktop\n1\nkcm_demo\n1\n{}/home/Documents\n",
+            root.display(),
+            root.display()
+        )
+    );
+}
+
+#[test]
+fn empty_and_unconfigured_search_are_different() {
+    let d = Daemon::start(make_root());
+    assert_eq!(
+        d.get("/search?q=%20"),
+        json!({"ok":true,"query":"","hits":[]})
+    );
+    let auth = format!("Authorization: Bearer {}\r\n", d.token);
+    for (url, expected) in [
+        ("/search?q=test", 409),
+        ("/search?q=demo&limit=NaN", 400),
+        ("/quick?q=test&scope=other", 400),
+    ] {
+        assert_eq!(d.raw("GET", url, d.addr(), &auth).0, expected);
     }
 }

@@ -1,4 +1,4 @@
-//! Linux session server for the two Stage 1 desktop reads.
+//! Linux session server for status, settings and instant search.
 //!
 //! The foreground entry point binds IPv4 loopback, obtains the runtime directory lock,
 //! loads one settings snapshot and publishes its token and state through the runtime module.
@@ -7,6 +7,8 @@
 //! no-store caching. Axum serves independent connections while blocking discovery runs on
 //! Tokio's blocking pool. Startup errors propagate to main. On SIGTERM or Ctrl-C the server
 //! drains requests, then drops the runtime guard to remove matching files owned by this run.
+mod actions;
+mod search;
 use axum::{
     Router,
     body::Body,
@@ -30,6 +32,7 @@ struct Session {
     state: SessionState,
     token: String,
     hosts: [String; 2],
+    recent: std::sync::Mutex<Vec<happy_bot_core::search::Hit>>,
 }
 fn reply(status: StatusCode, payload: impl Serialize) -> Response<Body> {
     // The original JSON bridge emitted sorted object keys at every nesting level.
@@ -99,6 +102,21 @@ async fn bounded<T: Send + 'static>(
         .map_err(|_| "read failed")
 }
 
+fn problem(issue: happy_bot_core::search::Problem) -> Response<Body> {
+    let status = match issue.code {
+        "unknown" => return reply(StatusCode::NOT_FOUND, error("unknown endpoint")),
+        "invalid" => StatusCode::BAD_REQUEST,
+        "disabled" | "not_configured" => StatusCode::CONFLICT,
+        "not_allowed" | "local_only" | "private" => StatusCode::FORBIDDEN,
+        "timeout" => StatusCode::GATEWAY_TIMEOUT,
+        "busy" | "unavailable" => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::BAD_GATEWAY,
+    };
+    reply(
+        status,
+        serde_json::json!({"ok":false,"code":issue.code,"error":issue.error}),
+    )
+}
 async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl IntoResponse {
     let health = req.method() == Method::GET && req.uri().path() == "/health";
     if let Err(reason) = &s.settings {
@@ -118,7 +136,10 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
         );
     }
     if !health && (req.method() != Method::GET || req.uri().path() != "/settings") {
-        return reply(StatusCode::NOT_FOUND, error("unknown endpoint"));
+        return match actions::route(s, req).await {
+            Ok(value) => reply(StatusCode::OK, value),
+            Err(issue) => problem(issue),
+        };
     }
     let pool = if health {
         &HEALTH_READS
@@ -222,6 +243,7 @@ async fn serve() -> Result<()> {
             root_broker: platform::broker(),
         },
         token: make_token()?,
+        recent: Default::default(),
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
     };
     runtime.write("token", session.token.as_bytes())?;
@@ -295,6 +317,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let session = Session {
             settings: Settings::load(&home.path().join("config.json"), home.path()),
+            recent: Default::default(),
             hosts: [addr.to_string(), format!("localhost:{}", addr.port())],
             token: "test".into(),
             state: SessionState {

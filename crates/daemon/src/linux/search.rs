@@ -1,0 +1,187 @@
+//! The file role is the only tool callable from the input field. All paths,
+//! including built-in index hits, pass through the same private-store checks.
+mod http;
+mod stdio;
+use super::{Session, bounded};
+use happy_bot_core::{
+    schema::{Config, FactInput},
+    search::{self, Backend, Candidate, Hit, Outcome, Problem, Source},
+};
+use happy_bot_platform::files;
+use serde_json::{Value, json};
+use std::{process::Stdio, sync::Arc, time::Duration};
+use tokio::{io::AsyncReadExt, process::Command, sync::Semaphore, time::timeout};
+
+const PROTOCOL: &str = "2025-06-18";
+const MAX_REPLY: usize = 1024 * 1024;
+const TIMEOUT: Problem = Problem::new("timeout", "The file index took too long to respond.");
+const LIMIT: Duration = Duration::from_secs(5);
+static SEARCHES: Semaphore = Semaphore::const_new(4);
+static READS: Semaphore = Semaphore::const_new(4);
+
+fn initialize() -> Value {
+    json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "protocolVersion":PROTOCOL,"capabilities":{},"clientInfo":{"name":"happy-bot","version":env!("CARGO_PKG_VERSION")}
+    }})
+}
+fn initialized() -> Value {
+    json!({"jsonrpc":"2.0","method":"notifications/initialized"})
+}
+fn request(params: Value) -> Value {
+    json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":params})
+}
+fn result(mut message: Value, id: u32) -> Outcome<Value> {
+    if message["jsonrpc"] != "2.0"
+        || message["id"] != id
+        || message.get("error").is_some()
+        || !message["result"].is_object()
+    {
+        return Err(Problem::failed(
+            "The file index did not return a valid MCP result.",
+        ));
+    }
+    Ok(message["result"].take())
+}
+
+async fn index(backend: Backend, text: String, limit: usize) -> Outcome<Vec<Candidate>> {
+    let failed = Problem::failed(
+        "The selected file index is unavailable. Check the program and its database.",
+    );
+    let prepare = text.clone();
+    let command = bounded(&READS, LIMIT, move || {
+        files::index_command(backend, &prepare, limit)
+    })
+    .await
+    .map_err(|_| TIMEOUT)??;
+    let mut child = Command::from(command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| failed)?;
+    let mut out = child
+        .stdout
+        .take()
+        .ok_or(failed)?
+        .take(MAX_REPLY as u64 + 1);
+    let mut err = child.stderr.take().ok_or(failed)?.take(8193);
+    let mut bytes = Vec::new();
+    let mut diagnostics = Vec::new();
+    tokio::try_join!(
+        out.read_to_end(&mut bytes),
+        err.read_to_end(&mut diagnostics)
+    )
+    .map_err(|_| failed)?;
+    if bytes.len() > MAX_REPLY || diagnostics.len() > 8192 {
+        return Err(Problem::failed("The file index returned too much data."));
+    }
+    let status = child.wait().await.map_err(|_| failed)?;
+    if !status.success()
+        && !(backend == Backend::Plocate
+            && status.code() == Some(1)
+            && bytes.is_empty()
+            && diagnostics.is_empty())
+    {
+        return Err(failed);
+    }
+    Ok(files::indexed_paths(backend, &bytes, &text))
+}
+
+fn contains(text: &str, secret: &str) -> bool {
+    if secret.is_empty() {
+        return false;
+    }
+    if secret.len() >= 4 {
+        return text.contains(secret);
+    }
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|v| v == secret)
+}
+fn private(text: &str, config: &Config, token: &str, include_facts: bool) -> bool {
+    let credentials = [
+        token,
+        &config.voice.api_key,
+        &config.pictures.api_key,
+        &config.photos.api_key,
+        &config.pim.dav.password,
+        &config.pim.mail.password,
+        &config.home.token,
+    ];
+    credentials.into_iter().any(|secret| contains(text, secret))
+        || config.models.values().any(|model| {
+            contains(text, &model.api_key)
+                || model.headers.values().any(|secret| contains(text, secret))
+        })
+        || config.tool_servers.values().any(|server| {
+            server
+                .headers
+                .values()
+                .chain(server.env.values())
+                .any(|secret| contains(text, secret))
+        })
+        || include_facts
+            && config.agent.remembered_facts.iter().flatten().any(
+                |fact| matches!(fact,FactInput::Fact(f) if f.local_only && contains(text,&f.text)),
+            )
+}
+
+async fn find(session: Arc<Session>, text: String, limit: usize) -> Outcome<Vec<Hit>> {
+    let config = &session.settings.as_ref().expect("validated session").value;
+    let source = Source::files(config)?;
+    let limit = source.limit(limit);
+    let candidates = match source.backend {
+        Backend::Baloo | Backend::Plocate => index(source.backend, text, limit).await?,
+        Backend::Folders => bounded(&READS, LIMIT, move || files::folders(&text, limit))
+            .await
+            .map_err(|_| TIMEOUT)?,
+        Backend::Http | Backend::Stdio => {
+            let params = source.arguments(&text);
+            if private(
+                &params["arguments"].to_string(),
+                config,
+                &session.token,
+                !source.local_only,
+            ) {
+                return Err(Problem::new(
+                    "private",
+                    "That search contains private Happy Bot data.",
+                ));
+            }
+            let reply = if source.backend == Backend::Stdio {
+                stdio::call(&source, params).await?
+            } else {
+                let server = source.server.clone();
+                let offline = source.local_only;
+                bounded(&READS, LIMIT, move || http::call(&server, offline, params))
+                    .await
+                    .map_err(|_| TIMEOUT)??
+            };
+            let mut found = search::extract(&reply)?;
+            found.retain(|c| {
+                ![c.path.to_string_lossy().as_ref(), &c.title, &c.snippet]
+                    .into_iter()
+                    .any(|text| private(text, config, &session.token, false))
+            });
+            found
+        }
+    };
+    bounded(&READS, LIMIT, move || files::hits(candidates, limit))
+        .await
+        .map_err(|_| TIMEOUT)
+}
+
+pub(super) async fn files(session: Arc<Session>, text: String, limit: usize) -> Outcome<Vec<Hit>> {
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    if text.chars().any(char::is_control) {
+        return Err(Problem::invalid("Use one line of search text."));
+    }
+    let _slot = SEARCHES
+        .try_acquire()
+        .map_err(|_| Problem::new("busy", "The file index is busy. Try again."))?;
+    timeout(LIMIT, find(session, text, limit))
+        .await
+        .map_err(|_| TIMEOUT)?
+}
