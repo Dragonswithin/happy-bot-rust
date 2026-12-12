@@ -5,6 +5,8 @@ mod app;
 mod chat;
 #[cfg(target_os = "linux")]
 mod client;
+#[cfg(target_os = "linux")]
+mod mcp;
 
 // Qt sends one JSON object through a pipe. File names, queries and the daemon
 // credential never have to be embedded in a command line or generated QML.
@@ -73,6 +75,9 @@ fn run() -> client::Result<()> {
     };
     let result =
         match (command.as_str(), arguments) {
+            ("mcp-serve" | "file-index-serve" | "web-search-serve", args) => {
+                return mcp::serve(url, command, args);
+            }
             ("status", []) => client::Client::discover(url)?.status()?,
             ("ask", args) => return chat::ask(&client::Client::discover(url)?, args),
             ("conversations" | "settings" | "spend", []) => client::Client::discover(url)?

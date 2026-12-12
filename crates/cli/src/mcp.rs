@@ -1,0 +1,239 @@
+//! The three stdio entry points share one bounded JSON-RPC framing loop.
+use crate::client::{Client, Result};
+use happy_bot_core::search::{Backend, MAX_HITS};
+use happy_bot_platform::files;
+use serde_json::{Value, json};
+use std::{
+    io::{self, BufRead, Read, Write},
+    process::Stdio,
+    time::{Duration, Instant},
+};
+use url::Url;
+const MAX_FRAME: u64 = 1024 * 1024;
+enum Server<'a> {
+    Lend(Option<&'a str>),
+    Files(Backend),
+    Web(Url),
+}
+fn index(backend: Backend, query: &str, limit: usize) -> Result<Value> {
+    let candidates = if backend == Backend::Folders {
+        files::folders(query, limit)
+    } else {
+        let mut command = files::index_command(backend, query, limit).map_err(|e| e.error)?;
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let out = child.stdout.take().ok_or("no index output")?;
+        let err = child.stderr.take().ok_or("no index diagnostics")?;
+        let read = |stream: Box<dyn Read + Send>| {
+            std::thread::spawn(move || {
+                let mut bytes = vec![];
+                stream
+                    .take(MAX_FRAME + 1)
+                    .read_to_end(&mut bytes)
+                    .map(|_| bytes)
+            })
+        };
+        let stdout = read(Box::new(out));
+        let stderr = read(Box::new(err));
+        let started = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if started.elapsed() > Duration::from_secs(6) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("The file index timed out.".into());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let bytes = stdout.join().map_err(|_| "index read failed")??;
+        let diagnostics = stderr.join().map_err(|_| "index read failed")??;
+        if bytes.len() > MAX_FRAME as usize
+            || !(status.success()
+                || backend == Backend::Plocate
+                    && status.code() == Some(1)
+                    && bytes.is_empty()
+                    && diagnostics.is_empty())
+        {
+            return Err("The file index is unavailable.".into());
+        }
+        files::indexed_paths(backend, &bytes, query)
+    };
+    Ok(json!(
+        files::hits(candidates, limit)
+            .into_iter()
+            .map(|hit| json!({"name":hit.title,"path":hit.location}))
+            .collect::<Vec<_>>()
+    ))
+}
+fn web(base: &Url, query: &str, limit: usize) -> Result<Value> {
+    let mut url = base.clone();
+    url.set_path(&format!("{}/search", base.path().trim_end_matches('/')));
+    url.query_pairs_mut()
+        .append_pair("q", query)
+        .append_pair("format", "json");
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build()
+        .into();
+    let mut reply = agent
+        .get(url.as_str())
+        .call()
+        .map_err(|_| "Check your SearXNG address and JSON support.")?;
+    if !reply.status().is_success() {
+        return Err("SearXNG refused this request.".into());
+    }
+    let value: Value = serde_json::from_slice(
+        &reply
+            .body_mut()
+            .with_config()
+            .limit(4 * MAX_FRAME)
+            .read_to_vec()?,
+    )?;
+    let hits=value["results"].as_array().ok_or("No search results received.")?.iter().filter_map(|hit|{
+        let link=hit["url"].as_str()?;
+        happy_bot_core::site_identity(link)?;
+        Some(json!({"title":hit["title"].as_str().unwrap_or(link),"url":link,"snippet":hit["content"].as_str().unwrap_or_default().chars().take(600).collect::<String>()}))
+    }).take(limit).collect::<Vec<_>>();
+    Ok(json!(hits))
+}
+
+fn request(server: &Server<'_>, method: &str, p: &Value) -> Result<Value> {
+    if let Server::Lend(url) = server {
+        let client = Client::discover(*url)?;
+        let out = if method == "tools/list" {
+            client.request("GET", "/tools/catalog", &Value::Null)?
+        } else {
+            client.request("POST","/tools/run",&json!({"name":p["name"],"arguments":p.get("arguments").cloned().unwrap_or_else(||json!({}))}))?
+        };
+        if out["ok"] != true {
+            return Err(out["error"]
+                .as_str()
+                .unwrap_or("The assistant refused this request.")
+                .to_string()
+                .into());
+        }
+        if method == "tools/list" {
+            return Ok(json!({"tools":out["tools"]}));
+        }
+        return Ok(
+            json!({"content":[{"type":"text","text":out["text"]}],"isError":out["succeeded"]!=true}),
+        );
+    }
+    let (name, description) = match server {
+        Server::Files(_) => ("find_files", "Find local files by name."),
+        Server::Web(_) => ("search", "Search the web using SearXNG."),
+        _ => unreachable!(),
+    };
+    if method == "tools/list" {
+        return Ok(
+            json!({"tools":[{"name":name,"description":description,"inputSchema":{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":MAX_HITS}},"required":["query"]}}]}),
+        );
+    }
+    let args = &p["arguments"];
+    let query = happy_bot_core::search::query(args["query"].as_str().unwrap_or_default());
+    if p["name"] != name || query.is_empty() || query.chars().any(char::is_control) {
+        return Err("Choose a supported tool and a single-line search query.".into());
+    }
+    let limit = args["limit"]
+        .as_i64()
+        .unwrap_or(8)
+        .clamp(1, MAX_HITS as i64) as usize;
+    let rows = match server {
+        Server::Files(backend) => index(*backend, &query, limit)?,
+        Server::Web(url) => web(url, &query, limit)?,
+        _ => unreachable!(),
+    };
+    let payload = json!({"results":rows});
+    Ok(json!({"content":[{"type":"text","text":payload.to_string()}],"structuredContent":payload}))
+}
+fn reply(server: &Server<'_>, line: &[u8]) -> Option<Value> {
+    let Ok(message) = serde_json::from_slice::<Value>(line) else {
+        return Some(
+            json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}),
+        );
+    };
+    let id = message.get("id")?;
+    let error = |code: i64, s: &str| {
+        Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":s}}))
+    };
+    if message["jsonrpc"] != "2.0" || !message["method"].is_string() {
+        return error(-32600, "Invalid request");
+    }
+    let result = match message["method"].as_str()? {
+        "initialize" => {
+            json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"happy-bot","version":env!("CARGO_PKG_VERSION")}})
+        }
+        "ping" => json!({}),
+        method @ ("tools/list" | "tools/call") => match request(server, method, &message["params"])
+        {
+            Ok(data) => data,
+            Err(e) if method == "tools/call" => {
+                json!({"content":[{"type":"text","text":e.to_string()}],"isError":true})
+            }
+            Err(e) => return error(-32000, &e.to_string()),
+        },
+        _ => return error(-32601, "Method not found"),
+    };
+    Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
+}
+pub fn serve(url: Option<&str>, name: &str, args: &[String]) -> Result<()> {
+    let server = match (name, args) {
+        ("mcp-serve", []) => Server::Lend(url),
+        ("file-index-serve", [index, source]) if index == "--index" => {
+            Server::Files(match source.as_str() {
+                "kde" => Backend::Baloo,
+                "locate" => Backend::Plocate,
+                "folders" => Backend::Folders,
+                _ => return Err("Choose kde, locate or folders.".into()),
+            })
+        }
+        ("web-search-serve", [flag, address]) if flag == "--searxng" => {
+            let base = Url::parse(address)?;
+            if !matches!(base.scheme(), "https" | "http")
+                || !base.has_host()
+                || !base.username().is_empty()
+                || base.password().is_some()
+                || base.query().is_some()
+                || base.fragment().is_some()
+            {
+                return Err(
+                    "Enter a SearXNG base address without credentials or search parameters.".into(),
+                );
+            }
+            Server::Web(base)
+        }
+        _ => return Err(
+            "Expected mcp-serve, file-index-serve --index INDEX or web-search-serve --searxng URL."
+                .into(),
+        ),
+    };
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let mut line = vec![];
+    loop {
+        line.clear();
+        if input
+            .by_ref()
+            .take(MAX_FRAME + 1)
+            .read_until(b'\n', &mut line)?
+            == 0
+        {
+            break;
+        }
+        if line.len() > MAX_FRAME as usize {
+            return Err("Tool request too large.".into());
+        }
+        if let Some(message) = reply(&server, &line) {
+            writeln!(output, "{message}")?;
+            output.flush()?;
+        }
+    }
+    Ok(())
+}

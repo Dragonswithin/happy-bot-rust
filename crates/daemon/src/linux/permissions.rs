@@ -90,6 +90,11 @@ pub(super) fn audit(call: &Value, risk: &str, outcome: &str) -> Result<()> {
     data.push(b'\n');
     store::replace(&path, &data)
 }
+pub(super) fn needs_approval(policy: &Approval, risk: &str) -> bool {
+    risk == "danger"
+        || *policy == Approval::Everything
+        || (risk == "change" && *policy == Approval::Changes)
+}
 pub(super) async fn check(
     turn: &mut Turn,
     call: &Value,
@@ -103,9 +108,7 @@ pub(super) async fn check(
         .ok_or_else(|| Fault::invalid("Missing tool."))?;
     let gate = turn.session.gate.clone();
     let danger = risk == "danger";
-    let ask = danger
-        || config.approval_policy == Approval::Everything
-        || (risk == "change" && config.approval_policy == Approval::Changes);
+    let ask = needs_approval(&config.approval_policy, risk);
     if !force && (!ask || config.skynet_mode || !danger && gate.granted(tool)) {
         return audit(call, risk, "ran without asking");
     }

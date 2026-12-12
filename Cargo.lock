@@ -589,6 +589,7 @@ dependencies = [
  "happy-bot-platform",
  "serde_json",
  "ureq",
+ "url",
 ]
 
 [[package]]

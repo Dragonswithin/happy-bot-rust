@@ -44,5 +44,6 @@ cd "$tmp"
     happy-bot status >/dev/null
     "$2" -import "$PWD/ui" -input "$PWD/qml"
     python3 -IB "$1/tests/assistant/accounts.py"
+    python3 -IB "$1/tests/assistant/connected.py"
     happy-bot ask --ephemeral --model Demo Hello | grep -q "First café ✓"
 ' bash "$root" "$runner"

@@ -179,6 +179,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             blocking(move || super::web::route(&s, &r)).await
         }
         ("POST", "/search/choices" | "/search/use") => super::search::setup::route(s, &r).await,
+        ("GET", "/tools/catalog") | ("POST", "/tools/run") => super::tools::serve(s, &r).await,
         ("GET", "/tools/servers") => super::search::mcp::servers(&s, r.arg("name")).await,
         ("GET", "/tools/discover") | ("POST", "/tools/scan" | "/tools/import") => {
             blocking(move || super::search::discovery::route(&s, &r)).await

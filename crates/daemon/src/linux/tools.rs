@@ -1,11 +1,13 @@
 //! The advertised schema and the dispatcher share an allowlist. A model
 //! cannot re-enable a disabled group by guessing an operation's name.
 mod basics;
+mod connected;
 use super::{
     api::{Fault, Result},
     assistant::{Next, Turn},
     attachments, context, permissions, search,
 };
+pub(super) use connected::Connected;
 use happy_bot_core::{
     schema::{Config, Model},
     search::Source,
@@ -230,6 +232,10 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
             }
             Ok(json!(results).to_string().into())
         }
+        "list_app_tools" | "use_app_tool" => {
+            Ok(turn.connected.run(&turn.session, name, args).await?.into())
+        }
+        n if n.contains("__") => Ok(turn.connected.run(&turn.session, n, args).await?.into()),
         _ => basics::run(turn, name, args).await,
     }
 }
@@ -293,13 +299,17 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         let config = &settings.value;
         let info = &CATALOG[catalog_name(name)];
         let spec = specs.iter().find(|s| s["name"] == name);
-        let risk = if super::controls::danger(name, args)
+        let connected = turn.connected.risk(name, args);
+        let risk = if let Some((risk, _)) = connected {
+            risk
+        } else if super::controls::danger(name, args)
             || entry.as_ref().is_some_and(|e| {
                 matches!(
                     e["kind"].as_str(),
                     Some("file_created" | "file_replaced" | "copied" | "file_appended")
                 )
-            }) {
+            })
+        {
             "danger"
         } else {
             info["risk"].as_str().unwrap_or("danger")
@@ -348,7 +358,7 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
             let force = match name {
                 "search_files" => Source::files(config)?.server.approve_each_call,
                 "search_web" | "research_web" => Source::web(config)?.server.approve_each_call,
-                _ => false,
+                _ => connected.is_some_and(|(_, force)| force),
             };
             if let Err(e) = permissions::check(turn, call, risk, &label, force).await {
                 denied = e.code == "denied";
@@ -404,4 +414,86 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         return Ok(Next::Finish("denied"));
     }
     Ok(next)
+}
+
+/// Export only implemented built-in tools. Other programs cannot answer an
+/// approval or reuse an interactive grant, even while that chat is open.
+pub(super) async fn serve(
+    session: std::sync::Arc<super::Session>,
+    r: &super::api::Input,
+) -> Result {
+    let settings = session.settings();
+    let config = &settings.value;
+    if !config.agent.serve_tools {
+        return Err(Fault::denied(
+            "Lending tools to other programs is switched off.",
+        ));
+    }
+    let mut specs = registry(config, &Model::default(), false, false, &[]);
+    // Selection and undo are stateful, and memory belongs to the assistant.
+    specs.retain(|v| {
+        !matches!(
+            v["name"].as_str(),
+            Some(
+                "select_workspace"
+                    | "undo_change"
+                    | "remember"
+                    | "recall"
+                    | "forget"
+                    | "recent_activity"
+                    | "tool_usage"
+            )
+        )
+    });
+    if r.path == "/tools/catalog" {
+        return Ok(
+            json!({"ok":true,"tools":specs.iter().map(|s|json!({"name":s["name"],"description":s["description"],"inputSchema":s["parameters"]})).collect::<Vec<_>>()}),
+        );
+    }
+    let name = r.arg("name");
+    let spec = specs
+        .iter()
+        .find(|t| t["name"] == name)
+        .ok_or_else(|| Fault::missing("That tool is unavailable."))?;
+    let args = r
+        .body
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    validate(&args, &spec["parameters"])?;
+    if search::private_arguments(&args, &|v| search::private(v, config, &session.token, true)) {
+        return Err(Fault::denied(
+            "Remove protected data before calling a tool.",
+        ));
+    }
+    let risk = if super::controls::danger(name, &args) {
+        "danger"
+    } else {
+        CATALOG[catalog_name(name)]["risk"]
+            .as_str()
+            .unwrap_or("danger")
+    };
+    let force = match name {
+        "search_files" => Source::files(config)?.server.approve_each_call,
+        "search_web" | "research_web" => Source::web(config)?.server.approve_each_call,
+        _ => false,
+    };
+    let call = json!({"name":name,"arguments":args});
+    if force || permissions::needs_approval(&config.approval_policy, risk) {
+        permissions::audit(&call, risk, "refused for another program")?;
+        return Ok(
+            json!({"ok":true,"succeeded":false,"text":"This operation needs approval in Happy Bot."}),
+        );
+    }
+    permissions::audit(&call, risk, "ran for another program")?;
+    let mut turn = Turn::external(session)?;
+    let result = invoke(&mut turn, name, &args).await;
+    let (ok, text) = match result {
+        Ok(answer) => (true, answer.text),
+        Err(e) => (false, e.message),
+    };
+    if search::private(&text, config, &turn.session.token, true) {
+        return Err(Fault::denied("The result contains private data."));
+    }
+    Ok(json!({"ok":true,"succeeded":ok,"text":text}))
 }

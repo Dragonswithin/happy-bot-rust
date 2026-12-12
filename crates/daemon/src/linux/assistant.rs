@@ -38,6 +38,7 @@ pub(super) struct Turn {
     buttons: bool,
     files: Files,
     model: String,
+    pub connected: tools::Connected,
     pub actions: Vec<Value>,
     pub repeats: BTreeMap<String, usize>,
     pub completed: BTreeSet<String>,
@@ -73,6 +74,36 @@ impl provider::Sink for Turn {
     }
 }
 impl Turn {
+    fn new(session: Arc<Session>, chat: Chat, tx: Events, model: String) -> Self {
+        Self {
+            chat,
+            session,
+            tx,
+            dry: false,
+            buttons: false,
+            files: Files::default(),
+            model,
+            connected: Default::default(),
+            actions: vec![],
+            repeats: Default::default(),
+            completed: Default::default(),
+            answered: false,
+            usage: Usage::default(),
+            requests: 0,
+            cost: 0.,
+            charges: vec![],
+        }
+    }
+    pub(super) fn external(session: Arc<Session>) -> Result<Self> {
+        let (tx, _) = mpsc::channel(1);
+        Ok(Self::new(
+            session,
+            Chat::new("Connected program")?,
+            tx,
+            String::new(),
+        ))
+    }
+
     pub async fn emit(&mut self, event: Value) -> Result<()> {
         if event["type"] == "text_delta" {
             self.answered = true;
@@ -154,6 +185,7 @@ impl Turn {
     async fn run(&mut self, mut chain: Vec<String>, skipped: Vec<String>) -> Result<Value> {
         let settings = self.session.settings();
         let config = &settings.value;
+        self.connected = tools::Connected::load(&self.session, self.dry).await;
         let mut attempts = 0;
         let mut private_turn = self.chat.model.is_empty()
             && config
@@ -166,9 +198,10 @@ impl Turn {
             let m = &config.models[&name];
             let router = m.chat_router && self.chat.model.is_empty() && !chain.is_empty();
             let candidates = if router { &chain[..] } else { &[] };
-            let specs = tools::registry(config, m, self.buttons, self.dry, candidates);
+            let mut specs = tools::registry(config, m, self.buttons, self.dry, candidates);
+            self.connected.extend(&mut specs);
             if attempts == 0 {
-                self.emit(json!({"type":"start","conversation_id":self.chat.id,"title":self.chat.title,"created":self.chat.created,"model":name,"tools":specs.iter().map(|s|&s["name"]).collect::<Vec<_>>(),"warnings":[]})).await?;
+                self.emit(json!({"type":"start","conversation_id":self.chat.id,"title":self.chat.title,"created":self.chat.created,"model":name,"tools":specs.iter().map(|s|&s["name"]).collect::<Vec<_>>(),"warnings":self.connected.warnings})).await?;
                 for reason in &skipped {
                     self.emit(json!({"type":"notice","message":reason})).await?;
                 }
@@ -311,23 +344,10 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     chat.model = chosen;
     chat.messages
         .push(json!({"role":"user","text":message,"sent":super::store::now()}));
-    let mut turn = Turn {
-        chat,
-        session: session.clone(),
-        tx: tx.clone(),
-        dry: r.flag("dry_run"),
-        buttons: r.flag("buttons"),
-        files,
-        model: chain[0].clone(),
-        actions: vec![],
-        repeats: Default::default(),
-        completed: Default::default(),
-        answered: false,
-        usage: Usage::default(),
-        requests: 0,
-        cost: 0.,
-        charges: vec![],
-    };
+    let mut turn = Turn::new(session.clone(), chat, tx.clone(), chain[0].clone());
+    turn.buttons = r.flag("buttons");
+    turn.dry = r.flag("dry_run");
+    turn.files = files;
     let terminal = tokio::select! {
         biased;
         _=cancel.notified()=>turn.done("cancelled"),

@@ -8,4 +8,5 @@ rust-version.workspace = true
 happy-bot-core.workspace = true
 happy-bot-platform.workspace = true
 serde_json.workspace = true
-ureq.workspace = true
+ureq = { workspace = true, features = ["rustls"] }
+url = "2"

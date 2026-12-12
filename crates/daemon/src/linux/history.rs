@@ -67,7 +67,7 @@ fn title(text: &str) -> String {
     format!("{}…", cropped.trim_end())
 }
 impl Chat {
-    fn new(text: &str) -> Result<Self> {
+    pub(super) fn new(text: &str) -> Result<Self> {
         let now = store::now();
         Ok(Self {
             version: 1,
