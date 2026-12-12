@@ -2,6 +2,8 @@
 #[cfg(target_os = "linux")]
 mod app;
 #[cfg(target_os = "linux")]
+mod chat;
+#[cfg(target_os = "linux")]
 mod client;
 
 // Qt sends one JSON object through a pipe. File names, queries and the daemon
@@ -10,8 +12,10 @@ mod client;
 fn ui_request(url: Option<&str>) -> client::Result<serde_json::Value> {
     use std::io::Read;
     let mut bytes = Vec::new();
-    std::io::stdin().take(65537).read_to_end(&mut bytes)?;
-    if bytes.len() > 65536 {
+    std::io::stdin()
+        .take(8 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 8 * 1024 * 1024 {
         return Err("request too large".into());
     }
     let request: serde_json::Value = serde_json::from_slice(&bytes)?;
@@ -19,6 +23,21 @@ fn ui_request(url: Option<&str>) -> client::Result<serde_json::Value> {
     let cli = client::Client::discover(url.or(request["url"].as_str().filter(|v| !v.is_empty())))?;
     match request["operation"].as_str() {
         Some("status") => cli.status(),
+        Some("request") => cli.request(
+            request["method"].as_str().unwrap_or_default(),
+            request["path"].as_str().unwrap_or_default(),
+            &request["body"],
+        ),
+        Some("ask") => {
+            use std::io::Write;
+            let mut stdout = std::io::stdout().lock();
+            cli.ask(&request["body"], |event| {
+                writeln!(stdout, "{event}")?;
+                stdout.flush()?;
+                Ok(())
+            })?;
+            Ok(serde_json::Value::Null)
+        }
         Some("search") => cli.search(text, 8),
         Some("quick") => cli.quick(text),
         Some("open") => cli.open(
@@ -42,32 +61,55 @@ fn run() -> client::Result<()> {
     }
     if args == ["ui-request"] {
         let response = ui_request(url).unwrap_or_else(|e| happy_bot_core::error(&e.to_string()));
-        println!("{response}");
+        if !response.is_null() {
+            println!("{response}");
+        }
         return Ok(());
     }
     let Some((command, arguments)) = args.split_first() else {
         return Err(USAGE.into());
     };
-    let result = match (command.as_str(), arguments) {
-        ("status", []) => client::Client::discover(url)?.status()?,
-        ("search", [flag, n, text @ ..]) if flag == "--limit" && !text.is_empty() => {
-            client::Client::discover(url)?.search(&text.join(" "), n.parse()?)?
-        }
-        ("search", text) if !text.is_empty() => {
-            client::Client::discover(url)?.search(&text.join(" "), 8)?
-        }
-        ("open", [path]) => client::Client::discover(url)?.open(path, None)?,
-        _ => return Err(USAGE.into()),
-    };
+    let result =
+        match (command.as_str(), arguments) {
+            ("status", []) => client::Client::discover(url)?.status()?,
+            ("ask", args) => return chat::ask(&client::Client::discover(url)?, args),
+            ("conversations" | "settings" | "spend", []) => client::Client::discover(url)?
+                .request("GET", &format!("/{command}"), &serde_json::Value::Null)?,
+            ("conversation", [id]) if chat::valid_id(id) => client::Client::discover(url)?
+                .request(
+                    "GET",
+                    &format!("/conversation?id={id}"),
+                    &serde_json::Value::Null,
+                )?,
+            ("cancel", [id]) => client::Client::discover(url)?.request(
+                "POST",
+                "/cancel",
+                &serde_json::json!({"conversation_id":id}),
+            )?,
+            ("search", [flag, n, text @ ..]) if flag == "--limit" && !text.is_empty() => {
+                client::Client::discover(url)?.search(&text.join(" "), n.parse()?)?
+            }
+            ("search", text) if !text.is_empty() => {
+                client::Client::discover(url)?.search(&text.join(" "), 8)?
+            }
+            ("open", [path]) => client::Client::discover(url)?.open(path, None)?,
+            _ => return Err(USAGE.into()),
+        };
     println!("{}", serde_json::to_string_pretty(&result)?);
+    if result["ok"] == false {
+        return Err(result["error"]
+            .as_str()
+            .unwrap_or("request failed")
+            .to_string()
+            .into());
+    }
     if result["status"] == "recovery" {
         return Err("fix config.json and restart the session daemon".into());
     }
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str =
-    "usage: happy-bot [--url URL] app | status | search [--limit N] QUERY | open PATH";
+const USAGE: &str = "usage: happy-bot [--url URL] app | status | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {

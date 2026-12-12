@@ -2,6 +2,8 @@
 // endpoint discovery, credentials, transport, validation and activation.
 #include <QClipboard>
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QGuiApplication>
 #include <QMimeDatabase>
 #include <QPointer>
@@ -13,8 +15,33 @@
 class Request : public QObject {
     Q_OBJECT
     QPointer<QProcess> active;
+    QByteArray buffered;
+    bool terminal = false;
+
+    void readEvents(QProcess *process, int revision) {
+        if (active != process)
+            return;
+        buffered += process->readAllStandardOutput();
+        qsizetype end;
+        while (active == process && (end = buffered.indexOf('\n')) >= 0) {
+            const auto line = buffered.left(end);
+            buffered.remove(0, end + 1);
+            const auto event = QJsonDocument::fromJson(line).object();
+            const auto kind = event.value(QStringLiteral("type")).toString();
+            if (kind.isEmpty()) {
+                process->kill();
+                return;
+            }
+            terminal = kind == QStringLiteral("done") || kind == QStringLiteral("error");
+            emit fragment(revision, QString::fromUtf8(line));
+        }
+        if (buffered.size() > 8 * 1024 * 1024)
+            process->kill();
+    }
 
 public:
+    ~Request() override { cancel(); }
+
     Q_INVOKABLE void cancel() {
         if (auto *old = active.data()) {
             active.clear();
@@ -26,10 +53,28 @@ public:
         cancel();
         auto *process = new QProcess(this);
         active = process;
-        const auto finish = [this, process, revision](bool success) {
+        const auto operation = QJsonDocument::fromJson(payload.toUtf8()).object().value(QStringLiteral("operation")).toString();
+        const bool streaming = operation == QStringLiteral("ask");
+        if (streaming) {
+            terminal = false;
+            buffered.clear();
+            connect(process, &QProcess::readyReadStandardOutput, this,
+                [this, process, revision]() { readEvents(process, revision); });
+        }
+        const auto finish = [this, process, revision, streaming](bool success) {
             process->deleteLater();
             if (active != process)
                 return;
+            if (streaming) {
+                readEvents(process, revision);
+                if (active == process) {
+                    active.clear();
+                    emit received(revision, terminal
+                        ? QStringLiteral(R"({"ok":true})")
+                        : QStringLiteral(R"({"ok":false,"error":"The reply was interrupted."})"));
+                }
+                return;
+            }
             active.clear();
             const auto output = process->readAllStandardOutput();
             emit received(revision, success && !output.isEmpty()
@@ -44,7 +89,8 @@ public:
             if (error == QProcess::FailedToStart)
                 finish(false);
         });
-        QTimer::singleShot(7500, process, [process] { process->kill(); });
+        if (!streaming)
+            QTimer::singleShot(operation == QStringLiteral("request") ? 335000 : 7500, process, [process] { process->kill(); });
         process->setStandardErrorFile(QProcess::nullDevice());
         process->start(qEnvironmentVariable("HAPPY_BOT_CLIENT", QStringLiteral("happy-bot")),
                        {QStringLiteral("ui-request")});
@@ -53,6 +99,7 @@ public:
     }
 
 signals:
+    void fragment(int revision, const QString &payload);
     void received(int revision, const QString &payload);
 };
 
