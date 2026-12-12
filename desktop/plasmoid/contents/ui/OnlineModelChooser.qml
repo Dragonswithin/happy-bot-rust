@@ -173,7 +173,7 @@ ColumnLayout {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             visible: !chooser.guided
-            text: chooser.selected ? chooser.selected.description : ""
+            text: chooser.selected?.description || ""
         }
 
         ColumnLayout {

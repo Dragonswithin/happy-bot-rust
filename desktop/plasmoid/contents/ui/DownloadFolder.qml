@@ -59,7 +59,7 @@ ColumnLayout {
     property string dismissed: ""  // the move result the user closed
     readonly property var move: info?.move || ({state: "idle"})
     readonly property bool moving: move.state === "moving"
-    readonly property string shownFolder: info ? (info.paths?.join("\n") || info.folder || info.default_folder) : ""
+    readonly property string shownFolder: info ? (info.paths?.join("\n") || info.folder || info.default_folder || "") : ""
     readonly property string result: ["done", "failed"].includes(move.state) ? (move.message || "") : ""
     spacing: Kirigami.Units.smallSpacing
 

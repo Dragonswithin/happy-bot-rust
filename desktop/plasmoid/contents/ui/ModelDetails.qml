@@ -63,6 +63,8 @@ Kirigami.FormLayout {
     property bool statusIsError: false
 
     readonly property var model: (page.settings && page.settings.models[name]) || null
+    readonly property bool keySaved: model?.api_key === null
+    readonly property bool keyEditable: !engine && (online || ownServer || keySaved)
     readonly property bool priced: model !== null && (model.input_price > 0 || model.output_price > 0)
     // The thinking levels this model offers (GET /models/thinking): its own, or the usual ones.
     property var thinking: ({levels: ["off", "low", "medium", "high"], default: "", known: false})
@@ -128,7 +130,7 @@ Kirigami.FormLayout {
 
     RowLayout {
         objectName: "modelKeyRow"
-        visible: !section.engine && (section.online || section.ownServer || section.model?.api_key === null)
+        visible: section.keyEditable
         Layout.fillWidth: true
         Kirigami.FormData.label: Messages.i18n("API key:")
         spacing: Kirigami.Units.smallSpacing
@@ -146,7 +148,7 @@ Kirigami.FormLayout {
         }
 
         ThemedControls.Button {
-            visible: section.model !== null && section.model.api_key === null
+            visible: section.keySaved
             text: Messages.i18n("Remove key")
             icon.name: "edit-clear"
             onClicked: section.update("api_key", "")

@@ -28,7 +28,7 @@ ColumnLayout {
                                           && setup.models[name].model === choice.model)
         && setup.fittingModels.some(item => item.model === setup.models[setup.routerName]?.model
                                             && item.download_gb < choice.download_gb)
-    readonly property bool canInstall: !!choice && (!setup.localOnly || (choice.downloaded && setup.options?.engine_download_gb === 0))
+    readonly property bool canInstall: !!choice && (!setup.localOnly || (!!choice.downloaded && setup.options?.engine_download_gb === 0))
     readonly property var profile: setup.models[setup.routerName || setup.activeName]?.routing_profile
     readonly property real downloadSize: Number(choice?.downloaded ? 0 : choice?.download_gb || 0) + Number(ready ? 0 : setup.options?.engine_download_gb || 0)
 
