@@ -15,6 +15,7 @@ CONFIG = Path("/guest/config/happy-bot/config.json")
 FIRST = HOME / "Documents/Café tax return 2025.pdf"
 SECOND = HOME / "Documents/tax previous return 2024.pdf"
 SECRET = "synthetic-credential"
+QUOTED = 'synthetic-"quoted"\\secret'
 ARGUMENTS = {"needle": "tax return", "category": {"years": [2024, 2025]}, "limit": 8}
 
 
@@ -174,8 +175,9 @@ def check_native():
 def check_mcp():
     token = str(Path(os.environ["XDG_RUNTIME_DIR"]) / "happy-bot/token")
     with daemon({"command": sys.executable, "args": ["-IB", "/test.py", "stdio", token],
-                 "env": {"PRIVATE_MARKER": SECRET}}):
+                 "env": {"PRIVATE_MARKER": SECRET, "QUOTED": QUOTED}}):
         assert cli("status")["services"]["file_search"]["eligible"]
+        assert "private" in cli("search", f"report {QUOTED}", ok=False)
         assert [h["location"] for h in cli("search", "tax return")["hits"]] == [str(FIRST), str(SECOND)]
         assert len(cli("search", "--limit", "1", "tax return")["hits"]) == 1
         for query in ("oversize", "error", "stall"):
@@ -193,6 +195,8 @@ def check_mcp():
                 Index.calls.clear()
                 with daemon({**server, "url": base + path}):
                     assert cli("status")["services"]["file_search"]["eligible"] and not Index.calls
+                    assert "private" in cli("search", SECRET, ok=False)
+                    assert not Index.calls
                     assert cli("search", "tax return")["hits"][0]["location"] == str(FIRST)
                 assert Index.calls == [(path, method) for method in (
                     "initialize", "notifications/initialized", "tools/call", "close")]

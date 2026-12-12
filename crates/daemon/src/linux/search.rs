@@ -92,12 +92,20 @@ fn contains(text: &str, secret: &str) -> bool {
     if secret.is_empty() {
         return false;
     }
-    if secret.len() >= 4 {
+    if secret.len() >= 4 || secret.chars().any(|c| !c.is_alphanumeric() && c != '_') {
         return text.contains(secret);
     }
     text.split(|c: char| !c.is_alphanumeric() && c != '_')
         .any(|v| v == secret)
 }
+fn contains_header(text: &str, header: &str) -> bool {
+    contains(text, header)
+        || header.split_once(' ').is_some_and(|(scheme, value)| {
+            (scheme.eq_ignore_ascii_case("bearer") || scheme.eq_ignore_ascii_case("basic"))
+                && contains(text, value.trim())
+        })
+}
+
 fn private(text: &str, config: &Config, token: &str, include_facts: bool) -> bool {
     let credentials = [
         token,
@@ -111,19 +119,35 @@ fn private(text: &str, config: &Config, token: &str, include_facts: bool) -> boo
     credentials.into_iter().any(|secret| contains(text, secret))
         || config.models.values().any(|model| {
             contains(text, &model.api_key)
-                || model.headers.values().any(|secret| contains(text, secret))
+                || model
+                    .headers
+                    .values()
+                    .any(|secret| contains_header(text, secret))
         })
         || config.tool_servers.values().any(|server| {
             server
                 .headers
                 .values()
-                .chain(server.env.values())
-                .any(|secret| contains(text, secret))
+                .any(|secret| contains_header(text, secret))
+                || server.env.values().any(|secret| contains(text, secret))
         })
         || include_facts
             && config.agent.remembered_facts.iter().flatten().any(
                 |fact| matches!(fact,FactInput::Fact(f) if f.local_only && contains(text,&f.text)),
             )
+}
+
+// Check the original strings before JSON escaping can split a credential.
+// Search profiles can also contain nested, user-supplied fixed arguments.
+fn private_arguments(value: &Value, sensitive: &impl Fn(&str) -> bool) -> bool {
+    match value {
+        Value::String(text) => sensitive(text),
+        Value::Array(items) => items.iter().any(|v| private_arguments(v, sensitive)),
+        Value::Object(map) => map
+            .iter()
+            .any(|(k, v)| sensitive(k) || private_arguments(v, sensitive)),
+        _ => false,
+    }
 }
 
 async fn find(session: Arc<Session>, text: String, limit: usize) -> Outcome<Vec<Hit>> {
@@ -137,12 +161,9 @@ async fn find(session: Arc<Session>, text: String, limit: usize) -> Outcome<Vec<
             .map_err(|_| TIMEOUT)?,
         Backend::Http | Backend::Stdio => {
             let params = source.arguments(&text);
-            if private(
-                &params["arguments"].to_string(),
-                config,
-                &session.token,
-                !source.local_only,
-            ) {
+            if private_arguments(&params["arguments"], &|value| {
+                private(value, config, &session.token, !source.local_only)
+            }) {
                 return Err(Problem::new(
                     "private",
                     "That search contains private Happy Bot data.",

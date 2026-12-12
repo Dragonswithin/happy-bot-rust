@@ -951,3 +951,39 @@ fn empty_and_unconfigured_search_are_different() {
         assert_eq!(d.raw("GET", url, d.addr(), &auth).0, expected);
     }
 }
+
+#[test]
+fn file_queries_and_nested_arguments_are_checked_before_contacting_the_index() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for (query, extra) in [
+        ("user%22name%5Csecret", json!({})),
+        ("synthetic-token", json!({})),
+        ("report", json!({"options":[{"term":"user\"name\\secret"}]})),
+    ] {
+        let root = make_root();
+        let config = json!({
+            "agent":{"local_only":true},
+            "tool_servers":{
+                "index":{"read_only":true,"url":format!("http://{}/mcp",listener.local_addr().unwrap()),
+                         "headers":{"Authorization":"Bearer synthetic-token"}},
+                "other":{"command":"unused","env":{"KEY":"user\"name\\secret"}}
+            },
+            "roles":{"file_search":{"server":"index","tool":"lookup","arguments":extra}}
+        });
+        fs::write(
+            root.path().join("config/happy-bot/config.json"),
+            config.to_string(),
+        )
+        .unwrap();
+        let d = Daemon::start(root);
+        let auth = format!("Authorization: Bearer {}\r\n", d.token);
+        let (status, reply) = d.raw("GET", &format!("/search?q={query}"), d.addr(), &auth);
+        assert_eq!(status, 403, "{reply}");
+        assert_eq!(reply["code"], "private");
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}

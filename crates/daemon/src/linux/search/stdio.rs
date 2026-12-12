@@ -24,7 +24,7 @@ const FAILED: Problem = Problem::failed(
 const INVALID: Problem =
     Problem::failed("The file index returned an invalid or oversized MCP reply.");
 
-fn sandbox(source: &Source<'_>) -> Outcome<Command> {
+fn sandbox(local_only: bool) -> Outcome<Command> {
     let executable = ["/usr/bin/bwrap", "/bin/bwrap"]
         .into_iter()
         .find(|path| Path::new(path).is_file())
@@ -61,7 +61,7 @@ fn sandbox(source: &Source<'_>) -> Outcome<Command> {
         "--tmpfs",
         "/run",
     ]);
-    if !source.local_only {
+    if !local_only {
         command.arg("--share-net");
     }
     let mut covered: Vec<std::path::PathBuf> = vec!["/run".into()];
@@ -146,7 +146,10 @@ async fn response(from: &mut BufReader<ChildStdout>, id: u32) -> Outcome<Value> 
 }
 
 pub(super) async fn call(source: &Source<'_>, params: Value) -> Outcome<Value> {
-    let mut command = sandbox(source)?;
+    let local_only = source.local_only;
+    let mut command = super::bounded(&super::READS, super::LIMIT, move || sandbox(local_only))
+        .await
+        .map_err(|_| super::TIMEOUT)??;
     let env_file = environment(&mut command, source)?;
     let mut child = command
         .arg("--")
