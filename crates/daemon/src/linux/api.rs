@@ -184,6 +184,10 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         ("GET", "/tools/discover") | ("POST", "/tools/scan" | "/tools/import") => {
             blocking(move || super::search::discovery::route(&s, &r)).await
         }
+        ("GET", "/search/documents" | "/search/meaning/setup")
+        | ("POST", "/search/meaning" | "/search/meaning/setup") => {
+            super::meaning::route(s, &r).await
+        }
         ("GET", "/search/web") => {
             super::search::web(&s, r.arg("q"), r.arg("limit").parse().unwrap_or(8))
                 .await

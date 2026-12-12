@@ -1,0 +1,274 @@
+//! Extract selected documents from verified bytes, never from an untrusted
+//! archive path. Bound decompression and feed external readers via stdin.
+use crate::linux::{
+    api::{Fault, Result},
+    process,
+};
+use std::{
+    io::{Cursor, Read},
+    path::Path,
+    sync::LazyLock,
+};
+
+fn unreadable() -> Fault {
+    Fault::failed("Could not read this document.")
+}
+fn image(ext: &str) -> bool {
+    matches!(
+        ext,
+        "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp"
+    )
+}
+pub fn supported(path: &Path, ocr: bool) -> bool {
+    let ext = extension(path);
+    matches!(
+        ext.as_str(),
+        "txt" | "md" | "markdown" | "rst" | "pdf" | "odt" | "docx"
+    ) || ocr && image(&ext)
+}
+fn extension(path: &Path) -> String {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+fn office(bytes: &[u8], docx: bool, ocr: bool) -> Result<(String, Vec<Vec<u8>>)> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| unreadable())?;
+    if archive.len() > 20000 {
+        return Err(unreadable());
+    }
+    let mut xml = String::new();
+    {
+        let file = archive
+            .by_name(if docx {
+                "word/document.xml"
+            } else {
+                "content.xml"
+            })
+            .map_err(|_| unreadable())?;
+        if file.size() > 100 * 1024 * 1024 {
+            return Err(unreadable());
+        }
+        file.take(100 * 1024 * 1024 + 1)
+            .read_to_string(&mut xml)
+            .map_err(|_| unreadable())?;
+    }
+    let doc = roxmltree::Document::parse_with_options(
+        &xml,
+        roxmltree::ParsingOptions {
+            nodes_limit: 2_000_000,
+            ..Default::default()
+        },
+    )
+    .map_err(|_| unreadable())?;
+    let mut text = String::new();
+    for p in doc
+        .descendants()
+        .filter(|n| n.is_element() && matches!(n.tag_name().name(), "p" | "h"))
+    {
+        for node in p.descendants() {
+            if node.is_text()
+                && (!docx
+                    || node
+                        .parent_element()
+                        .is_some_and(|e| e.tag_name().name() == "t"))
+            {
+                text.push_str(node.text().unwrap_or_default())
+            } else if node.is_element()
+                && matches!(node.tag_name().name(), "s" | "tab" | "br" | "line-break")
+            {
+                text.push(' ')
+            }
+        }
+        text.push('\n');
+    }
+    let mut pics = vec![];
+    let mut budget = 50 * 1024 * 1024;
+    if ocr {
+        for idx in 0..archive.len() {
+            let Ok(mut file) = archive.by_index(idx) else {
+                continue;
+            };
+            if file.size() > budget
+                || file.is_dir()
+                || !file
+                    .name()
+                    .starts_with(if docx { "word/media/" } else { "Pictures/" })
+                || !image(&extension(Path::new(file.name())))
+            {
+                continue;
+            }
+            let mut data = vec![];
+            if file
+                .by_ref()
+                .take(budget + 1)
+                .read_to_end(&mut data)
+                .is_ok()
+                && data.len() as u64 <= budget
+            {
+                budget -= data.len() as u64;
+                pics.push(data);
+            }
+            if pics.len() == 30 {
+                break;
+            }
+        }
+    }
+    Ok((text, pics))
+}
+async fn read(cmd: &str, args: &[&str], bytes: &[u8], max: usize, seconds: u64) -> Result<Vec<u8>> {
+    let mut command = process::command(cmd)?;
+    command
+        .args(args)
+        .env("OMP_THREAD_LIMIT", "1")
+        .env("LC_ALL", "C");
+    let out = process::run(&mut command, bytes, max, seconds).await?;
+    if !out.success {
+        return Err(unreadable());
+    }
+    Ok(out.stdout)
+}
+pub(in crate::linux) async fn recognize(bytes: &[u8]) -> Result<String> {
+    let text = read(
+        "tesseract",
+        &["stdin", "stdout", "-l", "eng"],
+        bytes,
+        8 * 1024 * 1024,
+        180,
+    )
+    .await?;
+    Ok(String::from_utf8_lossy(&text).trim().into())
+}
+async fn pdf(bytes: &[u8], ocr: bool, limit: usize) -> Result<String> {
+    let data = read(
+        "pdftotext",
+        &["-enc", "UTF-8", "-", "-"],
+        bytes,
+        (limit * 4).max(1024 * 1024),
+        300,
+    )
+    .await?;
+    let decoded = String::from_utf8_lossy(&data);
+    if !ocr {
+        return Ok(decoded.into_owned());
+    }
+    let mut text = String::new();
+    let mut pages = decoded.split('\x0c').peekable();
+    let mut scanned = 0;
+    let mut page = 0;
+    while let Some(line) = pages.next() {
+        page += 1;
+        if line.is_empty() && pages.peek().is_none() {
+            break;
+        }
+        text.push_str(line.trim());
+        text.push('\n');
+        if line.trim().chars().count() < 20 && scanned < 200 {
+            scanned += 1;
+            let n = page.to_string();
+            if let Ok(picture) = read(
+                "pdftoppm",
+                &[
+                    "-f",
+                    &n,
+                    "-l",
+                    &n,
+                    "-singlefile",
+                    "-r",
+                    "200",
+                    "-scale-to",
+                    "3200",
+                    "-png",
+                    "-",
+                ],
+                bytes,
+                50 * 1024 * 1024,
+                60,
+            )
+            .await
+                && let Ok(extra) = recognize(&picture).await
+            {
+                text.push_str(&extra);
+                text.push('\n');
+            }
+        }
+        if text.len() > limit * 4 {
+            break;
+        }
+    }
+    Ok(text)
+}
+pub(in crate::linux) async fn extract(
+    path: &Path,
+    bytes: &[u8],
+    ocr: bool,
+    limit: usize,
+) -> Result<String> {
+    let ext = extension(path);
+    let text = match ext.as_str() {
+        "pdf" => pdf(bytes, ocr, limit).await?,
+        "docx" | "odt" => {
+            let (mut text, images) = office(bytes, ext == "docx", ocr)?;
+            for image in images {
+                if let Ok(extra) = recognize(&image).await {
+                    text.push('\n');
+                    text.push_str(&extra);
+                }
+            }
+            text
+        }
+        e if image(e) && ocr => recognize(bytes).await?,
+        _ => std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
+            .ok()
+            .filter(|t| !t.contains('\0'))
+            .ok_or_else(unreadable)?
+            .to_owned(),
+    };
+    Ok(text.trim().chars().take(limit).collect())
+}
+pub(super) fn passages(title: &str, body: &str) -> Vec<String> {
+    static SPACES: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new("[ \t]+").unwrap());
+    static BREAKS: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\n\s*\n+").unwrap());
+    let normalized = SPACES.replace_all(body, " ");
+    let chars = BREAKS
+        .replace_all(&normalized, "\n\n")
+        .trim()
+        .chars()
+        .collect::<Vec<_>>();
+    let mut rows = vec![];
+    let mut start = 0;
+    while start < chars.len() {
+        let mut end = (start + 1000).min(chars.len());
+        if end < chars.len()
+            && let Some(pos) = (start + 500..end).rev().find(|&i| {
+                chars[i] == '\n' || chars[i] == '.' && i + 1 < end && chars[i + 1] == ' '
+            })
+        {
+            end = pos + 1;
+        }
+        let piece = chars[start..end].iter().collect::<String>();
+        if !piece.trim().is_empty() {
+            rows.push(format!("{title}\n{}", piece.trim()))
+        }
+        if end == chars.len() {
+            break;
+        }
+        start = end - 150;
+    }
+    rows
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn overlapping_passages_use_characters() {
+        let rows = passages(
+            "Café",
+            &format!("{}.  Paris\n\n  \n{}", "é".repeat(720), "tea".repeat(180)),
+        );
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].starts_with("Café\né"));
+        assert!(rows[1].contains("Paris\n\ntea"));
+    }
+}

@@ -21,9 +21,11 @@ mod context;
 mod controls;
 mod desktop;
 mod documents;
+mod downloads;
 mod engine;
 mod history;
 mod managed;
+mod meaning;
 mod models;
 mod network;
 mod permissions;
@@ -60,6 +62,7 @@ use tokio::{sync::Semaphore, time::timeout};
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Session {
+    meaning: meaning::Index,
     windows: desktop::Windows,
     monitor: system::Monitor,
     archive: history::Archive,
@@ -285,6 +288,7 @@ async fn serve() -> Result<()> {
             root_broker: platform::broker(),
         },
         token: make_token()?,
+        meaning: Default::default(),
         windows: Default::default(),
         monitor: Default::default(),
         archive: Default::default(),
@@ -306,6 +310,7 @@ async fn serve() -> Result<()> {
     if session.settings.is_ok() {
         session.monitor.icon.start();
         tokio::spawn(reminders::watch(session.clone()));
+        tokio::spawn(meaning::refresh(session.clone()));
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));
@@ -382,6 +387,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let session = Session {
             settings: preferences::Profile::load(&home.path().join("config.json"), home.path()),
+            meaning: Default::default(),
             windows: Default::default(),
             monitor: Default::default(),
             archive: Default::default(),

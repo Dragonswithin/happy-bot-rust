@@ -101,7 +101,17 @@ pub(super) async fn load(s: &Session, paths: &Value) -> Result<Files> {
             continue;
         }
         let mut kind = "text";
-        if name.to_lowercase().ends_with(".pdf") || bytes.starts_with(b"%PDF-") {
+        let ext = Path::new(name)
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if matches!(ext.as_str(), "docx" | "odt") {
+            let body =
+                super::meaning::text::extract(Path::new(name), &bytes, false, 100_001).await?;
+            kind = if ext == "docx" { "DOCX" } else { "ODT" };
+            bytes = body.into_bytes();
+        } else if ext == "pdf" || bytes.starts_with(b"%PDF-") {
             let out = process::run(
                 process::command("pdftotext")?.args(["-enc", "UTF-8", "-", "-"]),
                 &bytes,
@@ -118,7 +128,7 @@ pub(super) async fn load(s: &Session, paths: &Value) -> Result<Files> {
         let content = std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
             .ok()
             .filter(|s| !s.contains('\0') && !s.trim().is_empty())
-            .ok_or_else(|| failure("Choose UTF-8 text, a PDF, or a PNG, JPEG or WebP image."))?;
+            .ok_or_else(|| failure("Choose UTF-8 text, PDF, DOCX, ODT, PNG, JPEG or WebP."))?;
         size += content.chars().count();
         if size > 100_000 {
             return Err(failure("The selected documents exceed 100,000 characters."));

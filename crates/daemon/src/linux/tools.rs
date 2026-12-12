@@ -22,10 +22,9 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
 });
 pub(super) fn enabled(c: &Config, name: &str) -> bool {
     let group = CATALOG[name]["group"].as_str().unwrap_or_default();
-    !c.agent
-        .disabled_tool_groups
-        .iter()
-        .any(|g| g == group || g == "files" && name == "select_workspace")
+    !c.agent.disabled_tool_groups.iter().any(|g| {
+        g == group || g == "files" && matches!(name, "select_workspace" | "search_documents")
+    })
 }
 pub(super) fn registry(
     c: &Config,
@@ -44,6 +43,9 @@ pub(super) fn registry(
         let mut alias = name.as_str();
         match name.as_str() {
             "calculate" => (),
+            "search_documents"
+                if !c.semantic_search.folders.is_empty()
+                    && !c.agent.disabled_tool_groups.iter().any(|g| g == "files") => {}
             n if super::pim::offered(c, n) => (),
             n if super::controls::NAMES.contains(&n)
                 || super::reminders::NAMES.contains(&n)
@@ -156,6 +158,13 @@ impl From<String> for Answer {
 }
 async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
     match name {
+        "search_documents" => Ok(super::meaning::tool(
+            turn.session.clone(),
+            required(args, "query")?,
+            limit(args, "limit", 5, 10),
+        )
+        .await?
+        .into()),
         "calculate" => Ok(super::answers::tool(
             required(args, "expression")?,
             turn.dry || turn.session.settings().value.agent.local_only,
