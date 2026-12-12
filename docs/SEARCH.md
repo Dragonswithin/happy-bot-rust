@@ -1,10 +1,10 @@
 # Search build and review follow-up · 12 December 2026
 
 The Rust daemon, CLI, standalone Wayland window and Plasma field now work together for
-**instant file search and open**. This is the first usable workflow in the rewrite. Keep
-using KDE for the complete assistant. The Rust build has no installer, first-run setup,
-chat, model execution, web answers, persistent history, desktop automation or hardware
-monitor. No one needs to change a running installation to try the tests.
+**instant file search and open**. This is the first usable workflow in the rewrite. A
+[user-local preview installer](INSTALL.md) is available for testing. Keep using KDE for
+first-run setup, chat, model execution, web answers, persistent history, desktop automation
+and hardware monitoring. No one needs to change a running installation to try the tests.
 
 ## Try it in isolation
 
@@ -103,12 +103,14 @@ The [original findings](REVIEW.md) refer to Rust `4024ce6`. This table tracks wh
 | R9, R10 | The shared window and keyboard decision are implemented. See the [desktop matrix](WAYLAND.md) for evidence and pending shortcut, panel and window-control checks. Ask is a placeholder until Stage 3. |
 | R11 | Fresh-profile KDE shortcut failure reproduced with working virtual rendering. The separate display-recovery component test passes. Keep both tests for the future floating UI. |
 | R12 | Open. Define foreground, unattended and external approval boundaries and a complete action preview before enabling assistant tools. Search allows only its configured read-only role and explicit open operations. |
-| R13 | Open. No automatic migration, installation or replacement of the Python owner. Test copied conversations, sidecars, indexes, retention, upgrade and rollback before enabling writes. |
+| R13 | Open. The preview installs and rolls back Rust builds. One Plasma pilot used a separate, reversible handover from Python. Automatic migration is pending. Test copied conversations, sidecars, indexes, retention, upgrade and rollback before enabling writes. |
 | R14 | The CI definition adds a locked build, both oracles, theme coverage, Sway and a recent Fedora Plasma client check. The scripts ran locally. Remote runner execution, installed release artifacts and the guest acceptance matrix still need evidence. |
 
 ## Verification
 
-All checks used synthetic data, private runtimes and disposable profiles. The tested Rust
+The development checks below used synthetic data, private runtimes and disposable profiles.
+For separate evidence from the installed build see the [Plasma pilot](INSTALL.md#plasma-pilot).
+The tested Rust
 search changes run through `d759e03`. CI and sensor preference checks followed in `9298d0e`
 and `17e8cf2`. The two frozen Python oracles remain at `5339645` and `82f87f3`.
 The newer KDE maintenance fix is recorded separately below.

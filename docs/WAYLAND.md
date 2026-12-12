@@ -46,8 +46,9 @@ attempting a desktop-specific operation.
 
 ## Evidence so far
 
-All checks below used temporary profiles, native Wayland and synthetic data. No entry in this
-table certifies a full installed session. A pending item still needs an independent check.
+The matrix uses temporary profiles, native Wayland and synthetic data. A separate
+[installed Plasma pilot](INSTALL.md#plasma-pilot) verified the field beside Kickoff and
+the installed search and open path. No session has passed the release gate.
 
 | Session | Shared search window | Panel or launcher | Global shortcut | Window control |
 |---|---|---|---|---|

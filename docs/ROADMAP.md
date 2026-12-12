@@ -2,8 +2,8 @@
 
 **File search and open are working in the development build.** The next major stage is
 configured inference and tools. See [current status and the search guide](SEARCH.md) for
-the implemented subset, remaining issues and reproducible checks. The KDE application
-remains the day-to-day build until the migration and release gates pass.
+the implemented subset, remaining issues and reproducible checks. A [Plasma pilot](INSTALL.md)
+is testing the search preview. The KDE application still provides the full assistant.
 
 This plan follows [the six stages in the architecture](ARCHITECTURE.md#port-order) and the
 [KDE product decisions](https://github.com/Dragonswithin/happy-bot-kde/blob/82f87f383e1e76928f44fd1be10903361851c947/docs/ROADMAP.md#decisions).
@@ -30,6 +30,13 @@ needs a passing test, an explicit capability limit on that desktop, or an agreed
 A missing platform feature must leave the rest of the assistant usable. Windows follows Linux
 acceptance. Apple platforms are outside the current target.
 
+**The KDE interface is the visual reference.** As each screen returns, compare it with the
+matching KDE screen using the same fixture, window size, scale and appearance. Match layout,
+artwork, text, spacing, navigation, focus and interaction states. Include the panel, finder,
+home, floating shortcut, conversations, setup, settings, approvals and nested dialogs. Check
+Native and at least one non-default mascot, including live changes. Keep shared screens usable
+without KDE libraries. Record any differences and missing controls before calling a screen done.
+
 ## Work sequence
 
 | Stage | Development status | Exit evidence |
@@ -39,7 +46,7 @@ acceptance. Apple platforms are outside the current target.
 | 3. Configured assistant | Next | A configured model and tools stream, cancel, ask, remember and respect privacy and cost limits |
 | 4. Desktop actions | Discovery scaffold only | Authorized changes independently verified in throwaway desktops |
 | 5. Features and shared application | Shared search prototype only | One complete setup, app and Plasma experience with optional integrations |
-| 6. Distribution and migration | Distro build and desktop tests, no installer | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
+| 6. Distribution and migration | User-local preview and one installed Plasma pilot | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
 
 ### Stage 1. Session and settings
 
@@ -82,6 +89,11 @@ file. A miss or failure never sends a query to a model. The user must choose Ask
 that action explains why chat is unavailable and sends nothing.
 
 ### Stage 3. Restore the assistant and its data
+
+**First checkpoint.** Choose Ask explicitly in the existing interface, see a streamed answer
+from the configured model and stop it while search remains usable. Verify with a deterministic
+local provider, including a denied outbound request, a spending limit and a disconnected
+client. Keep ordinary search free of model calls. Track history, tools and setup separately.
 
 - [ ] Implement the configured provider adapters, model discovery, compatibility tests, manual
   order, routing profiles, vision and context limits, Local Only, optional handoff, streaming
@@ -157,6 +169,10 @@ rendering and packaging. Review the distribution terms described in the
 [toolkit decision](ARCHITECTURE.md#native-mode-and-the-toolkit-decision) before adoption.
 
 ### Stage 6. Ship Linux, then expand
+
+- [x] Install the search preview for the logged-in user. Verify the active service, existing
+  index and field beside Kickoff in one [Plasma pilot](INSTALL.md#plasma-pilot). Rehearse
+  switching two Rust builds and restoring a failed update in an isolated home.
 
 - [ ] Select supported distribution versions, architectures, desktop sessions, runtime floor and
   delivery format from measured results. Compare user-local and native packages with a bundled

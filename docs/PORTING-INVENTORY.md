@@ -1,19 +1,24 @@
 # Porting inventory · 12 December 2026
 
 This is the scope of the [KDE reference at 82f87f3](https://github.com/Dragonswithin/happy-bot-kde/tree/82f87f383e1e76928f44fd1be10903361851c947).
-The Rust column records the original review. The [search guide](SEARCH.md#session-and-search-contracts)
-tracks the additional search, quick-result and open routes and the current app and CLI.
+The two Rust columns distinguish the original review from the installed search preview.
+The [search guide](SEARCH.md#session-and-search-contracts) explains the supported subset.
 Use the [roadmap](ROADMAP.md) to plan the remaining work.
 The counts measure different things. One action can need several handlers and a single assistant request
 can use multiple tools. A feature earns credit when a user can complete it and a test observes the result.
 
-| Surface | KDE reference | Rust at 4024ce6 |
-|---|---|---|
-| HTTP method and path | 179 including the streamed ask handler | Only `GET /health` and `GET /settings`, both partial |
-| Top-level client commands | 29 | Only `status` |
-| Tool operations in the synthetic registry | 216 | No tool dispatcher |
-| Assistant test catalog | 436 tasks across 32 areas, 1,308 wording variants | No equivalent runner |
-| Guest acceptance scenarios | 29 defined | None ported |
+| Surface | KDE reference | Rust at 4024ce6 | Rust search preview |
+|---|---|---|---|
+| HTTP method and path | 179 including the streamed ask handler | Two partial reads | Seven routes with limited behavior |
+| Top-level client commands | 29 | `status` | `status`, `app`, `search` and `open`. The internal `ui-request` pipe is separate. |
+| Tool operations in the synthetic registry | 216 | No tool dispatcher | A configured file index works. No general assistant tool dispatcher. |
+| Assistant test catalog | 436 tasks across 32 areas, 1,308 wording variants | No equivalent runner | No equivalent runner |
+| Guest acceptance scenarios | 29 defined | None ported | Separate search and install tests. Full scenarios pending. |
+
+The preview can open a selected file, folder, application or supported settings entry.
+It reads the saved profile but cannot run the configured model, reopen a conversation,
+perform a web search, edit settings or run scheduled work. Route counts cannot measure
+feature completion. Use [the roadmap's exit checks](ROADMAP.md#work-sequence) for that.
 
 ## HTTP contract
 
@@ -49,7 +54,9 @@ cancellation, error shapes and side effects before marking a route complete. Rus
 | Home | 5 | `/home` | `/home`, `/home/own/remove`, `/home/remove`, `/home/setup` |
 | Streaming | 1 | — | `/ask` |
 
-The two read routes live in Core. Stage 2 needs the search, quick results and open paths together.
+Rust handles `GET /health`, `GET /settings`, `GET /search`, `GET /quick`, `GET /quick/recent`,
+`POST /open` and `POST /quick/activate`. Compare the [read handlers](../crates/daemon/src/linux.rs)
+and [action handlers](../crates/daemon/src/linux/actions.rs) before depending on a reference field.
 The application also polls app, icon and conversation routes. Completing those polls is a separate
 requirement for substituting Rust behind the whole widget.
 

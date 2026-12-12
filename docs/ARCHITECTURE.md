@@ -19,7 +19,9 @@ The development build stages one Qt Quick UI for the shared window and the Plasm
 The applet handles inline focus and an anchored popup on a horizontal panel. A vertical panel
 opens the same search page as the app. The staged desktop entry runs `happy-bot app`.
 The CLI checks for a Wayland display, and the Qt host explicitly selects the Wayland plugin.
-Only the panel loads Plasma modules. Global shortcuts, tray support and the installer are pending.
+Only the panel loads Plasma modules. A [preview installer](INSTALL.md) switches the user-local
+build and checks the logged-in daemon. Global shortcuts, tray support, automatic migration
+and cross-distribution packaging are pending.
 
 The C++17 plugin sends one JSON request through a pipe to `happy-bot ui-request`. The
 Rust CLI rediscovers the private runtime on every call. The UI never needs the bearer token.
@@ -147,4 +149,5 @@ The daemon uses both workspace libraries. The CLI reuses platform discovery. The
 - CMake 3.20 or newer and a C++17 compiler build the small Qt host and QML plugin. Qt 6 Core provides the request pipe and process lifecycle. Qt Qml loads the shared components. Qt Widgets supplies the application host for widget-based styles, with Qt GUI and the native Wayland platform plugin.
 - Qt Quick, Controls, Layouts and their standard QML runtime modules render both surfaces. Only the optional panel imports Plasma 6 and Kirigami. The host and panel share one staged UI directory. No separate QML runner or Python process is needed at runtime.
 - The Linux desktop adapter delegates to the configured Baloo or plocate tools, or to the configured MCP server. Stdio isolation requires bubblewrap. Local open uses xdg-open or GIO. Application and settings results depend on GIO and KDE System Settings respectively. The explicit home-folder fallback has no external index dependency.
+- The user-local installer and launcher use Bash and GNU coreutils. The installer uses findutils and SHA-256 for build identity, diffutils for comparisons, grep for the unit marker and util-linux `flock` to serialize updates. Live checks use systemd's user manager, Linux `/proc` and jq. On Plasma, `kbuildsycoca6` refreshes application entries when available and `qdbus6` adds the field. The installer rehearsal uses bubblewrap, user namespaces and `systemd-analyze`.
 - Bash, Git, Python 3, D-Bus and the reference `test_session.sh` run the desktop comparisons. Regenerating reference responses requires Python 3.12 or newer. The Qt 6 test runner needs QtTest. The reference smoke also uses jq and the original widget modules. The optional Wayland test needs Sway, swaymsg and wtype. `plocate-build` creates a disposable database when available. Session and index integration tests require bubblewrap and user namespaces. CI uses util-linux `setpriv` for root-owned containers. See [the desktop plan](WAYLAND.md) for manual checks.

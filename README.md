@@ -6,8 +6,9 @@ The goal is one install and one setup for the user's model, web tool and existin
 **The first search workflow works.** The Plasma panel field and the shared Wayland window
 can find a file in a configured index and open the selected result. Enter opens the first
 match unless you select another. A miss offers Ask and never sends anything automatically.
-Chat, setup, full desktop actions, hardware monitoring and installation still belong to the
-KDE application. Keep using it for day-to-day work.
+The [user-local preview](docs/INSTALL.md) runs as a logged-in user service. It has been
+tested on one installed Plasma system. Keep the KDE version if you rely on chat, setup,
+conversation history, automation or hardware alerts. All five are still missing from Rust.
 
 Linux desktop development targets **native Wayland only**. Plasma and GNOME come first.
 Sway checks for KDE assumptions. COSMIC and Hyprland have separate tests. The daemon and
@@ -16,6 +17,7 @@ command line work without a display. Windows is a later target.
 | Start here | What it covers |
 |---|---|
 | [Current status and search guide](docs/SEARCH.md) | What works, verification, limitations and the next work |
+| [Install and update the preview](docs/INSTALL.md) | User service, panel, checkpoint tests and rollback limits |
 | [Roadmap](docs/ROADMAP.md) | Six stages, priorities and release criteria |
 | [Wayland test plan](docs/WAYLAND.md) | Per-desktop evidence for the window, panel, shortcuts and window control |
 | [Architecture](docs/ARCHITECTURE.md) | Session design, data adoption, interface decision and dependencies |

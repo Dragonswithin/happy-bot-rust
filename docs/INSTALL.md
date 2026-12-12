@@ -1,0 +1,91 @@
+# Install and update the search preview
+
+The preview supports **search and open** in a Wayland login. Chat, setup, conversation
+history, automation, scheduled work, voice and hardware monitoring still require the KDE
+version. There is no automatic conversion of a KDE installation. The installer refuses
+to replace other clients, the KDE session unit or an unrecognized Rust service.
+
+## Test before switching builds
+
+Use the [workspace and desktop checks](../README.md#build-and-test) in a disposable
+profile. Build the release and rehearse the install in the same output directory.
+
+```sh
+cargo build --release --workspace --locked
+PROFILE=release desktop/build.sh
+tests/install.sh
+```
+
+The test creates a private home inside bubblewrap. It covers collisions, repeated installs,
+an update, rollback, a changed rollback image, unit verification and a real session reading
+unchanged synthetic settings. It also simulates the user manager rejecting an update and
+checks that the installer switches back to the healthy daemon. The simulation cannot
+verify a real login or service restart.
+
+## Install a tested checkpoint
+
+Run as the desktop user in a Wayland login with an active systemd user
+`graphical-session.target`. Put `~/.local/bin` on the desktop session's PATH.
+Use the same `CARGO_TARGET_DIR` as the build, if set. See the
+[dependency list](ARCHITECTURE.md#desktop-prototype-and-integration-tests).
+
+```sh
+scripts/install.sh --from-build
+happy-bot status
+happy-bot app
+```
+
+Running `scripts/install.sh` alone builds a release first. The installer keeps builds
+under `~/.local/lib/happy-bot-rust/releases` and switches the `current` symlink. Commands
+go in `~/.local/bin`. The application entry and Plasma package use the XDG data directory.
+The user unit lives under the XDG config directory in `systemd/user`. It starts with
+the graphical login. No root service is installed. The installer checks the executable
+and process ID against the status reply. Reinstalling a healthy unchanged build leaves
+the daemon running. A new daemon loses the previous session's in-memory recents.
+
+In a Plasma Wayland session, the installer adds a missing field beside a recognized
+launcher. An existing field stays where the user placed it. If the package changed,
+the installer restarts the managed Plasma shell to reload QML and the bridge. This
+briefly hides the panels. Run `scripts/plasma-panel.sh` to retry placement, or add
+**Happy Bot Search** from the widget list if `qdbus6` is unavailable. Other desktops
+can launch the shared window from the menu.
+
+Reopen test windows after a UI update. Check the running app, the session service and
+the panel against `current`. Search for a disposable document with a unique name,
+verify the viewer received the selected path and remove the test file. Confirm the
+removed match is no longer offered. Keep personal files and credentials out of tests.
+
+`--no-start` still installs files and changes links. Use it only with isolated HOME and
+XDG paths. It skips systemd activation and panel integration.
+
+## Rollback
+
+If the new daemon fails its startup check, the installer attempts to restore the
+previous Rust build automatically. A panel failure happens after the daemon check.
+After two distinct Rust builds have been installed, this command switches them back.
+
+```sh
+scripts/install.sh --rollback
+```
+
+Reopen the window and verify search after reverting. This command changes Rust releases
+only. It cannot restore a previous Python package, its scheduled jobs or its helpers.
+Keep those in a separate, private backup along with their activation state. Do not run
+both daemons against one profile. Storage migration and a general uninstaller are pending.
+
+## Plasma pilot
+
+On 12 December 2026 a single Plasma 6.8.4 Wayland login switched to the preview.
+The old app files and service definitions were saved privately. Two scheduled jobs
+were paused and the old session's chat, picture and web helpers stopped. A separate
+restoration script was exercised on synthetic files with a simulated service manager.
+A live switch back remains untested.
+
+The new service was enabled and running, read the existing settings without changing
+the file, and selected the configured Baloo backend. The running panel loaded the
+installed bridge beside Kickoff. The CLI and UI request path both found a uniquely
+named temporary file with spaces and non-ASCII characters. Kate opened that document.
+After cleanup, search returned no hit and opening the old identity failed. A private
+KWin session also loaded the installed files, inserted the field twice without
+duplication and opened the expected matches from panel and application-menu launches.
+Repeat after a fresh login and on each advertised desktop before release.
