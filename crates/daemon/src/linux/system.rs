@@ -1,0 +1,135 @@
+//! Read-only system observations for the System info page and mascot.
+//! Reads are bounded and incomplete sources leave an unavailable field.
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+mod health;
+
+fn paths(dir: impl AsRef<Path>, prefix: &str) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(prefix))
+        .map(|e| e.path())
+        .collect();
+    paths.sort();
+    paths
+}
+fn name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+fn text(path: impl AsRef<Path>) -> String {
+    happy_bot_core::read_regular(path.as_ref(), 2 * 1024 * 1024)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
+}
+fn number(path: impl AsRef<Path>) -> Option<i64> {
+    text(path).parse().ok()
+}
+
+use super::{
+    Session,
+    api::{self, Fault, Input, Result},
+    platform, process, store,
+};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+mod programs;
+pub(super) mod readings;
+#[derive(Default)]
+pub(super) struct Monitor {
+    samples: Mutex<readings::History>,
+    programs: Mutex<programs::Programs>,
+}
+fn cores() -> usize {
+    text("/proc/stat")
+        .lines()
+        .filter(|s| {
+            s.strip_prefix("cpu")
+                .and_then(|l| l.chars().next())
+                .is_some_and(|c| c.is_ascii_digit())
+        })
+        .count()
+        .max(1)
+}
+pub(super) async fn route(s: Arc<Session>, r: Input) -> Result {
+    match r.path.as_str() {
+        "/system/overview" => readings::overview(s).await,
+        "/system/programs" => {
+            api::blocking(move || {
+                s.monitor
+                    .programs
+                    .lock()
+                    .map_err(|_| store::storage())?
+                    .top(&r)
+            })
+            .await
+        }
+        "/system/stop" => api::blocking(move || programs::stop(&r)).await,
+        _ => Err(Fault::invalid("Unknown system request.")),
+    }
+}
+pub(super) async fn notify(title: &str, message: &str, urgency: &str) -> bool {
+    let Ok(mut cmd) = process::command("notify-send") else {
+        return false;
+    };
+    let body = message
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    process::run(
+        cmd.args([
+            "--app-name=Happy Bot",
+            &format!("--urgency={urgency}"),
+            "--",
+            title,
+            &body,
+        ]),
+        &[],
+        16384,
+        4,
+    )
+    .await
+    .is_ok_and(|v| v.success)
+}
+pub(super) async fn sample(s: Arc<Session>) {
+    let mut alerts = health::Alerts::default();
+    let cpu = text("/proc/cpuinfo");
+    let boot = Instant::now();
+    let mut ticker = tokio::time::interval(Duration::from_secs(1));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        ticker.tick().await;
+        let cpu = cpu.clone();
+        let Ok(rows) =
+            tokio::task::spawn_blocking(move || health::sensors(Path::new("/sys"), &cpu)).await
+        else {
+            continue;
+        };
+        let (latest, pending) = alerts.observe(
+            rows,
+            vec![],
+            &s.settings().value.ui,
+            boot.elapsed().as_secs_f64(),
+            store::now(),
+        );
+        if let Ok(mut history) = s.monitor.samples.lock() {
+            history.record(latest)
+        }
+        for n in pending {
+            if notify(n.title, &n.message, n.urgency).await {
+                alerts.sent(&n)
+            }
+        }
+    }
+}

@@ -25,6 +25,7 @@ mod process;
 mod provider;
 mod search;
 mod store;
+mod system;
 mod tools;
 mod web;
 use axum::{
@@ -46,6 +47,7 @@ use tokio::{sync::Semaphore, time::timeout};
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Session {
+    monitor: system::Monitor,
     archive: history::Archive,
     gate: Arc<permissions::Gate>,
     settings: std::result::Result<preferences::Profile, String>,
@@ -269,6 +271,7 @@ async fn serve() -> Result<()> {
             root_broker: platform::broker(),
         },
         token: make_token()?,
+        monitor: Default::default(),
         archive: Default::default(),
         gate: Default::default(),
         recent: Default::default(),
@@ -284,7 +287,11 @@ async fn serve() -> Result<()> {
     }
     runtime.write("token", session.token.as_bytes())?;
     runtime.write("daemon.json", &serde_json::to_vec_pretty(&session.state)?)?;
-    let router = application(Router::new(), Arc::new(session));
+    let session = Arc::new(session);
+    if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
+        tokio::spawn(system::sample(session.clone()));
+    }
+    let router = application(Router::new(), session);
     let (stop, wait) = tokio::sync::oneshot::channel();
     let server = axum::serve(listener, router)
         .with_graceful_shutdown(async move {
@@ -353,6 +360,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let session = Session {
             settings: preferences::Profile::load(&home.path().join("config.json"), home.path()),
+            monitor: Default::default(),
             archive: Default::default(),
             gate: Default::default(),
             recent: Default::default(),

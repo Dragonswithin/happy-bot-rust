@@ -151,6 +151,8 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - base64 encodes the random credential in the existing URL-safe, unpadded token format.
 - getrandom supplies OS entropy for per-instance bearer credentials.
 - subtle supplies a dedicated constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
+- rustix supplies page size, CPU ticks and Linux process descriptors so a
+  confirmed quit request cannot be redirected by PID reuse during a stop.
 - tempfile isolates test homes and private, short-lived database copies.
 - rusqlite with bundled SQLite reads copies of opted-in browser and desktop history.
   Its hooks bound query runtime. The bundle avoids a distribution-specific SQLite ABI.

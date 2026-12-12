@@ -20,10 +20,11 @@ url = "2"
 futures-util = { version = "0.3", default-features = false, features = ["async-await"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nix = { version = "0.31", features = ["signal", "fs"] }
+nix = { version = "0.31", features = ["signal", "fs", "user"] }
 ureq = { workspace = true, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 chrono = "0.4"
+rustix = { version = "1", features = ["param","process"] }
 tempfile.workspace = true
 sha2 = "0.11"
 rusqlite = { version = "0.44.0", features = ["bundled", "hooks"] }

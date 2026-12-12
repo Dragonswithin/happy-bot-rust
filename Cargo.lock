@@ -468,6 +468,7 @@ dependencies = [
  "nix",
  "reqwest",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

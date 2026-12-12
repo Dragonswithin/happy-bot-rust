@@ -128,7 +128,7 @@ ColumnLayout {
 
     function stop(program) {
         view.confirmPid = -1;
-        view.session.request("POST", "/system/stop", { pid: program.pid }, data => {
+        view.session.request("POST", "/system/stop", { pid: program.pid, started: program.started }, data => {
             view.message = data.message || "";
             view.refreshPrograms();
         }, data => view.message = data.error || Messages.i18n("It could not be stopped."));
