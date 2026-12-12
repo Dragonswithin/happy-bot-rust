@@ -59,6 +59,8 @@ Item {
         x: fixture.width / 2
         session: client
         inPanel: true
+        panelResults: results
+        onMenuRequested: results.selectedMenu()
     }
     Rewrite.SearchResults {
         id: results
@@ -122,6 +124,26 @@ Item {
                        "Popup height " + results.height + " / " + oldResults.mainItem.height)
                 verify(client.theme.contrast(row.foreground, row.backgroundColor) >= 4.5)
             }
+        }
+        function test_panelMenuKeepsQuery() {
+            bar.input.text = "tax"
+            bar.takeFocus()
+            keyClick(Qt.Key_F10, Qt.ShiftModifier)
+            const menu = findChild(results, "resultActions")
+            tryCompare(menu, "opened", true)
+            // The real results window never takes focus from the panel.
+            bar.input.forceActiveFocus()
+            tryCompare(bar.input, "activeFocus", true)
+            verify(menu.visible)
+            keyClick(Qt.Key_Down)
+            verify(menu.currentIndex >= 0)
+            compare(client.state.selectedIndex, 0)
+            keyClick(Qt.Key_Escape)
+            tryCompare(menu, "visible", false)
+            compare(bar.input.text, "tax")
+            compare(client.state.query, "tax")
+            keyClick(Qt.Key_Down)
+            compare(client.state.selectedIndex, 1)
         }
     }
 }
