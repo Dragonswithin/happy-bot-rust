@@ -4,6 +4,7 @@
 #
 #   tests/visual/compare.sh [KDE_CHECKOUT] [OUT_DIR]
 #   PROFILE=tests/visual/profiles/populated.json tests/visual/compare.sh ...
+#   PAGES_ONLY=1 tests/visual/compare.sh ...   (assistant pages, real loopback)
 #
 # Side "kde" runs the reference package's QML with its own client against
 # the reference Python daemon (PYTHONPATH=KDE_CHECKOUT/src). Side "rust" runs
@@ -55,25 +56,39 @@ side() {
         # A private user and network namespace: loopback is the fixture's own,
         # so the reference client's fixed fallback port cannot reach a live
         # session daemon. Both daemons listen there on the same port.
-        unshare -r -n -- bash -c 'ip link set lo up && exec "$@"' _ \
+        isolate=(unshare -r -n -- bash -c 'ip link set lo up && exec "$@"' _)
+        # PAGES_ONLY draws only the assistant pages, whose clients are always
+        # given the fixture address, so it may run on the real loopback where
+        # device discovery behaves as in a login (Quick settings).
+        if [[ ${PAGES_ONLY:-0} == 1 ]]; then isolate=(); fi
+        "${isolate[@]}" \
         "$kde/scripts/test_session.sh" bash -eu -o pipefail -c '
+            # A profile naming @DAV@ gets the loopback CalDAV fixture.
+            if grep -q @DAV@ config/happy-bot/config.json; then
+                setsid python3 -IB "$5/tests/visual/dav_fixture.py" dav.port & dav=$!
+                for ((i=0;i<100;i++)); do [[ -s dav.port ]] && break; sleep 0.05; done
+                sed -i "s|@DAV@|http://127.0.0.1:$(cat dav.port)|g" config/happy-bot/config.json
+            fi
             # Its own process group, so helpers it starts (the reference
             # daemon runs udevadm monitor) stop with it.
             setsid bash -c "$1" & daemon=$!
-            trap "kill -- -$daemon 2>/dev/null; wait $daemon 2>/dev/null || true" EXIT
+            trap "kill -- -$daemon ${dav:+-$dav} 2>/dev/null; wait $daemon 2>/dev/null || true" EXIT
             for ((i=0;i<200;i++)); do [[ -s "$XDG_RUNTIME_DIR/happy-bot/daemon.json" ]] && break; sleep 0.05; done
             url=$(jq -er .base_url "$XDG_RUNTIME_DIR/happy-bot/daemon.json")
             printf "singleton Snapshot 1.0 Snapshot.qml\n" > qml/qmldir
             conversation=$(basename "$(ls "$HOME/../data/happy-bot/conversations/"*.json 2>/dev/null | head -1)" .json)
-            printf "pragma Singleton\nimport QtQml\nQtObject { readonly property string url: \"%s\"; readonly property string out: \"%s\"; readonly property string conversation: \"%s\" }\n" "$url" "$2" "$conversation" > qml/Snapshot.qml
+            printf "pragma Singleton\nimport QtQml\nQtObject { readonly property string url: \"%s\"; readonly property string out: \"%s\"; readonly property string conversation: \"%s\"; readonly property bool pagesOnly: %s }\n" "$url" "$2" "$conversation" "$4" > qml/Snapshot.qml
             "$3" -import "$PWD/ui" -input "$PWD/qml"
-        ' _ "$start" "$out/$name" "$runner"
+        ' _ "$start" "$out/$name" "$runner" "$([[ ${PAGES_ONLY:-0} == 1 ]] && echo true || echo false)" "$root"
     )
 }
+# Inside the namespace both daemons take the reference client's fixed port.
+port=19000
+if [[ ${PAGES_ONLY:-0} == 1 ]]; then port=0; fi
 package="$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents"
 side kde "$kde/plasmoid/io.github.dragonswithin.happybot/contents/ui" \
     "$kde/plasmoid/io.github.dragonswithin.happybot/contents/images" \
-    "PYTHONPATH=$(printf %q "$kde/src") python3 -m happy_bot.daemon_http --foreground --port 19000"
-side rust "$package/ui" "$package/images" "$(printf %q "$bin/happy-bot-daemon") --foreground --port 19000"
+    "PYTHONPATH=$(printf %q "$kde/src") python3 -m happy_bot.daemon_http --foreground --port $port"
+side rust "$package/ui" "$package/images" "$(printf %q "$bin/happy-bot-daemon") --foreground --port $port"
 echo "Snapshots and overlays: $out"
 python3 -IB "$root/tests/visual/compare.py" "$out"

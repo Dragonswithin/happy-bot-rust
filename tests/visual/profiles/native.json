@@ -70,5 +70,17 @@
   "service": "openai",
   "url": "http://127.0.0.1:9",
   "model": "fixture-image"
+ },
+ "pim": {
+  "dav": {
+   "url": "@DAV@/",
+   "user": "visual",
+   "password": "visual-fixture",
+   "calendars": [
+    "@DAV@/cal/visual/"
+   ],
+   "default_calendar": "@DAV@/cal/visual/",
+   "address_books": []
+  }
  }
 }

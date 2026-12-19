@@ -57,7 +57,8 @@ Item {
                 session.clearSearch();
                 wait(300);
                 open();
-                wait(2000);
+                // The reference daemon takes over 3 s to read Quick settings.
+                wait(5000);
                 save(name);
             }
             session.clearSearch();
@@ -72,6 +73,7 @@ Item {
         }
         // Each setup page that takes the settings store, at the dialog's size.
         function test_setup() {
+            if (Snapshot.pagesOnly) skip("PAGES_ONLY");
             tryVerify(() => store.ready, 8000)
             view.visible = false;
             frame.visible = true;
@@ -96,6 +98,7 @@ Item {
         }
         // Each settings section, created alone at the dialog's page size.
         function test_settings() {
+            if (Snapshot.pagesOnly) skip("PAGES_ONLY");
             // grabImage reads the window, so only the frame may be showing.
             view.visible = false;
             frame.visible = true;

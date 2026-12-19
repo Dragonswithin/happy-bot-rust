@@ -19,6 +19,12 @@ reinstall, the service and KRunner shared one PID, the field sat beside
 Kickoff, and the CLI and UI pipe both found and then rejected a removed
 non-ASCII test file.
 
+## Paused 19 December 2026
+
+Ken asked to pause after the calendar and Quick settings comparisons. Resume by
+rerunning `PROFILE=tests/visual/profiles/native.json tests/visual/compare.sh`
+(interrupted) and then the real-hardware checks listed below.
+
 ## Start the next session here
 
 Read [the project instructions](../AGENTS.md), [architecture](ARCHITECTURE.md)

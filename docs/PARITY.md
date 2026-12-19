@@ -1077,3 +1077,14 @@ PID-reuse protection, `cpu.sensor`, export metadata and the setup options'
 answers 500 without a calendar. No route lacks a field the reference sends.
 POST routes and streamed events are covered by the contract and QML tests,
 not by this comparison.
+
+### Calendar and Quick settings compared · 19 December 2026
+
+The reference daemon needs over 3 s to read Quick settings, so the harness
+now waits 5 s per page. `PAGES_ONLY=1` draws the assistant pages outside the
+namespace on a free port, where both daemons find the real controls. There,
+Quick settings matched pixel for pixel. The populated profiles now connect a
+loopback CalDAV fixture (`tests/visual/dav_fixture.py`) with an event today.
+The calendar then matched the original (0.04%). In that run every page was
+within 0.7%, with only live values differing. The Native run with the fixture
+was interrupted when work was paused and should be repeated.
