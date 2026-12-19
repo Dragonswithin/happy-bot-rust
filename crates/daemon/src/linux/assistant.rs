@@ -377,6 +377,8 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     let _ = send(&tx, &terminal).await;
     drop(tx);
     drop(turn.tx);
+    // A launcher refresh may have scheduled a Plasma shell restart for after the request.
+    tools::after_turn();
     if !ephemeral
         && !r.flag("notify")
         && terminal["stop"] == "answered"

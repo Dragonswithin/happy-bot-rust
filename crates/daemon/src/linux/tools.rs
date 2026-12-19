@@ -1,7 +1,19 @@
 //! The advertised schema and the dispatcher share an allowlist. A model
 //! cannot re-enable a disabled group by guessing an operation's name.
+mod apps;
 mod basics;
 mod connected;
+mod defaults;
+mod host;
+mod inventory;
+mod package_commands;
+mod pages;
+mod phone;
+mod places;
+mod public;
+mod software;
+mod updates;
+mod visibility;
 use super::{
     api::{Fault, Result},
     assistant::{Next, Turn},
@@ -14,6 +26,7 @@ use happy_bot_core::{
 };
 use serde_json::{Value, json};
 use std::sync::LazyLock;
+pub(super) use visibility::after_turn;
 
 // Descriptions and JSON schemas from Happy Bot KDE's MIT-licensed tool catalogue.
 // Only implemented, configured operations are offered for each request.
@@ -71,6 +84,15 @@ pub(super) fn registry(
             "recall" if context::allows_context(c, m) => (),
             "recall" => continue,
             n if basics::NAMES.contains(&n) => (),
+            n if apps::NAMES.contains(&n)
+                || defaults::NAMES.contains(&n)
+                || visibility::NAMES.contains(&n)
+                || software::NAMES.contains(&n)
+                || updates::NAMES.contains(&n)
+                || phone::NAMES.contains(&n)
+                || n == "browser_bookmarks" => {}
+            // Public services stay out of the request while Local Only is on.
+            n if (places::NAMES.contains(&n) || n == "read_web_page") && !c.agent.local_only => {}
             _ => continue,
         }
         items.push(json!({"name":alias,"description":description,"parameters":args}));
@@ -146,6 +168,8 @@ struct Answer {
     text: String,
     card: Option<Value>,
     show: bool,
+    /// A shorter user-facing receipt shown instead of the model text (`ToolResult.user_text`).
+    receipt: Option<String>,
     delegate: Option<String>,
 }
 impl From<String> for Answer {
@@ -240,6 +264,40 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
                 results = search::web(&turn.session, query, 10).await?;
             }
             Ok(json!(results).to_string().into())
+        }
+        n if apps::NAMES.contains(&n) => {
+            let terminal = turn.session.settings().value.agent.terminal.clone();
+            Ok(apps::run(n, args, &terminal).await?.into())
+        }
+        n if defaults::NAMES.contains(&n) => Ok(defaults::run(n, args).await?.into()),
+        n if visibility::NAMES.contains(&n) => Ok(visibility::run(n, args).await?.into()),
+        n if updates::NAMES.contains(&n) => Ok(updates::run(n, args).await?.into()),
+        n if phone::NAMES.contains(&n) => Ok(phone::run(n, args).await?.into()),
+        "search_software" => {
+            let reply = software::search(args).await?;
+            Ok(Answer {
+                text: reply.text,
+                receipt: Some(reply.shown),
+                ..Default::default()
+            })
+        }
+        "browser_bookmarks" => Ok(pages::run(name, args).await?.into()),
+        n if places::NAMES.contains(&n) || n == "read_web_page" => {
+            // Settings can change while the approval waits. Check Local Only again here.
+            if turn.session.settings().value.agent.local_only {
+                return Err(Fault::denied(
+                    "Local only is enabled. This connection was declined.",
+                ));
+            }
+            if n == "read_web_page" {
+                return Ok(pages::run(n, args).await?.into());
+            }
+            let placed = places::run(n, args).await?;
+            Ok(Answer {
+                text: placed.text,
+                card: placed.card,
+                ..Default::default()
+            })
         }
         "list_app_tools" | "use_app_tool" => {
             Ok(turn.connected.run(&turn.session, name, args).await?.into())
@@ -411,6 +469,10 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         turn.chat.messages.push(json!({"role":"tool","text":text,"tool_call_id":call_id,"private":info["private"]==true}));
         let mut event = json!({"type":"tool_result","id":call_id,"name":name,"ok":ok,"text":text.chars().take(2000).collect::<String>()});
         if answer.show {
+            event["show_text"] = true.into();
+        }
+        if let Some(receipt) = answer.receipt.take() {
+            event["text"] = receipt.chars().take(2000).collect::<String>().into();
             event["show_text"] = true.into();
         }
         if let Some(card) = answer.card {
