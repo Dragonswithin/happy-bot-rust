@@ -26,8 +26,10 @@ for live values: clock, System info readings, free memory and temporary
 paths. Those runs led to porting the model request, the model chain, the
 tool loop and the connected-app bridge from the reference, since the port had
 rewritten them (see [PARITY.md](PARITY.md), 19 December). Release
-`b03243bbae3760a74186` is installed, with `fbafa1488cbffbdb64e5` kept for
-rollback. Next come the real-hardware and real-account checks below.
+`9a0590b300c1041651c3` is installed, with `b03243bbae3760a74186` kept for
+rollback. The app (tray icon and floating Happy Bot) starts at login and
+after each install. On a private copy of the live settings, both daemons
+offer the same 215 tools, and calendar, office and Immich reads match. Next come the real-hardware and real-account checks below.
 
 ## Start the next session here
 
