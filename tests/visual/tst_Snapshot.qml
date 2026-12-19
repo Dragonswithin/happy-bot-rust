@@ -62,6 +62,13 @@ Item {
             }
             session.clearSearch();
             wait(300);
+            if (Snapshot.conversation) {
+                session.openConversation(Snapshot.conversation);
+                wait(2500);
+                save("08-conversation");
+                session.clearSearch();
+                wait(300);
+            }
         }
         // Each setup page that takes the settings store, at the dialog's size.
         function test_setup() {

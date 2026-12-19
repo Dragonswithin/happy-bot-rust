@@ -76,7 +76,8 @@ Item {
             tryVerify(() => findChild(setup, "picturesOn").visible)
             click(setup, "avoidText")
             tryCompare(wizard, "reported", "Saved.", 4000)
-            verify(!setup.info.avoid_text)
+            // "Saved." can arrive before the page re-reads the setting.
+            tryVerify(() => setup.info.avoid_text === false, 4000)
             click(setup, "pictureRecommended")
             tryVerify(() => setup.info.avoid_text === true, 4000)
             verify(wizard.reloads >= 3)

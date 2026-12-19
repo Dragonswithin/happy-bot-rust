@@ -1046,3 +1046,9 @@ portable) and the Plasma smoke (16) passed.
 All of this ran against mocks and fakes on a private bus. No checks used a
 real AT-SPI tree, a real terminal, a real notification server, real
 `gio launch` or a real `yt-dlp` download. Sway was not run.
+
+The populated profile now brings one saved, pinned conversation
+(`profiles/populated.data`). Its reopened chat view matched the original
+(0.04%, the caret). `profiles/native.json` repeats the populated run in
+Native mode. Every page matched the original under the same thresholds and
+with the same explained differences as in mascot mode.

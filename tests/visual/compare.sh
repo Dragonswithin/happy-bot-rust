@@ -34,6 +34,14 @@ side() {
     local home="$tmp/$name"
     mkdir -p "$home"/{home,config/happy-bot,data,cache,state,qml}
     cp "$tmp/config.json" "$home/config/happy-bot/config.json"
+    # A profile may bring data: PROFILE.data/ is copied into the data folder,
+    # with @NOW@ replaced by the current time so retention keeps it.
+    if [[ -d "${profile%.json}.data" ]]; then
+        mkdir -p "$home/data/happy-bot"
+        cp -R "${profile%.json}.data/." "$home/data/happy-bot/"
+        find "$home/data/happy-bot" -type f -name '*.json' -exec sed -i "s/@NOW@/$(date +%s)/g" {} +
+        chmod -R go-rwx "$home/data/happy-bot"
+    fi
     cp -R "$ui" "$home/ui"
     cp -R "$images" "$home/images"
     cp "$root/tests/visual/tst_Snapshot.qml" "$home/qml/"
@@ -54,7 +62,8 @@ side() {
             for ((i=0;i<200;i++)); do [[ -s "$XDG_RUNTIME_DIR/happy-bot/daemon.json" ]] && break; sleep 0.05; done
             url=$(jq -er .base_url "$XDG_RUNTIME_DIR/happy-bot/daemon.json")
             printf "singleton Snapshot 1.0 Snapshot.qml\n" > qml/qmldir
-            printf "pragma Singleton\nimport QtQml\nQtObject { readonly property string url: \"%s\"; readonly property string out: \"%s\" }\n" "$url" "$2" > qml/Snapshot.qml
+            conversation=$(basename "$(ls "$HOME/../data/happy-bot/conversations/"*.json 2>/dev/null | head -1)" .json)
+            printf "pragma Singleton\nimport QtQml\nQtObject { readonly property string url: \"%s\"; readonly property string out: \"%s\"; readonly property string conversation: \"%s\" }\n" "$url" "$2" "$conversation" > qml/Snapshot.qml
             "$3" -import "$PWD/ui" -input "$PWD/qml"
         ' _ "$start" "$out/$name" "$runner"
     )
