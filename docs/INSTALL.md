@@ -23,8 +23,9 @@ tests/install.sh
 The test creates a private home inside bubblewrap. It covers collisions, repeated installs,
 an update, rollback, a changed rollback image, unit verification and a real session reading
 unchanged synthetic settings. It also simulates the user manager rejecting an update and
-checks that the installer switches back to the healthy daemon. The simulation cannot
-verify a real login or service restart.
+checks that the installer switches back to the healthy daemon. It then uninstalls and
+purges, packs the build with `scripts/package.sh`, refuses that archive on a too-old Qt
+and installs it. The simulation cannot verify a real login or service restart.
 
 ## Install a tested checkpoint
 
@@ -79,6 +80,28 @@ removed match is no longer offered. Keep personal files and credentials out of t
 
 `--no-start` still installs files and changes links. Use it only with isolated HOME and
 XDG paths. It skips systemd activation and panel integration.
+
+## Install a release archive
+
+A release archive holds one build for one distribution family, made by
+[`scripts/package.sh`](../scripts/package.sh). The Qt window and the Plasma widget's
+plugin link the distribution's own Qt, so take the archive named for your distribution
+(Arch and its derivatives, Fedora, or Debian 13). The [release workflow](../.github/workflows/release.yml)
+builds them in containers of those distributions and attaches them to each `v*` tag's
+release. Unpack it and run its installer as your desktop user, in a Wayland login:
+
+```sh
+tar -xzf happy-bot-rust-VERSION-DISTRO-ARCH.tar.gz
+cd happy-bot-rust-VERSION-DISTRO-ARCH
+scripts/install.sh
+```
+
+`release.txt` records the version, commit, distribution, architecture and Qt version.
+Before switching, the installer checks the architecture, that every library the build
+links is installed, that the C library is new enough and that this system's Qt 6 is at
+least the minor release it was built with. It refuses otherwise and names what is missing.
+The same folder's `scripts/install.sh --rollback` and `--uninstall` work as from a checkout.
+An archive and a checkout build of the same source install the same release.
 
 ## Rollback
 

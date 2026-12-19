@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Install one immutable user-local build and switch all clients together.
 # `--uninstall [--purge] [--dry-run]` runs scripts/uninstall.sh instead.
+# Inside an archive from scripts/package.sh (release.txt beside scripts/), the
+# default installs its app/ tree instead of building, once this system's Qt and
+# libraries are found able to run it.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,6 +33,10 @@ for arg in "$@"; do
         *) fail 'Usage: scripts/install.sh [--from-build | --rollback] [--no-start] | --uninstall [--purge] [--dry-run]' ;;
     esac
 done
+if [[ -f "$root/release.txt" && -d "$root/app" ]]; then
+    [[ $mode != from-build ]] || fail 'This is a release archive. Run scripts/install.sh without --from-build.'
+    [[ $mode == rollback ]] || mode=archive
+fi
 [[ "$HOME" == /* && "$data" == /* && "$config" == /* ]] || fail 'Use absolute HOME and XDG paths.'
 if ((start)); then
     [[ $EUID != 0 ]] || fail 'Run as your desktop user.'
@@ -85,6 +92,28 @@ release_name() {
         xargs -0 sha256sum | sha256sum) || return 1
     echo "releases/${digest:0:20}"
 }
+# An archive's UI and widget plugin link the Qt of the distribution it was built
+# on. Qt loads a plugin built against the same or an older Qt 6 release only.
+archive_runs() {
+    local built host missing core
+    [[ $(uname -m) == "$(sed -n 's/^arch=//p' "$root/release.txt")" ]] ||
+        fail "This archive is for $(sed -n 's/^arch=//p' "$root/release.txt") computers."
+    missing=$(ldd "$1/libexec/happy-bot-ui" "$1/bin/happy-bot-daemon" \
+        "$1/$package/contents/ui/HappyBot/Bridge/libhappybotbridge.so" 2>&1 |
+        awk '/=> not found/ {print $1}' | sort -u | tr '\n' ' ')
+    if ldd "$1/libexec/happy-bot-ui" "$1/bin/happy-bot-daemon" 2>&1 | grep -q "version .* not found"; then
+        fail 'This archive was built for a newer distribution release. Use the archive for yours.'
+    fi
+    [[ -z $missing ]] || fail "Install the libraries this build needs: $missing"
+    core=$(ldd "$1/libexec/happy-bot-ui" | awk '$1 == "libQt6Core.so.6" {print $3}')
+    host=$(readlink -f "$core" | sed -n 's/.*libQt6Core\.so\.\([0-9.]*\)$/\1/p')
+    built=$(sed -n 's/^qt=//p' "$root/release.txt")
+    # Compare major.minor: patch releases of one Qt minor are compatible.
+    built=$(cut -d. -f1-2 <<<"$built") host=$(cut -d. -f1-2 <<<"$host")
+    [[ -n $host && ${host%%.*} == "${built%%.*}" &&
+        $(printf '%s\n' "$built" "$host" | sort -V | head -n 1) == "$built" ]] ||
+        fail "This archive needs Qt $built or newer; this system has Qt ${host:-unknown}. Use the archive for your distribution."
+}
 if [[ -n "$current" ]]; then valid_release "$current" || fail 'Invalid current build.'; fi
 if [[ "$mode" == rollback ]]; then
     next=$(readlink "$store/previous") || fail 'No previous Rust build.'
@@ -96,10 +125,15 @@ else
         cargo build --release --workspace --locked
         PROFILE=release desktop/build.sh
     fi
-    build=${CARGO_TARGET_DIR:-$root/target}/release
     mkdir "$stage/app"
-    cp -R "$build/desktop/." "$stage/app/"
-    install -m 0755 "$build/happy-bot" "$build/happy-bot-daemon" "$stage/app/bin/"
+    if [[ "$mode" == archive ]]; then
+        cp -R "$root/app/." "$stage/app/"
+        archive_runs "$stage/app"
+    else
+        build=${CARGO_TARGET_DIR:-$root/target}/release
+        cp -R "$build/desktop/." "$stage/app/"
+        install -m 0755 "$build/happy-bot" "$build/happy-bot-daemon" "$stage/app/bin/"
+    fi
     # A distribution update of a dynamically linked AWS-LC breaks the binaries
     # (no stable ABI). .cargo/config.toml forces the static source build.
     for file in "$stage/app/bin/"{happy-bot,happy-bot-daemon}; do

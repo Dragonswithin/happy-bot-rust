@@ -208,11 +208,18 @@ rendering and packaging. Review the distribution terms described in the
   switching two Rust builds and restoring a failed update in an isolated home.
 
 - [ ] Select supported distribution versions, architectures, desktop sessions, runtime floor and
-  delivery format from measured results. Compare user-local and native packages with a bundled
+  delivery format from measured results. *19 December 2026: Ken chose per-distribution
+  archives. The daemon and CLI need only the C library, but the UI and the widget's QML
+  plugin, loaded inside plasmashell, link the distribution's Qt, which rules out one bundled
+  build or a Flatpak. `scripts/package.sh` and the release workflow build Arch, Fedora 44 and
+  Debian 13 archives. The distribution versions and runtime floor are still to be measured.* Compare user-local and native packages with a bundled
   option. Verify access to host indexes, D-Bus, approved tools and portals for any sandboxed option.
 - [ ] Provide one installation and upgrade flow covering the app, CLI, session service,
   optional Plasma surface, icons, desktop entry, help and dependencies. Support removal without
-  silent deletion of user data. Test a user with no administrator privileges.
+  silent deletion of user data. Test a user with no administrator privileges. *The installer
+  installs from a checkout build or a release archive, and `--uninstall [--purge]` removes
+  without deleting conversations or, by default, settings; `tests/install.sh` rehearses both
+  as an unprivileged user.*
 - [ ] Rehearse backup, exclusive ownership, upgrade, interruption, restoration, downgrade and
   uninstall on consistent copies. Compare conversations, tasks, model files, accounting,
   permissions, index results and SQLite sidecars. Keep a working rollback path.
