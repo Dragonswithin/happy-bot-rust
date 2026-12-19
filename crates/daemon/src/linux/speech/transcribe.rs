@@ -1,6 +1,6 @@
 //! Speech to text for voice typing, ported from the reference `voice.py`
 //! (`validate_voice`, `_usable`, `transcribe`, `check_service`,
-//! `find_service`) and `dictation_setup.py`.
+//! `find_service`).
 //!
 //! Three inputs (`voice.input_engine`):
 //! - `service`: any OpenAI-style `POST <base_url>/audio/transcriptions`
@@ -14,8 +14,9 @@
 //! - `live_dbus`: a running `org.kde.assistant.stt` service, whose phrases
 //!   `listen::Listener` collects; it needs no recording here.
 //!
-//! `dictation::prepare` installs that engine and a model. Everything blocks; callers use a blocking thread. Errors are `Fault`s with
-//! the reference's voice codes: `not_set_up`, `local_only`, `service`.
+//! `dictation::prepare` installs that engine and a model. Everything blocks;
+//! callers use a blocking thread. Errors are `Fault`s with the reference's
+//! voice codes: `not_set_up`, `local_only`, `service`.
 use super::packages;
 use crate::linux::{
     api::{Fault, Result},
