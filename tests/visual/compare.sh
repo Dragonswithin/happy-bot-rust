@@ -57,8 +57,10 @@ side() {
         # session daemon. Both daemons listen there on the same port.
         unshare -r -n -- bash -c 'ip link set lo up && exec "$@"' _ \
         "$kde/scripts/test_session.sh" bash -eu -o pipefail -c '
-            eval "$1" & daemon=$!
-            trap "kill $daemon 2>/dev/null; wait $daemon 2>/dev/null || true" EXIT
+            # Its own process group, so helpers it starts (the reference
+            # daemon runs udevadm monitor) stop with it.
+            setsid bash -c "$1" & daemon=$!
+            trap "kill -- -$daemon 2>/dev/null; wait $daemon 2>/dev/null || true" EXIT
             for ((i=0;i<200;i++)); do [[ -s "$XDG_RUNTIME_DIR/happy-bot/daemon.json" ]] && break; sleep 0.05; done
             url=$(jq -er .base_url "$XDG_RUNTIME_DIR/happy-bot/daemon.json")
             printf "singleton Snapshot 1.0 Snapshot.qml\n" > qml/qmldir

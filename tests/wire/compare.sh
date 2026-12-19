@@ -47,12 +47,13 @@ env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY -u HAPPY_BOT_DAEMON_URL \
     ip link set lo up
     tmp=$1 bin=$2 kde=$3 root=$4
     (export HOME=$tmp/py/home XDG_CONFIG_HOME=$tmp/py/config XDG_DATA_HOME=$tmp/py/data XDG_RUNTIME_DIR=$tmp/py/run
-     cd "$tmp/py"; PYTHONPATH=$kde/src exec python3 -m happy_bot.daemon_http --foreground --port 0) >"$tmp/py.log" 2>&1 &
+     cd "$tmp/py"; PYTHONPATH=$kde/src exec setsid python3 -m happy_bot.daemon_http --foreground --port 0) >"$tmp/py.log" 2>&1 &
     py=$!
     (export HOME=$tmp/rust/home XDG_CONFIG_HOME=$tmp/rust/config XDG_DATA_HOME=$tmp/rust/data XDG_RUNTIME_DIR=$tmp/rust/run
-     exec "$bin/happy-bot-daemon" --foreground --port 0) >"$tmp/rust.log" 2>&1 &
+     exec setsid "$bin/happy-bot-daemon" --foreground --port 0) >"$tmp/rust.log" 2>&1 &
     rust=$!
-    trap "kill $py $rust 2>/dev/null || true" EXIT
+    # Each daemon leads its own process group; stop helpers with it.
+    trap "kill -- -$py -$rust 2>/dev/null || true" EXIT
     for ((i = 0; i < 200; i++)); do
         [[ -s $tmp/py/run/happy-bot/daemon.json && -s $tmp/rust/run/happy-bot/daemon.json ]] && break
         sleep 0.05
