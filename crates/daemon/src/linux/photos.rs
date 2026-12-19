@@ -367,6 +367,20 @@ pub(super) async fn run(c: &Config, a: &Value) -> Result<(String, Option<Value>)
         None,
     ))
 }
+/// A photo the latest searches found, by its `id` (for presentation slides).
+pub(super) fn remembered(id: &str) -> Option<Value> {
+    RECENT
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|h| h["id"] == id)
+        .cloned()
+}
+/// Immich's large JPEG preview of a remembered photo.
+pub(super) async fn preview(c: &Config, id: &str) -> Result<Vec<u8>> {
+    allowed(c, &c.photos.url)?;
+    immich::preview(&c.photos, id).await
+}
 /// `POST /services/immich {action, delete_data}` for `happy-bot immich`.
 pub(super) async fn command(r: &Input) -> Result {
     let text = match r.arg("action") {

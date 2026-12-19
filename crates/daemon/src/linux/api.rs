@@ -247,6 +247,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             super::photos::route(s, &r).await
         }
         ("POST", "/services/immich") => super::photos::command(&r).await,
+        ("GET" | "POST", "/office" | "/office/install") => super::office::route(s, &r).await,
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await

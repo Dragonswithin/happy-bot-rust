@@ -29,6 +29,7 @@ const LOCAL_ADDRESSES: [&str; 2] = ["http://127.0.0.1:2283", "http://localhost:2
 const CONTAINER_DATA: &str = "/data";
 const TIMEOUT: Duration = Duration::from_secs(15);
 const THUMBNAIL_BYTES: usize = 200_000;
+const PREVIEW_BYTES: usize = 15_000_000;
 const MAX_QUERY_CHARS: usize = 300;
 
 /// Immich could not be reached or used; the message says what to do.
@@ -296,6 +297,25 @@ async fn thumbnail(url: &str, key: &str, asset: &str) -> String {
         return String::new();
     }
     format!("data:{kind};base64,{}", STANDARD.encode(data))
+}
+/// Immich's large JPEG preview of a photo, for a presentation slide.
+pub(super) async fn preview(photos: &Photos, asset: &str) -> Result<Vec<u8>> {
+    if !photos.enabled || photos.source != "immich" || photos.url.is_empty() {
+        return Err(problem("Immich is not set up for photo search"));
+    }
+    let (data, kind) = request(
+        &photos.url,
+        &photos.api_key,
+        "GET",
+        &format!("/assets/{}/thumbnail?size=preview", quote(asset)),
+        None,
+        PREVIEW_BYTES,
+    )
+    .await?;
+    if data.len() > PREVIEW_BYTES || !kind.starts_with("image/") {
+        return Err(problem("Immich's preview of that photo could not be used"));
+    }
+    Ok(data)
 }
 /// Photos matching `query` in Immich, best first.
 pub(super) async fn search(

@@ -31,6 +31,7 @@ mod managed;
 mod meaning;
 mod models;
 mod network;
+mod office;
 mod permissions;
 mod photos;
 mod pim;

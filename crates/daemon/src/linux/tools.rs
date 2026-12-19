@@ -48,6 +48,7 @@ pub(super) fn registry(
                     && !c.agent.disabled_tool_groups.iter().any(|g| g == "files") => {}
             n if super::pim::offered(c, n) => (),
             n if super::home::offered(c, n) => (),
+            n if super::office::NAMES.contains(&n) => (),
             n if super::photos::offered(c, m, n) => {
                 super::photos::describe(c, &mut description, &mut args)
             }
@@ -194,6 +195,12 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
                 card,
                 ..Default::default()
             })
+        }
+        n if super::office::NAMES.contains(&n) => {
+            let workspace = turn.chat.workspace.clone();
+            Ok(super::office::run(&turn.session, &workspace, n, args)
+                .await?
+                .into())
         }
         n if super::home::NAMES.contains(&n) => {
             Ok(super::home::run(&turn.session.settings().value, n, args)
