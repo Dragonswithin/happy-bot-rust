@@ -674,8 +674,9 @@ and was not exercised before installation.
   Installs run Happy Bot's fixed per-user command in a terminal under
   `script`. Files are the reference's Office Open XML (charts, Markdown,
   slides with pictures or a photo just found), never replace a file, refuse
-  private folders and are recorded for undo. The Craft command-line makers
-  are not ported: Happy Bot writes the file itself for every suite.
+  private folders and are recorded for undo. With Craft chosen, the Craft
+  command lines make the files, with a fallback to Happy Bot's own writer
+  (see "Craft office files and mail attachment text" below).
 - Home Assistant: `GET /home`, `POST /home`, `/home/remove`, `/home/setup`,
   `/home/own/remove`, and `home_devices`, `home_state`, `home_control`.
   The token is never returned; plain http to the internet is refused; the
@@ -694,10 +695,10 @@ and was not exercised before installation.
   any connection with a plain message. The IMAP, SMTP and MIME code runs
   only against loopback fakes (`HAPPY_BOT_MAIL_PLAINTEXT_LOOPBACK=1`).
   Enabling it needs `tokio-rustls` (already in `Cargo.lock`) as a direct
-  dependency. Attachment text is read for text parts only; the reference's
-  document extraction and OCR are not ported. Unlike the reference, mail
-  follows the Rust calendar's Local Only rule: only servers on this
-  computer.
+  dependency. Received files' text is read as the reference reads it
+  (see "Craft office files and mail attachment text" below). Unlike the
+  reference, mail follows the Rust calendar's Local Only rule: only
+  servers on this computer.
 - Radicale: `POST /pim/radicale/setup`, `/share`, `/remove`. Installs into
   the private Python environment (`packages.rs`, shared with the speech
   port), writes the reference config, htpasswd and marked unit, shares
@@ -868,3 +869,49 @@ sections and the Home, recents, tasks and pictures pages now match the
 original to 0.00%, except Chat models, History and System info, which
 differ by under 0.33% through live memory, dates and readings. Calendar and
 Quick settings still differ only through the reference defects noted above.
+
+## Craft office files and mail attachment text · 18 December 2026
+
+With the Craft suite chosen and all three command lines answering
+`--version`, `create_spreadsheet`, `create_document` and
+`create_presentation` now make files with `gridcraft-cli run`,
+`wordcraft-cli convert` and `deckcraft-cli run`. They pass the reference's
+`--cmd` steps byte for byte: Python `json.dumps` spacing, key order, the
+CSV table, chart range and position, slide layouts, the points text box at
+24 points and the picture box. If a Craft app fails, times out after 120
+seconds or saves nothing, Happy Bot writes the file itself. The receipt
+then adds the reference's note: "(GridCraft failed: …; Happy Bot wrote the
+file itself.)". Every other suite still gets Happy Bot's own files.
+
+`read_mail` now reads received files like the reference. The type comes
+from the file name, or else from the MIME type. Text and Markdown are
+decoded as UTF-8. PDF, DOCX and ODT use the meaning index's bounded
+readers, and pictures are read by Tesseract only when one attachment is
+read. The inventory shows the reference's statuses and hints: "not
+previewed", "no text extracted" with the OCR hint, "unsupported file
+type", the 20 MB reading limit and others. Three files are previewed
+without OCR, attachments before inline files. Form-like excerpts get the
+reference's label note, and long text points to the next offset.
+`draft_mail` and `send_mail` attach files as before. The reference does
+not extract their text either, and the size limit and private-folder
+refusal are unchanged.
+
+Tests: unit tests cover the Craft argument JSON, CSV quoting, column
+letters, the spreadsheet and slide steps, the mail statuses, excerpts,
+offsets, form detection, PDF page joining and the OCR word filter. Contract
+tests run fake Craft command lines that record their arguments and inputs,
+including a DeckCraft failure and the fallback when a command line is
+missing. A loopback IMAP message with PDF, DOCX, PNG and HTML files is read
+with fake `pdftotext` and `tesseract`. Real Craft apps, Flatpak Craft runs
+and real Poppler and Tesseract output on mail files remain unverified.
+
+Deviations: the Craft app saves into a private temporary folder under the
+final file name. Happy Bot then commits the bytes atomically with undo, so
+an existing file is never replaced. A Craft output over 16 MiB, or one the
+app did not save, falls back to Happy Bot's own writer. The command lines
+are probed on every use; the reference caches them. A failure to start the
+program reports "Could not start the program." instead of Python's OS
+error, and a signal exit reports exit status -1. Mail pictures pasted into
+DOCX or ODT files and scanned PDF pages use the shared readers. Their OCR
+text is not filtered for real words, and with OCR the PDF pages are
+joined by single line breaks.

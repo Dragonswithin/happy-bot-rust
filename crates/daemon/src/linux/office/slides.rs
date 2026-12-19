@@ -18,7 +18,7 @@ use super::{
 const WIDTH: i64 = 12_192_000;
 const HEIGHT: i64 = 6_858_000;
 const EMU_PER_POINT: i64 = 12_700;
-const POINTS_BESIDE_PICTURE: [i64; 4] = [54, 126, 420, 360];
+pub(super) const POINTS_BESIDE_PICTURE: [i64; 4] = [54, 126, 420, 360];
 const PICTURE_BESIDE_POINTS: [i64; 4] = [500, 126, 406, 360];
 const PICTURE_ALONE: [i64; 4] = [54, 126, 852, 360];
 const MAX_SLIDES: usize = 200;
@@ -115,7 +115,7 @@ pub(super) fn picture_kind(data: &[u8]) -> &'static str {
         ""
     }
 }
-fn picture_size(data: &[u8]) -> (i64, i64) {
+pub(super) fn picture_size(data: &[u8]) -> (i64, i64) {
     let be = |a: usize| i64::from(u16::from_be_bytes([data[a], data[a + 1]]));
     match picture_kind(data) {
         "png" if data.len() >= 24 => (
