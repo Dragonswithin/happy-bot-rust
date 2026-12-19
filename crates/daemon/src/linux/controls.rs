@@ -119,6 +119,19 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
             undo::mark(&entry["id"])?;
             return Ok(report);
         }
+        Some(kind @ ("window" | "widget_added")) => {
+            let tool = if kind == "window" {
+                "arrange_window"
+            } else {
+                "remove_widget"
+            };
+            if !tools::enabled(&s.settings().value, tool) {
+                return Err(Fault::denied("The tool for this change is switched off."));
+            }
+            let msg = tools::undo_desktop(kind, &entry["data"]).await?;
+            undo::mark(&entry["id"])?;
+            return Ok(msg);
+        }
         Some("volume") => "set_volume",
         Some("brightness") => "set_brightness",
         Some("color_scheme") => "set_color_scheme",

@@ -1077,6 +1077,12 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
 
 #[path = "contract/app_tools.rs"]
 mod app_tools;
+#[path = "contract/desktop.rs"]
+mod desktop;
+#[path = "contract/desktop_gui.rs"]
+mod desktop_gui;
+#[path = "contract/desktop_windows.rs"]
+mod desktop_windows;
 #[path = "contract/kiwix_fixture.rs"]
 mod kiwix_fixture;
 #[path = "contract/library.rs"]

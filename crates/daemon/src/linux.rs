@@ -13,6 +13,7 @@ mod actions;
 mod answers;
 mod api;
 mod assistant;
+mod atspi;
 mod attachments;
 mod browsers;
 mod bus;
@@ -28,10 +29,14 @@ mod engine;
 mod history;
 mod jobs;
 mod library;
+// Shared with the desktop-context work; not every helper has a caller here yet.
+#[allow(dead_code)]
+mod kwin;
 mod managed;
 mod meaning;
 mod models;
 mod network;
+mod notices;
 mod packages;
 mod permissions;
 mod pictures;
@@ -50,6 +55,8 @@ mod system;
 mod system_tools;
 mod tasks;
 mod tools;
+#[allow(dead_code)]
+mod typing;
 mod undo;
 mod wallpapers;
 mod web;
@@ -338,6 +345,7 @@ async fn serve() -> Result<()> {
         tokio::spawn(search::searxng::update_loop(session.clone()));
         tokio::spawn(speech::start(session.clone()));
         tokio::spawn(library::start(session.clone()));
+        tokio::spawn(notices::start());
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));

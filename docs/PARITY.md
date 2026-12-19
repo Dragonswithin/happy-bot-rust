@@ -533,3 +533,105 @@ hardware readback, Plasma's own theme and accent programs, udisks with
 polkit, CUPS, yt-dlp progress and the wl-copy fallback in a real Wayland
 session remain unverified. Download progress lines are not yet streamed
 to the chat.
+
+## Windows, workspaces, panels, widgets, GUI, browser and notifications · 18 December 2026
+
+Ported 40 assistant tools from Happy Bot KDE with the reference schemas,
+result text, errors and approval risk:
+
+- Windows and observe: `list_windows`, `active_window`, `focus_window`,
+  `close_window`, `arrange_window`, `move_resize_window`, `set_window_state`
+  (`tools/windows.rs`, KWin snippets in `tools/window_scripts.rs`). Window
+  references accept an id, text or `current`. None or several matches fail
+  with the candidate list, so a stale id never acts. Placements are recorded
+  for `undo_change`. `close_window` polls KWin for three seconds and reports a
+  window kept open by an unsaved-work prompt.
+- Workspaces: `list_workspaces`, `desktop_action`, `activity_action`,
+  `show_desktop`, `close_other_windows`, `find_window_with_text` and the
+  saved layouts `save_layout`, `restore_layout`, `list_layouts` and
+  `delete_layout` (`tools/workspace.rs`, layouts in the validated settings).
+- Plasma: `list_panels`, `change_panel` (`tools/panels.rs`) and
+  `list_widgets`, `add_widget`, `configure_widget`, `remove_widget`
+  (`tools/widgets.rs`, weather stations in `tools/weather.rs`). Every change
+  is read back from the shell. An added widget can be undone. Undo removes
+  it, so it needs approval like `remove_widget`.
+- GUI: `ui_snapshot`, `ui_press`, `ui_set_text`, `ui_get_text`,
+  `press_keys`, `type_text` (`tools/gui.rs`) on a new AT-SPI client
+  (`atspi.rs`, `atspi/snapshot.rs`, `atspi/actions.rs`, `atspi/web.rs`), and
+  `selected_text`, `take_screenshot`, `record_screen`, `pick_color`
+  (`tools/screen.rs`). Keys use the shared RemoteDesktop portal adapter
+  (`typing.rs`), which asks for consent once.
+- Browser: `browser_tabs`, `switch_tab`, `close_tabs`, `read_page`,
+  `fill_form` (`tools/browser.rs`) through the browser's accessibility tree,
+  as in the reference. No extension or debugging port is used.
+- Notifications: `recent_notifications`, `open_notification`
+  (`tools/notifications.rs`) over a Plasma notification watcher and private
+  runtime record (`notices.rs`). They are offered only while the watcher is
+  registered.
+
+Safety follows the reference. Per-call classification (`desktop::classify`)
+makes these calls `danger` before approval: a press on a destructive label,
+Delete combinations, Enter in a terminal, typing into a browser page field
+(or where the field cannot be checked) and risky notification buttons.
+Only an approved web-typing call carries the dispatcher's internal marker.
+Password fields are never read or typed into, and `fill_form` never submits.
+
+`kwin.rs` and `typing.rs` are verbatim copies of the desktop-context branch,
+so the merge is trivial. Both are marked `allow(dead_code)` in `linux.rs`
+until every helper has a caller.
+
+### Evidence
+
+`cargo test --workspace --locked` passed: 63 daemon unit tests, 12 of them
+new, and 50 contract tests, 3 of them new. The new scenarios in
+`crates/daemon/tests/contract/desktop_windows.rs` and `desktop_gui.rs` run
+each tool through a real assistant turn with a scripted model. They use a
+private `dbus-daemon` with no service activation, mock services
+(`fixtures/desktop/services.py`), the unchanged KWin and Plasma scripts
+executed in Node (`fixtures/desktop/kwin.js`) and fake `qdbus6`, `spectacle`
+and `wl-paste`. Each assertion reads the mock state back:
+
+- `gate.windows.left-and-right` places Firefox at 0,0 960×1036 and Konsole
+  at 960,0 960×1036.
+- `gate.windows.close-named` marks Kate closed and reports KWrite still open
+  behind its prompt.
+- `gate.desktop.new-desktop` appends "Office" and keeps the current desktop.
+- `gate.gui.click-save` checks the file written by the Save action.
+- `gate.gui.type-address` covers portal consent, the saved grant and the
+  focused field's text.
+
+The scenarios also cover the stale-id refusal, undo of a window state,
+switching desktops and activities, layout save and restore with the
+geometry read back, approved and denied deletions, a panel move and a
+rejected one, widget settings that were and were not kept and undo of an
+added widget. They check snapshot refs, a denied destructive press,
+password privacy, a refused browser password field after approval, tabs
+switched and closed with the tab strip read back, page text and form
+filling. Notification grouping, dismissed counts, a denied risky button,
+the default action, the colour picker, selected text and a saved
+screenshot complete the run. `cargo fmt --check`, Clippy with warnings
+denied, `cargo build --workspace --locked`, `desktop/build.sh`, both
+`tests/assistant/smoke.sh` runs (KDE and portable) and
+`tests/plasma/smoke.sh` passed with the reference checkout.
+
+### Not verified
+
+All tool evidence comes from mocks. Nothing ran against the live KWin,
+Plasma shell, AT-SPI bus, portal or notification server, and no nested
+`kwin_wayland` session was used. Repeat on a disposable Plasma session with
+real Firefox, Kate and KWrite before claiming these workflows. GNOME,
+COSMIC and Hyprland return each capability's unavailable error. Sway is not
+installed here, so the Sway-only parts were skipped. The GitHub `cargo test`
+container lacks dbus-daemon, Node.js and PyGObject, so the three scenarios
+log a skip there. Weather station lookup (`qml` with Plasma's weather
+engine) and `record_screen` were checked only by unit tests and code review.
+
+### Deviations
+
+- Typing into a terminal is always `danger`. The reference raised it only
+  for a risky command or a newline, but its shell classifier is not ported.
+- After a failed accessibility call the AT-SPI connection is rediscovered.
+  Happy Bot never restarts `at-spi-dbus-bus.service` as the reference did.
+- `open_notification` falls back to `gio launch` with the notification's
+  exact desktop entry. The reference used its fuzzy application matcher,
+  which is not ported.
