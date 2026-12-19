@@ -196,6 +196,13 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
                 ..Default::default()
             })
         }
+        n if super::pim::MAIL.contains(&n) => {
+            Ok(
+                super::pim::mail_tool(&turn.session.settings().value, n, args)
+                    .await?
+                    .into(),
+            )
+        }
         n if super::office::NAMES.contains(&n) => {
             let workspace = turn.chat.workspace.clone();
             Ok(super::office::run(&turn.session, &workspace, n, args)
@@ -308,7 +315,7 @@ fn summary(name: &str, args: &Value) -> String {
 /// Service-dependent approval: some `change` calls need approval each time
 /// depending on what they touch (security devices, uploaded attachments).
 async fn escalated(c: &Config, name: &str, args: &Value) -> bool {
-    super::home::danger(c, name, args).await
+    super::pim::danger(name, args) || super::home::danger(c, name, args).await
 }
 pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) -> Result<Next> {
     let mut next = Next::Continue;

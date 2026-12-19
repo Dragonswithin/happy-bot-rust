@@ -149,7 +149,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         }
         ("GET", "/calendar/events" | "/pim")
         | ("POST", "/pim/dav" | "/pim/dav/discover" | "/pim/dav/remove" | "/pim/mail/remove") => {
-            super::pim::route(&s, &r).await
+            super::pim::route(s, &r).await
         }
         ("GET" | "POST", "/calendar/clocks") => {
             blocking(move || super::clocks::route(&s, &r)).await
@@ -248,6 +248,11 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         }
         ("POST", "/services/immich") => super::photos::command(&r).await,
         ("GET" | "POST", "/office" | "/office/install") => super::office::route(s, &r).await,
+        ("POST", "/pim/mail" | "/pim/mail/check" | "/pim/mail/guess")
+        | ("POST", "/pim/radicale/setup" | "/pim/radicale/share" | "/pim/radicale/remove") => {
+            super::pim::route(s, &r).await
+        }
+        ("POST", "/services/radicale") => super::pim::command(&r).await,
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await

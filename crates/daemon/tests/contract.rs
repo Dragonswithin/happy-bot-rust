@@ -1079,10 +1079,14 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
 mod fakes;
 #[path = "contract/home.rs"]
 mod home;
+#[path = "contract/mail.rs"]
+mod mail;
 #[path = "contract/office.rs"]
 mod office;
 #[path = "contract/photos.rs"]
 mod photos;
+#[path = "contract/radicale.rs"]
+mod radicale;
 #[path = "contract/storage.rs"]
 mod storage;
 #[path = "contract/turns.rs"]

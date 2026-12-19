@@ -32,6 +32,8 @@ mod meaning;
 mod models;
 mod network;
 mod office;
+#[allow(dead_code)] // `executable` and `download` serve the speech features.
+mod packages;
 mod permissions;
 mod photos;
 mod pim;

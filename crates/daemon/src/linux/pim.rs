@@ -1,10 +1,25 @@
-//! Calendar, contact and mail accounts used by Settings and the assistant.
+//! Calendar, contact and mail accounts used by Settings and the assistant:
+//! the `/pim` routes for `PimSetup.qml` and `RadicaleSetup.qml`, and the
+//! calendar, contact and mail tools.
+//!
+//! `dav` and `format` own CalDAV/CardDAV; `mail`, `imap`, `smtp`, `wire`,
+//! `mime`, `compose` and `mailtools` own mail; `radicale` owns Happy Bot's own calendar
+//! server, set up in the background as the job `radicale`. Passwords never
+//! travel back to a page: views carry `has_password`.
+mod compose;
 mod dav;
 mod format;
+mod imap;
+mod mail;
+mod mailtools;
+mod mime;
+mod radicale;
+mod smtp;
+mod wire;
 use super::{
     Session,
     api::{Fault, Input, Result},
-    platform, store,
+    platform,
 };
 use chrono::{Days, Local, NaiveDate, TimeZone, Utc};
 use happy_bot_core::{
@@ -12,6 +27,7 @@ use happy_bot_core::{
     schema::{Config, Dav, Mail},
 };
 use serde_json::{Value, json};
+use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 static REQUESTS: Semaphore = Semaphore::const_new(4);
@@ -25,12 +41,23 @@ pub(super) const NAMES: &[&str] = &[
 fn ready(d: &Dav) -> bool {
     !d.url.is_empty() && !d.user.is_empty()
 }
+pub(super) use mailtools::NAMES as MAIL;
 pub(super) fn offered(c: &Config, name: &str) -> bool {
-    NAMES.contains(&name)
-        && ready(&c.pim.dav)
-        && (!c.agent.local_only || happy_bot_core::loopback(&c.pim.dav.url))
+    mailtools::offered(c, name)
+        || NAMES.contains(&name)
+            && ready(&c.pim.dav)
+            && (!c.agent.local_only || happy_bot_core::loopback(&c.pim.dav.url))
 }
-fn view(c: &Config) -> Value {
+/// `draft_mail` with attachments asks every time.
+pub(super) fn danger(name: &str, a: &Value) -> bool {
+    mailtools::danger(name, a)
+}
+pub(super) async fn mail_tool(c: &Config, name: &str, a: &Value) -> Result<String> {
+    mailtools::run(c, name, a).await
+}
+async fn view(s: &Session) -> Value {
+    let settings = s.settings();
+    let c = &settings.value;
     let mut dav = json!(c.pim.dav);
     let mut mail = json!(c.pim.mail);
     dav.as_object_mut().unwrap().remove("password");
@@ -38,19 +65,110 @@ fn view(c: &Config) -> Value {
     dav["has_password"] = json!(!c.pim.dav.password.is_empty());
     dav["ready"] = json!(ready(&c.pim.dav));
     mail["has_password"] = json!(!c.pim.mail.password.is_empty());
-    mail["ready"] = json!(!c.pim.mail.imap_host.is_empty() && !c.pim.mail.user.is_empty());
-    let state = store::json(
-        &platform::data_root().join("radicale/state.json"),
-        json!({}),
-    )
-    .unwrap_or_default();
-    let shared = state["shared"] == true;
-    let port = state["port"].as_u64().unwrap_or_default();
-    let url = format!(
-        "{}://127.0.0.1:{port}/",
-        if shared { "https" } else { "http" }
-    );
-    json!({"ok":true,"dav":dav,"mail":mail,"radicale":{"set_up":port>0,"in_use":port>0 && url==c.pim.dav.url,"user":state["user"].as_str().unwrap_or(""),"shared":shared,"addresses":[],"job":{"state":"idle"}}})
+    mail["ready"] = json!(mail::ready(&c.pim.mail));
+    let current = radicale::state();
+    let set_up = radicale::set_up(&current);
+    let mut job = s.jobs.status("radicale");
+    for key in ["step", "error"] {
+        if !job[key].is_string() {
+            job[key] = "".into();
+        }
+    }
+    job.as_object_mut().map(|o| o.remove("ok"));
+    let addresses = if set_up {
+        radicale::device_addresses(&current).await
+    } else {
+        vec![]
+    };
+    json!({"ok":true,"dav":dav,"mail":mail,"radicale":{"set_up":set_up,
+        "in_use":set_up && radicale::own_url(&current)==c.pim.dav.url,
+        "user":current["user"].as_str().unwrap_or(""),"shared":current["shared"]==true,
+        "addresses":addresses,"job":job}})
+}
+fn save_dav(s: &Session, account: &Dav) -> Result<()> {
+    s.profile().change(|v| {
+        v["pim"]["dav"] = json!(account);
+        v["pim"]["dav"]["password"] = account.password.clone().into();
+        Ok(())
+    })?;
+    Ok(())
+}
+fn bad(e: Fault) -> Fault {
+    Fault::invalid(e.message)
+}
+async fn radicale_route(s: &Arc<Session>, r: &Input) -> Result {
+    let settings = s.settings();
+    let c = &settings.value;
+    let current = radicale::state();
+    let ours = radicale::set_up(&current) && c.pim.dav.url == radicale::own_url(&current);
+    match r.path.as_str() {
+        "/pim/radicale/setup" => {
+            if !c.pim.dav.url.is_empty() && !ours {
+                return Err(Fault::invalid(
+                    "Disconnect your current calendar server first.",
+                ));
+            }
+            let work = s
+                .jobs
+                .start("radicale", &[], json!({"step":"","error":""}))
+                .map_err(|_| Fault::invalid("Your calendar server is already being set up."))?;
+            let (session, local_only) = (s.clone(), c.agent.local_only);
+            tokio::spawn(async move {
+                let probe = work.probe();
+                let result =
+                    radicale::install(local_only, |step| probe.update(json!({"step":step})))
+                        .await
+                        .and_then(|account| save_dav(&session, &account))
+                        .map(|()| json!({"step":"","error":""}));
+                work.finish(result);
+            });
+        }
+        "/pim/radicale/share" => {
+            if !ours {
+                return Err(Fault::invalid(
+                    "Happy Bot's calendar server is not the one in use.",
+                ));
+            }
+            let on = r.body["share"] == true;
+            let password = if on {
+                r.arg("password").to_owned()
+            } else {
+                c.pim.dav.password.clone()
+            };
+            let mut account = radicale::share(on, &password).await.map_err(bad)?;
+            let dav = &c.pim.dav;
+            if !dav.calendars.is_empty() {
+                account.calendars = dav.calendars.clone();
+            }
+            if !dav.address_books.is_empty() {
+                account.address_books = dav.address_books.clone();
+            }
+            if !dav.default_calendar.is_empty() {
+                account.default_calendar = dav.default_calendar.clone();
+            }
+            save_dav(s, &account).map_err(bad)?;
+        }
+        _ => {
+            radicale::remove().await.map_err(bad)?;
+            if ours {
+                save_dav(s, &Dav::default()).map_err(bad)?;
+            }
+        }
+    }
+    Ok(view(s).await)
+}
+/// `POST /services/radicale {action}` for `happy-bot radicale status|remove`.
+pub(super) async fn command(r: &Input) -> Result {
+    match r.arg("action") {
+        "status" => Ok(json!({"ok":true,"status":radicale::status().await})),
+        "remove" => {
+            radicale::remove().await?;
+            Ok(
+                json!({"ok":true,"message":format!("Happy Bot's calendar server was removed; your calendars and contacts are kept in {}.", radicale::folder().display())}),
+            )
+        }
+        _ => Err(Fault::invalid("Choose status or remove.")),
+    }
 }
 fn account(old: &Dav, r: &Input) -> Result<Dav> {
     let mut dav = Dav {
@@ -104,14 +222,23 @@ async fn events(c: &Config, start: &str, days: u64) -> Result {
         .await?;
     Ok(json!({"ok":true,"set_up":true,"events":data}))
 }
-pub(super) async fn route(s: &Session, r: &Input) -> Result {
+pub(super) async fn route(s: Arc<Session>, r: &Input) -> Result {
+    if r.path.starts_with("/pim/radicale/") {
+        return radicale_route(&s, r).await;
+    }
+    if r.path.starts_with("/pim/mail") && r.path != "/pim/mail/remove" {
+        return match mail::route(&s, r).await? {
+            Some(reply) => Ok(reply),
+            None => Ok(view(&s).await),
+        };
+    }
     let settings = s.settings();
     let c = &settings.value;
     let _permit = REQUESTS
         .try_acquire()
         .map_err(|_| Fault::new("busy", "Calendar requests are busy."))?;
     match r.path.as_str() {
-        "/pim" => return Ok(view(c)),
+        "/pim" => return Ok(view(&s).await),
         "/calendar/events" => {
             let days = r
                 .query
@@ -168,7 +295,7 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
         }
         _ => return Err(Fault::invalid("Unknown account choice.")),
     }
-    Ok(view(&s.settings().value))
+    Ok(view(&s).await)
 }
 pub(super) async fn run(c: &Config, name: &str, a: &Value) -> Result<String> {
     let _permit = REQUESTS
