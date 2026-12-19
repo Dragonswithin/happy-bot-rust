@@ -1345,3 +1345,13 @@ Every result matched character for character:
 
 `send_mail` needs approval in both and was not run. Its SMTP path is
 covered by `crates/daemon/tests/contract/mail.rs`.
+
+### Other Wayland desktops · 19 December 2026
+
+The original is a Plasma 6 widget, so it has no behavior on other desktops
+to match. The roadmap requires the rewrite to work on them.
+`tests/desktop/compositors.sh` builds the current commit in containers and
+runs the search window on GNOME's Mutter, COSMIC, Hyprland and Sway, with
+nothing installed on the host. On each, the window launched, configured and
+drew. Typing "tax return", Down and Enter opened the second match, and the
+configured model was never contacted. See [WAYLAND.md](WAYLAND.md).

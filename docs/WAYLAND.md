@@ -53,10 +53,10 @@ the installed search and open path. No session has passed the release gate.
 | Session | Shared search window | Panel or launcher | Global shortcut | Window control |
 |---|---|---|---|---|
 | Plasma / KWin 6.8.4 | Launched via GIO and the desktop file. Keyboard search, live Rivet and Native previews, nested control and focus return passed | Private horizontal panel beside Kickoff passed keyboard and click. Vertical panel icon opened the same page. Okular confirmed the PDF from the horizontal field | Pending | Pending |
-| GNOME Shell / Mutter 51.2 | Headless virtual monitor passed keyboard search with a keyboard present before launch. Late keyboard attachment remains open | Direct launch passed. Overview launch and optional integration pending | Pending | Pending |
+| GNOME Shell / Mutter 51.2 | Headless virtual monitor passed keyboard search with a keyboard present before launch. Late keyboard attachment remains open. On 19 December 2026, Mutter 50.6 (Fedora 44, `tests/desktop/compositors.sh`) passed launch, typed search through Mutter's remote desktop interface, Down and Enter, and zero model connections | Direct launch passed. Overview launch and optional integration pending | Pending | Pending |
 | Sway | Headless keyboard search, real plocate, deleted target, miss, recovery, two daemon restarts and zero model connections passed | Direct launch passed without a bar. Configured bar pending | Pending | Pending |
-| COSMIC / cosmic-comp 1.12.0 | Nested compositor passed direct launch and keyboard selection | COSMIC launcher and panel pending | Pending | Pending |
-| Hyprland 0.57.2 | Nested tiled session passed direct launch and keyboard selection without a bar | Bar integration pending | Pending | Pending |
+| COSMIC / cosmic-comp 1.12.0 | Nested compositor passed direct launch and keyboard selection. Repeated on 19 December 2026 in Fedora 44, nested in a headless Sway (`tests/desktop/compositors.sh`) | COSMIC launcher and panel pending | Pending | Pending |
+| Hyprland 0.57.2 | Nested tiled session passed direct launch and keyboard selection without a bar. Repeated on 19 December 2026 in Arch, nested in a virtual KWin (`tests/desktop/compositors.sh`) | Bar integration pending | Pending | Pending |
 
 The common probe looked for `tax return` and chose the second match with Down and Enter.
 A recording opener received `2025 Tax Return – Café.pdf`. The additional Plasma test used

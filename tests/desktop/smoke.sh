@@ -20,6 +20,6 @@ package="$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.ru
 cp -R "$package/portable" "$tmp/ui"
 cp -R "$package/images" "$tmp/"
 cp "$bin/desktop/share/applications/"*.desktop "$tmp/data/applications/"
-cp "$root/tests/desktop/"{run.sh,wayland.py} "$tmp/"
+cp "$root/tests/desktop/"{run.sh,wayland.py,compositor.py} "$tmp/"
 cd "$tmp"
 "$kde/scripts/test_session.sh" bash run.sh "$runner" "${2:-offscreen}"

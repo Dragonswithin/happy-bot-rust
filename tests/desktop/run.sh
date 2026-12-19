@@ -42,10 +42,11 @@ happy-bot status >/dev/null
 "$1" -import "$PWD/ui" -input "$PWD/qml"
 cmp paths "$HOME/opened"
 cmp original.json config/happy-bot/config.json
-if [[ "$2" == --wayland ]]; then
+if [[ "$2" == --wayland || "$2" == --compositor=* ]]; then
     kill -TERM "$daemon"
     wait "$daemon"
     trap - EXIT
-    python3 -IB wayland.py
+    if [[ "$2" == --wayland ]]; then python3 -IB wayland.py
+    else python3 -B compositor.py "${2#--compositor=}"; fi
 fi
 if [[ "$index" == locate ]]; then cmp index.db original.db; fi
