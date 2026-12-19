@@ -1075,12 +1075,14 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
     assert_eq!(fs::read(&path).unwrap(), br#"{"history_days":0}"#);
 }
 
+#[path = "contract/desktop.rs"]
+mod desktop;
+#[path = "contract/routines.rs"]
+mod routines;
 #[path = "contract/storage.rs"]
 mod storage;
 #[path = "contract/turns.rs"]
 mod turns;
-#[path = "contract/routines.rs"]
-mod routines;
 
 #[test]
 fn web_suggestions_are_opt_in_local_and_respect_clear_after_restart() {
