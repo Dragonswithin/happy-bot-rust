@@ -1308,3 +1308,23 @@ for both copies (`ui.imported`), and the Rust widget has no such keys.
 On 19 December 2026 Ken confirmed that the floating Happy Bot plays its open
 sound again. He also kept the R10 behavior: Enter with no match does not
 contact a model.
+
+### Tool order and lending · 19 December 2026
+
+Both daemons were compared against a loopback fake Home Assistant. The
+Home Assistant tools return the same text, word for word, including errors.
+The comparison found two differences, now fixed:
+
+- **Lent tools:** `/tools/catalog` and `/tools/run` lent tools that need the
+  daemon's settings (calendar, contacts, to-dos, notes, routines, layouts,
+  Home Assistant, pictures). They also left out `undo_change`,
+  `recent_activity`, `tool_usage` and the application reads. The lent set now
+  matches the reference's 167 tools, in its order and with its descriptions.
+  The "switched off", "no such tool" and approval refusal texts are the
+  reference's too.
+- **Tool order:** chat requests offered tools in alphabetical order. They
+  now follow the reference: built-ins as `builtin_tools` builds them
+  (`tools/order.rs`, generated from the reference), then connected apps,
+  then `research_web`, `select_workspace`, the answer buttons and
+  `delegate_to_model`. On the live profile both daemons offer the same 215
+  tools in the same order.

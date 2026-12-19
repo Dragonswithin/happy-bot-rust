@@ -226,8 +226,16 @@ impl Connected {
                 (!members.is_empty()).then_some((*app, *label, members))
             })
             .collect();
+        // The reference offers these after the connected apps' tools.
+        let late = specs
+            .iter()
+            .filter(|s| super::order::LATE.iter().any(|n| s["name"] == *n))
+            .cloned()
+            .collect::<Vec<_>>();
+        specs.retain(|s| !super::order::LATE.iter().any(|n| s["name"] == *n));
         specs.extend(self.specs.iter().cloned());
         if self.direct.is_empty() && self.on_demand.is_empty() && self.accounts.is_empty() {
+            specs.extend(late);
             return;
         }
         let servers = if self.dry {
@@ -236,6 +244,7 @@ impl Connected {
             self.on_demand.iter().map(|(s, _)| s.clone()).collect()
         };
         specs.extend(listing::specs(&servers, &listing::named(&self.on_demand)));
+        specs.extend(late);
     }
     /// `list_app_tools`: the connections, or one app's operations.
     async fn list(&self, c: &Config, app: &str, search: &str) -> Result<String> {

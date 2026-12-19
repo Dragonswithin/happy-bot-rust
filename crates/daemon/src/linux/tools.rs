@@ -29,6 +29,7 @@ mod moves;
 mod notifications;
 mod observe;
 mod operations;
+mod order;
 mod outputs;
 mod package_commands;
 mod pages;
@@ -163,6 +164,18 @@ pub(super) fn registry(
         }
         items.push(json!({"name":name,"description":description,"parameters":args}));
     }
+    // The reference's order: built-ins as it builds them, then the late tools
+    // (`order::LATE`), which `Connected::extend` moves after connected apps.
+    let place = |v: &Value| {
+        let name = v["name"].as_str().unwrap_or_default();
+        order::LATE
+            .iter()
+            .position(|n| *n == name)
+            .map(|i| order::ORDER.len() + 1 + i)
+            .or_else(|| order::ORDER.iter().position(|n| *n == name))
+            .unwrap_or(order::ORDER.len())
+    };
+    items.sort_by_key(place);
     items
 }
 /// The candidates as the reference describes them to the router, keys in its

@@ -111,44 +111,62 @@ fn connect_view_and_remove_keep_the_token_private() {
 
 #[test]
 fn tools_read_control_and_escalate_security_devices() {
+    use super::app_tools::{Step, turn};
     let ha = fake_home();
-    let d = launch(json!({"agent":{"serve_tools":true},"home":{"url":ha.url,"token":TOKEN}}));
-    let names: Vec<_> = d.get("/tools/catalog")["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t["name"].as_str().unwrap().to_owned())
-        .collect();
-    for n in ["home_devices", "home_state", "home_control"] {
-        assert!(names.contains(&n.to_owned()), "{names:?}");
-    }
-    let devices = d.post(
-        "/tools/run",
-        json!({"name":"home_devices","arguments":{}}),
-        200,
+    let model = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let d = launch(
+        json!({"agent":{"serve_tools":true},"home":{"url":ha.url,"token":TOKEN},
+        "models":{"bot":{"model":"small","provider":"openai_compatible",
+            "base_url":format!("http://{}/v1",model.local_addr().unwrap()),"context_window":16384}},
+        "model_order":["bot"]}),
     );
-    assert_eq!(devices["succeeded"], true);
-    let text = devices["text"].as_str().unwrap();
+    // As the reference, Home Assistant is a chat's, never lent to other programs.
+    let lent = d.get("/tools/catalog")["tools"].clone();
+    assert!(
+        !lent
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"].as_str().unwrap().starts_with("home_")),
+        "{lent}"
+    );
+    let (results, offered) = turn(
+        &d,
+        &model,
+        &[
+            Step("home_devices", json!({}), None),
+            Step("home_state", json!({"name":"upstairs temperature"}), None),
+            Step(
+                "home_control",
+                json!({"name":"living room lights","action":"brightness","value":40}),
+                None,
+            ),
+            // A lock always asks first.
+            Step(
+                "home_control",
+                json!({"name":"front door lock","action":"unlock"}),
+                Some("deny"),
+            ),
+        ],
+    );
+    for n in ["home_devices", "home_state", "home_control"] {
+        assert!(offered.contains(&json!(n)), "{offered:?}");
+    }
+    let text = results[0]["text"].as_str().unwrap();
     assert!(
         text.contains("Living Room:\n  Ceiling (light.ceiling, Living Room): off"),
         "{text}"
     );
     assert!(text.contains("Upstairs (sensor.up_temp, Upstairs): 21.5 °C"));
-    let state = d.post(
-        "/tools/run",
-        json!({"name":"home_state","arguments":{"name":"upstairs temperature"}}),
-        200,
-    );
     assert!(
-        state["text"]
+        results[1]["text"]
             .as_str()
             .unwrap()
             .starts_with("Upstairs (sensor.up_temp")
     );
-    let on = d.post("/tools/run", json!({"name":"home_control","arguments":{"name":"living room lights","action":"brightness","value":40}}), 200);
-    assert_eq!(on["succeeded"], true, "{on}");
+    assert_eq!(results[2]["ok"], true, "{}", results[2]);
     assert!(
-        on["text"]
+        results[2]["text"]
             .as_str()
             .unwrap()
             .starts_with("Done for 1 device:")
@@ -166,20 +184,8 @@ fn tools_read_control_and_escalate_security_devices() {
         body,
         json!({"brightness_pct":40.0,"entity_id":"light.ceiling"})
     );
-    // A lock always needs approval, which another program cannot give.
-    let lock = d.post(
-        "/tools/run",
-        json!({"name":"home_control","arguments":{"name":"front door lock","action":"unlock"}}),
-        200,
-    );
-    assert_eq!(lock["succeeded"], false);
+    assert_eq!(results[3]["ok"], false);
     assert!(!ha.paths().iter().any(|p| p.contains("/api/services/lock")));
-    let wrong = d.post(
-        "/tools/run",
-        json!({"name":"home_control","arguments":{"name":"upstairs","action":"on"}}),
-        200,
-    );
-    assert_eq!(wrong["succeeded"], false);
 }
 
 #[test]

@@ -380,24 +380,40 @@ pub(in crate::linux) async fn serve(
     let config = &settings.value;
     if !config.agent.serve_tools {
         return Err(Fault::denied(
-            "Lending tools to other programs is switched off.",
+            "Lending tools to other programs is switched off in the assistant's settings.",
         ));
     }
-    let mut specs = registry(config, &Model::default(), false, false, &[]);
-    // Selection and undo are stateful, and memory belongs to the assistant.
+    // The tools the reference lends (`tool_server_routes._lent_tools`): the
+    // built-in tools that work without the daemon's settings, so not the
+    // project folder, memory, routines, layouts, notes, calendar, contacts,
+    // to-dos, Home Assistant, pictures, photo or document search. Lent tools
+    // are not filtered for a model, so application reads are included.
+    let reader = Model {
+        own_server: true,
+        ..Default::default()
+    };
+    let mut specs = registry(config, &reader, false, false, &[]);
     specs.retain(|v| {
+        let name = v["name"].as_str().unwrap_or_default();
         !matches!(
-            v["name"].as_str(),
-            Some(
-                "select_workspace"
-                    | "undo_change"
-                    | "remember"
-                    | "recall"
-                    | "forget"
-                    | "recent_activity"
-                    | "tool_usage"
-            )
-        )
+            name,
+            "select_workspace"
+                | "remember"
+                | "recall"
+                | "forget"
+                | "list_layouts"
+                | "save_layout"
+                | "restore_layout"
+                | "delete_layout"
+                | "find_notes"
+                | "add_note"
+                | "make_picture"
+                | "search_photos"
+                | "search_documents"
+        ) && !super::super::routines::NAMES.contains(&name)
+            && !super::super::pim::NAMES.contains(&name)
+            && !super::super::tasks::NAMES.contains(&name)
+            && !super::super::home::NAMES.contains(&name)
     });
     if r.path == "/tools/catalog" {
         return Ok(
@@ -408,7 +424,7 @@ pub(in crate::linux) async fn serve(
     let spec = specs
         .iter()
         .find(|t| t["name"] == name)
-        .ok_or_else(|| Fault::missing("That tool is unavailable."))?;
+        .ok_or_else(|| Fault::missing(format!("there is no tool named {name}")))?;
     let args = r
         .body
         .get("arguments")
@@ -440,9 +456,11 @@ pub(in crate::linux) async fn serve(
     let call = json!({"name":name,"arguments":args});
     if force || permissions::needs_approval(&config.approval_policy, risk) {
         permissions::audit(&call, risk, "refused for another program")?;
-        return Ok(
-            json!({"ok":true,"succeeded":false,"text":"This operation needs approval in Happy Bot."}),
-        );
+        return Ok(json!({"ok":true,"succeeded":false,"text":format!(
+            "Refused: '{}' needs the user's approval ({}), which can only be given in the assistant's own bar.",
+            assessed.as_ref().map_or_else(|| summary(name, &args), |a| a.summary.clone()),
+            assessed.as_ref().map(|a| a.reason.as_str()).filter(|r| !r.is_empty()).unwrap_or(risk)
+        )}));
     }
     permissions::audit(&call, risk, "ran for another program")?;
     let mut turn = Turn::external(session)?;
