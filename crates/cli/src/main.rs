@@ -9,6 +9,8 @@ mod client;
 mod config;
 #[cfg(target_os = "linux")]
 mod mcp;
+#[cfg(target_os = "linux")]
+mod services;
 
 // Qt sends one JSON object through a pipe. File names, queries and the daemon
 // credential never have to be embedded in a command line or generated QML.
@@ -122,6 +124,9 @@ fn run() -> client::Result<()> {
             client::Client::discover(url)?.search(&text.join(" "), 8)?
         }
         ("open", [path]) => client::Client::discover(url)?.open(path, None)?,
+        ("homeassistant" | "immich" | "radicale", args) => {
+            return services::run(&client::Client::discover(url)?, command, args);
+        }
         _ => return Err(USAGE.into()),
     };
     println!("{}", serde_json::to_string_pretty(&result)?);
@@ -138,7 +143,7 @@ fn run() -> client::Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL";
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL | homeassistant|immich status|update|remove [--delete-data] | radicale status|remove";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {

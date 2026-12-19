@@ -117,3 +117,59 @@ fn setup_refusals() {
     assert_eq!(job["state"], "failed");
     assert!(!job["error"].as_str().unwrap().is_empty(), "{job}");
 }
+
+/// The CLI's `radicale`, `homeassistant` and `immich` commands against the
+/// same isolated daemon. The CLI binary is built by `cargo test --workspace`;
+/// a package-only run without it skips this check and says so.
+#[test]
+fn cli_service_commands() {
+    let cli = Path::new(env!("CARGO_BIN_EXE_happy-bot-daemon")).with_file_name("happy-bot");
+    if !cli.is_file() {
+        eprintln!("skipped: build the happy-bot CLI (cargo test --workspace) to run this check");
+        return;
+    }
+    let root = root_with_server(false);
+    fs::write(root.path().join("config/happy-bot/config.json"), "{}").unwrap();
+    let d = Daemon::start(root);
+    let run = |args: &[&str]| {
+        let out = Command::new(&cli)
+            .env_clear()
+            .env("PATH", d.root.path().join("bin"))
+            .env("HOME", "/happy-bot-fixture/home")
+            .env("XDG_RUNTIME_DIR", d.root.path().join("runtime"))
+            .env("XDG_CONFIG_HOME", d.root.path().join("config"))
+            .env("XDG_DATA_HOME", d.root.path().join("data"))
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (code, out, err) = run(&["radicale", "status"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(
+        out,
+        "{\n \"address\": \"http://127.0.0.1:5232/\",\n \"other_devices\": [],\n \"running\": false,\n \"set_up\": true,\n \"shared\": false\n}\n"
+    );
+    assert_eq!(run(&["radicale", "update"]).0, Some(1));
+    assert_eq!(run(&["radicale", "remove", "--delete-data"]).0, Some(1));
+    let (code, out, _) = run(&["radicale", "remove"]);
+    assert_eq!(code, Some(0));
+    assert!(out.starts_with(
+        "Happy Bot's calendar server was removed; your calendars and contacts are kept in "
+    ));
+    let (code, out, _) = run(&["immich", "status"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (Some(0), "{\n \"installed\": false\n}\n")
+    );
+    let (code, _, err) = run(&["homeassistant", "update"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        err.contains("Happy Bot has not set up Home Assistant."),
+        "{err}"
+    );
+}
