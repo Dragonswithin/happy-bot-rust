@@ -42,7 +42,7 @@ pub(super) fn folder(c: &Config) -> PathBuf {
     storage::pictures(c)
 }
 /// Whether a model file is in place; a legacy flat copy is moved there.
-fn present(location: &Path, item: &Value) -> bool {
+pub(super) fn present(location: &Path, item: &Value) -> bool {
     let size = item["bytes"].as_u64().unwrap_or(0);
     let target = unit::model_path(location, item);
     if fs::symlink_metadata(&target).is_ok_and(|m| m.is_file() && m.len() == size) {
@@ -168,6 +168,10 @@ pub(super) async fn readiness(c: &Config, doc: &Value) -> Result {
     })
     .await
     .map_err(|_| store::storage())?
+}
+/// The folder holding one build's `sd-server`.
+pub(super) fn server_folder(location: &Path, release: &str, kind: &str) -> PathBuf {
+    location.join(format!("sd-{release}-{kind}"))
 }
 pub(super) fn record(location: &Path, release: &str, kind: &str, entry: &Value) -> Result<()> {
     store::save(

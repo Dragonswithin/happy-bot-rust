@@ -331,6 +331,14 @@ pub(super) fn offered(doc: &Value, size: &str) -> Vec<Value> {
     });
     found
 }
+/// Whether an `installed.json` record's model is a valid list entry.
+pub(super) fn valid_entry(v: &Value) -> bool {
+    model_entry(v).is_ok()
+}
+/// Whether `v` is safe to use as a release in a folder name.
+pub(super) fn valid_release(v: &str) -> bool {
+    RELEASE.is_match(v)
+}
 /// The list's entry for `id`, if any.
 pub(super) fn model<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
     doc["models"]

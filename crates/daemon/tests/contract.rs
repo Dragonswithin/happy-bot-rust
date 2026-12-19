@@ -1105,6 +1105,8 @@ mod phone_tools;
 mod photos;
 #[path = "contract/picture_fixture.rs"]
 mod picture_fixture;
+#[path = "contract/picture_updates.rs"]
+mod picture_updates;
 #[path = "contract/pictures.rs"]
 mod pictures;
 #[path = "contract/radicale.rs"]

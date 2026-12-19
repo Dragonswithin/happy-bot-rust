@@ -5,7 +5,8 @@
 //! move from the current settings, refuses overlapping destinations, and runs
 //! one `storage` job, which conflicts with local engine setup, tuning, model
 //! deletion, engine changes, the picture generator's setup (`pictures`) and
-//! offline library downloads (the `library` job, which in turn refuses to
+//! weekly update (`picture-update`, which also refuses to start during a
+//! move) and offline library downloads (the `library` job, which in turn refuses to
 //! start during a move). A models move also waits for active chat turns
 //! because the engine must stop.
 //!
@@ -22,7 +23,7 @@ use super::{
     Fault, Path, PathBuf, Result, Session, Storage, Value, archives, existing, folder, free, json,
     library, moving, raw, selected, store,
 };
-use crate::linux::{jobs::Work, managed, process};
+use crate::linux::{jobs::Work, managed, pictures, process};
 use std::sync::Arc;
 
 /// One planned move: what it is and where it goes.
@@ -245,6 +246,7 @@ pub(super) fn start(s: Arc<Session>, kind: String, value: String) -> Result {
                 "delete-model",
                 "engine",
                 "pictures",
+                pictures::UPDATE_JOB,
                 "library",
             ],
             json!({"kind":kind,"folder":value,"done_bytes":0,"total_bytes":total,"message":""}),
