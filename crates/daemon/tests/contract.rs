@@ -1075,6 +1075,10 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
     assert_eq!(fs::read(&path).unwrap(), br#"{"history_days":0}"#);
 }
 
+#[path = "contract/kiwix_fixture.rs"]
+mod kiwix_fixture;
+#[path = "contract/library.rs"]
+mod library;
 #[path = "contract/picture_fixture.rs"]
 mod picture_fixture;
 #[path = "contract/pictures.rs"]
@@ -1089,6 +1093,8 @@ mod storage;
 mod turns;
 #[path = "contract/wallpapers.rs"]
 mod wallpapers;
+#[path = "../src/linux/library/fixture.rs"]
+mod zim_fixture;
 
 #[test]
 fn web_suggestions_are_opt_in_local_and_respect_clear_after_restart() {

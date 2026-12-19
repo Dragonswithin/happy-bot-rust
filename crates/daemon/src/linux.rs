@@ -27,6 +27,7 @@ mod downloads;
 mod engine;
 mod history;
 mod jobs;
+mod library;
 mod managed;
 mod meaning;
 mod models;
@@ -251,6 +252,9 @@ fn port() -> Result<Option<u16>> {
     }
 }
 pub fn run() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some("library-update") {
+        return library::scheduled_main();
+    }
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(20)
@@ -332,6 +336,7 @@ async fn serve() -> Result<()> {
         tokio::spawn(meaning::refresh(session.clone()));
         tokio::spawn(search::searxng::update_loop(session.clone()));
         tokio::spawn(speech::start(session.clone()));
+        tokio::spawn(library::start(session.clone()));
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));

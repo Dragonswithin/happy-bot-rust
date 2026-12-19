@@ -1,6 +1,8 @@
 //! Commit complete, validated snapshots. Incoming nulls are placeholders from
 //! the redacted UI, never permission to move a secret to a different service.
 //! After a save, hands-free is told to follow `voice.hands_free` (`speech::settings_saved`).
+//! A saved change to the `library` section reschedules the offline library
+//! update timer (`library::saved`).
 use super::{
     Session,
     api::{Fault, Input, Result},
@@ -274,7 +276,8 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
     if r.method == axum::http::Method::GET {
         return Ok(json!({"ok":true,"facts":session.settings().value.agent.remembered_facts}));
     }
-    let retention = session.settings().value.history_days;
+    let before = session.settings();
+    let retention = before.value.history_days;
     let saved = session.profile().change(|v| {
         match r.path.as_str() {
             "/ui" => v["ui"].as_object_mut().ok_or_else(store::storage)?.extend(
@@ -298,6 +301,7 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
     }
     session.monitor.nudges.notify_one();
     super::speech::settings_saved();
+    super::library::saved(&before.value, &saved.value);
     Ok(if r.path == "/ui" {
         json!({"ok":true,"ui":saved.value.ui})
     } else {

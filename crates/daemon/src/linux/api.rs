@@ -98,7 +98,7 @@ impl Fault {
             "conflict" | "busy" | "budget" | "not_configured" => StatusCode::CONFLICT,
             "failed" | "storage" => StatusCode::UNPROCESSABLE_ENTITY,
             "unavailable" | "audio_unavailable" => StatusCode::SERVICE_UNAVAILABLE,
-            "unreachable" => StatusCode::BAD_GATEWAY,
+            "unreachable" | "tool_failed" => StatusCode::BAD_GATEWAY,
             "timeout" => StatusCode::GATEWAY_TIMEOUT,
             _ => StatusCode::BAD_REQUEST,
         };
@@ -249,6 +249,18 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         | ("POST", "/app" | "/app/show" | "/app/panel-press" | "/panel" | "/shortcuts") => {
             super::desktop::route(&s, &r).await
         }
+        ("GET", "/library" | "/library/search" | "/library/page" | "/library/article")
+        | (
+            "POST",
+            "/library/choices"
+            | "/library/use"
+            | "/library/remove"
+            | "/library/off"
+            | "/library/auto-update"
+            | "/library/update-now"
+            | "/library/cancel"
+            | "/library/reload",
+        ) => super::library::route(s, &r).await,
         ("GET", "/storage")
         | ("POST", "/storage" | "/storage/check" | "/storage/cancel" | "/storage/ssds") => {
             super::storage::route(s, &r).await

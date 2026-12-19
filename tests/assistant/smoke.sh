@@ -9,6 +9,11 @@ runner=$(find_qt_runner)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp"/{home/Documents,config/happy-bot,cache,data,state,qml,bin}
+# An offline library archive that tst_OfflineLibrary.qml puts in use through
+# a fake reader, and a dead loopback address standing in for Kiwix.
+mkdir -p "$tmp/data/happy-bot/library"
+printf zim > "$tmp/data/happy-bot/library/archlinux_en_all_maxi_2026-10.zim"
+install -m 0755 "$root/tests/assistant/openzim.py" "$tmp/bin/openzim-mcp"
 # A picture model that tst_Storage.qml moves to another folder.
 mkdir -p "$tmp/data/happy-bot/features/pictures/models"
 printf weights > "$tmp/data/happy-bot/features/pictures/models/model.gguf"
@@ -71,6 +76,7 @@ export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
 export XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_DIRS=/usr/share
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 export HAPPY_BOT_CLIENT="$bin/happy-bot" PATH="$tmp/bin:$bin:$PATH"
+export HAPPY_BOT_KIWIX_BASE=http://127.0.0.1:9/zim
 unset HAPPY_BOT_DAEMON_URL DBUS_SESSION_BUS_ADDRESS WAYLAND_SOCKET SWAYSOCK
 cp "$root/tests/assistant"/tst_*.qml "$tmp/qml/"
 package="$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents"
