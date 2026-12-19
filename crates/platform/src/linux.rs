@@ -4,6 +4,8 @@
 //! and the local calendar month's usage ledger. Each discovery read reflects the current
 //! session. Missing integrations and inaccessible spending records are handled separately.
 //! The UID-derived port is checked for overflow and a broker presence check grants no authority.
+//! `devices` parses device utility output for the daemon's system tools without running them.
+pub mod devices;
 mod discovery;
 pub mod files;
 pub mod locations;

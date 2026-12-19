@@ -132,7 +132,7 @@ pub fn opener(location: &str, selected: Option<&str>) -> Outcome<(Command, Hit)>
     Ok((desktop_opener(&hit.location)?, hit))
 }
 
-fn desktop_opener(location: &str) -> Outcome<Command> {
+pub fn desktop_opener(location: &str) -> Outcome<Command> {
     let mut cmd = if let Some(path) = program("xdg-open") {
         Command::new(path)
     } else if let Some(path) = program("gio") {
