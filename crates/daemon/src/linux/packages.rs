@@ -121,7 +121,7 @@ pub(super) fn download(
     let parent = target.parent().ok_or_else(store::storage)?;
     private_dir(parent)?;
     let free = nix::sys::statvfs::statvfs(parent)
-        .map(|v| v.blocks_available() as u64 * v.fragment_size() as u64)
+        .map(|v| v.blocks_available().saturating_mul(v.fragment_size()))
         .unwrap_or(u64::MAX);
     if free < size + 16 * 1024 * 1024 {
         return Err(Fault::failed(
