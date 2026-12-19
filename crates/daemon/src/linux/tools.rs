@@ -60,6 +60,7 @@ use super::{
 };
 pub(super) use connected::Connected;
 pub(super) use desktop::undo as undo_desktop;
+pub(super) use gui::window_controls;
 use happy_bot_core::{
     schema::{Config, Model},
     search::Source,

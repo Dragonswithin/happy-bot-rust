@@ -1,8 +1,9 @@
 //! GUI control, typing consent, browser, notification and screen tools through
 //! assistant turns, verified against the mock accessibility tree, portal and
 //! notification server state (`desktop.rs` harness).
-use super::desktop::{call, failed, ok, start};
+use super::desktop::{accept, call, failed, ok, start};
 use super::*;
+use std::io::{BufRead, BufReader};
 
 #[test]
 fn gui_browser_screen_and_notifications_use_consent_and_readback() {
@@ -301,4 +302,47 @@ fn gui_browser_screen_and_notifications_use_consent_and_readback() {
         "{saved}"
     );
     assert_eq!(fs::read(path).unwrap(), b"PNG");
+}
+
+#[test]
+fn help_note_lists_the_window_controls() {
+    let Some((model, d, _desk)) = start() else {
+        return;
+    };
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build()
+        .into();
+    let res = agent
+        .post(format!("http://{}/ask", d.addr()))
+        .header("Authorization", format!("Bearer {}", d.token))
+        .header("Content-Type", "application/json")
+        .send(
+            json!({"message":"How do I save this?","full_context":true,
+                "about_window":{"app":"KWrite","class":"org.kde.kwrite","title":"Untitled — KWrite","window":"{t1}"}})
+            .to_string(),
+        )
+        .unwrap();
+    let (mut s, body) = accept(&model);
+    let user = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .unwrap()["content"]
+        .to_string();
+    assert!(
+        user.contains("What the window shows (its controls):\\nWindow \\\"Untitled — KWrite\\\" (org.kde.kwrite), id {t1}: 5 visible control(s)."),
+        "{user}"
+    );
+    assert!(user.contains("e2 push button \\\"Save\\\""), "{user}");
+    assert!(!user.contains("hunter2"), "{user}");
+    let row = json!({"choices":[{"delta":{"content":"Press Save."},"finish_reason":"stop"}]});
+    write!(s, "data: {row}\r\n\r\ndata: [DONE]\r\n\r\n").unwrap();
+    drop(s);
+    BufReader::new(res.into_body().into_reader())
+        .lines()
+        .for_each(drop);
 }

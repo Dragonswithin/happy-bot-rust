@@ -279,7 +279,7 @@ printf %s "$out" | {python} -c 'import json,sys; v=json.load(sys.stdin); print(v
     }
     Some((listener, d, desktop))
 }
-fn accept(listener: &TcpListener) -> (TcpStream, Value) {
+pub(super) fn accept(listener: &TcpListener) -> (TcpStream, Value) {
     listener.set_nonblocking(true).unwrap();
     let start = Instant::now();
     let mut stream = loop {

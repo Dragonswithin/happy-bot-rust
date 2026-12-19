@@ -178,6 +178,14 @@ async fn ui_snapshot(a: &Value) -> Result<String> {
     }
     Ok(lines.join("\n"))
 }
+/// The controls of the window with KWin id `id`, as `ui_snapshot` lists
+/// them, for the Help background note (`app_facts::background_note`); ""
+/// when the window or its accessibility tree cannot be read.
+pub(in super::super) async fn window_controls(id: &str) -> String {
+    ui_snapshot(&serde_json::json!({ "window": id }))
+        .await
+        .unwrap_or_default()
+}
 async fn window_changes(pid: i64, before: &[Value]) -> String {
     let after = windows::windows_of_process(pid).await;
     let title = |list: &[Value], id: &Value| {
