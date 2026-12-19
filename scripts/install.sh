@@ -179,3 +179,23 @@ echo "Installed Happy Bot $next"
 if ((start)) && [[ ${XDG_CURRENT_DESKTOP:-} == *KDE* && ${XDG_SESSION_TYPE:-} == wayland ]]; then
     "$root/scripts/plasma-panel.sh" "$current" "$next"
 fi
+
+# Like the original installer (happy-bot-app --restart), run the app after an
+# install so its tray icon and floating Happy Bot are there, on the new release.
+# It gets its own transient user unit, so this shell does not own it.
+start_app() {
+    local lock=${XDG_RUNTIME_DIR:-}/happy-bot-rust-ui.lock pid n
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -r $lock ]]; then
+        pid=$(head -n 1 -- "$lock")
+        if [[ "$pid" =~ ^[1-9][0-9]*$ && $(readlink "/proc/$pid/exe" 2>/dev/null) == */libexec/happy-bot-ui ]]; then
+            [[ "$current" == "$next" ]] && return 0
+            kill "$pid" 2>/dev/null || true
+            for ((n=0; n<50; ++n)); do [[ -e /proc/$pid ]] || break; sleep .1; done
+        fi
+    fi
+    systemd-run --user --collect --quiet --unit="app-$id-ui-$(date +%s%N)" \
+        "$prefix/bin/happy-bot" app start
+}
+if ((start)) && [[ ${XDG_SESSION_TYPE:-} == wayland ]]; then
+    start_app || echo 'Could not start the Happy Bot app. Run: happy-bot app start' >&2
+fi

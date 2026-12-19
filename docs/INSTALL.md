@@ -39,6 +39,13 @@ happy-bot status
 happy-bot app
 ```
 
+In a Wayland session the installer then starts the app (tray icon and floating Happy
+Bot) in its own transient user unit, or restarts it when the release changed, as the
+original installer did. It starts at login only when **Start at login** is on in
+Appearance settings (`~/.config/autostart/io.github.dragonswithin.happybot.rust.desktop`).
+Removing the original app also removes its own login entry, so turn this on again after
+switching.
+
 Running `scripts/install.sh` alone builds a release first. The installer keeps builds
 under `~/.local/lib/happy-bot-rust/releases` and switches the `current` symlink. Commands
 go in `~/.local/bin`. The application entry, hicolor app icon and Plasma package use the
