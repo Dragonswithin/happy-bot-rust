@@ -1201,3 +1201,9 @@ The reference sends without asking.
 With this, `GET /context/usage` on the Native profile equals the
 reference's for both a local and a hosted model. The only remaining
 difference is the length of the test's own home paths.
+
+The Home context meter then still read ≈72% against ≈73% in the harness's
+private session. The original offers `recent_notifications` and
+`open_notification` once its watcher is exported on the session bus; the port
+waited for Plasma's notification server to accept it. Readiness now follows
+the reference, and Home matches pixel for pixel.

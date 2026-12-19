@@ -6,9 +6,11 @@
 //! shared session connection, calls `org.kde.NotificationManager.RegisterWatcher`
 //! whenever `org.freedesktop.Notifications` (re)appears, accepts calls only
 //! from that server's current unique name, and follows the screen locker's
-//! `ActiveChanged` so the record knows when the user was away. Without a
-//! session bus or a KDE notification server `ready` stays false and the
-//! notification tools are not offered.
+//! `ActiveChanged` so the record knows when the user was away. `ready` turns
+//! true once the watcher is exported on a session bus, before any server
+//! accepts it, as the reference offers the notification tools
+//! (`notification_watcher.start`); without a session bus they are not
+//! offered.
 //!
 //! What is kept matches Plasma's own history: applications and services the
 //! user hid in `plasmanotifyrc` (`ShowInHistory=false`), transient and
@@ -352,6 +354,7 @@ pub(super) async fn start() {
     ) {
         return;
     }
+    READY.store(true, Ordering::Relaxed);
     let Ok(dbus) = zbus::fdo::DBusProxy::new(&conn).await else {
         return;
     };
@@ -372,9 +375,7 @@ pub(super) async fn start() {
             .ok(),
         Err(_) => None,
     };
-    if register(&conn).await {
-        READY.store(true, Ordering::Relaxed);
-    }
+    register(&conn).await;
     if let Ok(saver) = bus::proxy(SCREENSAVER, "/ScreenSaver", SCREENSAVER).await
         && let Ok(true) = saver.call::<_, _, bool>("GetActive", &()).await
     {
@@ -393,9 +394,7 @@ pub(super) async fn start() {
     while let Some(change) = owners.next().await {
         let Ok(args) = change.args() else { continue };
         if args.new_owner().is_some() {
-            if register(&conn).await {
-                READY.store(true, Ordering::Relaxed);
-            }
+            register(&conn).await;
         } else if let Ok(mut o) = OWNER.lock() {
             *o = None;
         }
