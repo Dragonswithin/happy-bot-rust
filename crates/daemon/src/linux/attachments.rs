@@ -1,4 +1,6 @@
 //! Attachment bytes live only for a single turn and must match the preview.
+//! `Files` also carries the turn's Help screenshot, kept apart from user
+//! attachments so it never forces a vision-only model chain.
 use super::{
     Session,
     api::{self, Fault, Result},
@@ -53,6 +55,9 @@ pub(super) struct Files {
     pub previews: Vec<Value>,
     pub docs: Vec<Value>,
     pub images: Vec<String>,
+    /// The Help screenshot chosen for this turn; shown only to a model with
+    /// vision that the app context policy allows (`context::prepare`).
+    pub help_image: Option<String>,
 }
 impl Files {
     pub fn matches(&self, digests: &Value) -> bool {

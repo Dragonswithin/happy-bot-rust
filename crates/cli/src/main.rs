@@ -109,6 +109,25 @@ fn run() -> client::Result<()> {
             &format!("/conversation?id={id}"),
             &serde_json::Value::Null,
         )?,
+        ("context", args) => {
+            let kind = match args {
+                [] => "combined",
+                [flag, kind] if flag == "--kind" => kind.as_str(),
+                [kind] => kind.strip_prefix("--kind=").ok_or(USAGE)?,
+                _ => return Err(USAGE.into()),
+            };
+            if !matches!(kind, "combined" | "clipboard" | "window") {
+                return Err("choose --kind combined, clipboard or window".into());
+            }
+            client::Client::discover(url)?.request(
+                "GET",
+                &format!("/context?kind={kind}"),
+                &serde_json::Value::Null,
+            )?
+        }
+        ("screenshot", []) => {
+            client::Client::discover(url)?.request("POST", "/screenshot", &serde_json::json!({}))?
+        }
         ("status", []) => client::Client::discover(url)?.status()?,
         ("ask", args) => return chat::ask(&client::Client::discover(url)?, args),
         ("conversations" | "settings" | "spend", []) => client::Client::discover(url)?.request(
@@ -149,7 +168,7 @@ fn run() -> client::Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | reminder-due alarm|reminder [--] TEXT | task-reminder-due ID STAMP | routine-check --kind network|battery --value VALUE NAME | eval [--model NAME] | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL";
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | context [--kind combined|clipboard|window] | screenshot | export FILE | import FILE | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | reminder-due alarm|reminder [--] TEXT | task-reminder-due ID STAMP | routine-check --kind network|battery --value VALUE NAME | eval [--model NAME] | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {

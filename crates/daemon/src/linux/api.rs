@@ -94,9 +94,9 @@ impl Fault {
                 );
             }
             "missing" | "not_found" => StatusCode::NOT_FOUND,
-            "denied" | "local_only" | "private" => StatusCode::FORBIDDEN,
-            "conflict" | "busy" | "budget" | "not_configured" => StatusCode::CONFLICT,
-            "failed" | "storage" => StatusCode::UNPROCESSABLE_ENTITY,
+            "denied" | "local_only" | "private" | "disabled" => StatusCode::FORBIDDEN,
+            "conflict" | "busy" | "budget" | "not_configured" | "declined" => StatusCode::CONFLICT,
+            "failed" | "storage" | "tool_failed" => StatusCode::UNPROCESSABLE_ENTITY,
             "unavailable" | "audio_unavailable" => StatusCode::SERVICE_UNAVAILABLE,
             "unreachable" => StatusCode::BAD_GATEWAY,
             "timeout" => StatusCode::GATEWAY_TIMEOUT,
@@ -238,6 +238,17 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             super::storage::route(s, &r).await
         }
         ("GET", "/routines/briefing") => super::routines::route(&s, &r),
+        ("GET", "/context" | "/context/app") => super::desktop_context::route(&s, &r).await,
+        ("POST", "/context/screenshot" | "/context/screenshot/edit" | "/screenshot") => {
+            super::screenshots::route(&s, &r).await
+        }
+        ("GET", "/selection") | ("POST", "/selection/rewrite" | "/selection/replace") => {
+            super::selection::route(&s, &r).await
+        }
+        ("GET", "/typing") | ("POST", "/typing/allow") => super::typing::route(&r).await,
+        ("GET" | "POST", "/quick/app") | ("POST", "/project/open" | "/open/browser-focus") => {
+            super::app_actions::route(&s, &r).await
+        }
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await

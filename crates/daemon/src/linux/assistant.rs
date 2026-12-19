@@ -1,5 +1,7 @@
 //! Each explicit ask owns a bounded event queue. Closing the client, cancelling a
 //! chat or clearing its history interrupts provider I/O and pending approvals.
+//! A request opened from an application stores the `app_facts` background note
+//! on the user's message and carries the chosen Help screenshot for one turn.
 use super::{
     Session, accounting,
     api::{self, Fault, Input, Result},
@@ -342,12 +344,20 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
         chat.workspace = workspace;
     }
     chat.model = chosen;
-    chat.messages
-        .push(json!({"role":"user","text":message,"sent":super::store::now()}));
+    let mut entry = json!({"role":"user","text":message,"sent":super::store::now()});
+    let note =
+        super::app_facts::background_note(&r.body["about_window"], r.flag("full_context")).await;
+    if !note.is_empty() {
+        entry["context"] = note.into();
+    }
+    chat.messages.push(entry);
     let mut turn = Turn::new(session.clone(), chat, tx.clone(), chain[0].clone());
     turn.buttons = r.flag("buttons");
     turn.dry = r.flag("dry_run");
     turn.files = files;
+    if config.agent.app_context != happy_bot_core::schema::ContextPolicy::Off {
+        turn.files.help_image = super::app_facts::help_image(&r.body);
+    }
     let terminal = tokio::select! {
         biased;
         _=cancel.notified()=>turn.done("cancelled"),

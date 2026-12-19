@@ -1,5 +1,8 @@
 //! Build one request from neutral chat history. Never replay old remembered
 //! facts, provider signatures across origins, or an earlier file attachment.
+//! Application notes and the turn's Help screenshot reach a model only when
+//! the user's `agent.app_context` policy allows it (and, for the picture, the
+//! model has vision).
 use super::{
     Session,
     api::{Fault, Input, Result},
@@ -171,6 +174,18 @@ pub(super) fn prepare(
             }
         }
         last["content_images"] = json!(files.images);
+    }
+    if let Some(image) = &files.help_image
+        && model.vision
+        && allows_context(config, model)
+        && let Some(last) = messages.iter_mut().rev().find(|v| v["role"] == "user")
+    {
+        let mut images = last["content_images"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        images.push(image.clone().into());
+        last["content_images"] = images.into();
     }
     let window = if model.context_window > 0 {
         model.context_window as u64

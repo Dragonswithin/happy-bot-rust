@@ -1,4 +1,6 @@
 //! User-session app activation and typed access to this build's Plasma field.
+//! `POST /app/show` with `fix` notes the selection (`selection::capture`)
+//! before the app is woken, because the app may take the focus.
 use super::{
     Session, actions,
     api::{self, Fault, Input, Result},
@@ -131,6 +133,10 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
             let action = if action.is_empty() { "open" } else { action };
             if !happy_bot_core::app_action(action) {
                 return Err(Fault::invalid("Choose an application view."));
+            }
+            if action == "fix" {
+                // Note the selection now, before the app opens and may take the focus.
+                super::selection::capture().await;
             }
             let mut count = 0;
             s.windows.events.send_modify(|v| {
