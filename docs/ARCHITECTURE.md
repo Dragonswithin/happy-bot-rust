@@ -172,6 +172,8 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
   Its hooks bound query runtime. The bundle avoids a distribution-specific SQLite ABI.
 - ureq provides bounded session probes, client requests and HTTP MCP calls. Only the Linux daemon needs its rustls support for HTTPS indexes. The locked TLS backend uses AWS-LC. `.cargo/config.toml` sets `AWS_LC_SYS_USE_SYSTEM=0` so the pinned AWS-LC is always compiled and linked statically. A detected system `libcrypto-awslc` has no stable ABI, and a distribution update broke installed builds on 16 December 2026. The installer refuses binaries that link it. A source build needs a C toolchain, CMake and Perl.
 
+- Voice typing and Read aloud use no new crate. They start `pw-record`, `parecord` or `arecord`, `pw-play`, `paplay` or `aplay`, `piper`, `whisper-cli` and `speech-dispatcher --spawn` when installed, speak SSIP on Speech Dispatcher's socket and run the reviewed Piper, pywhispercpp and Vosk packages in private uv environments. The pinned uv wheel and models are checked by size and SHA-256, Piper voices by the catalog's MD5.
+
 The daemon uses both workspace libraries. The CLI reuses platform discovery. The platform crate shares the core broker type. Both Linux surfaces use Qt Quick.
 
 ### Desktop prototype and integration tests
