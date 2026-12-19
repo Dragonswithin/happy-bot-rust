@@ -189,7 +189,8 @@ fn initial(root: &Path) -> Value {
         "screensaver":{"active":false,"seconds":0},
         "notifications":{"pending":[
             {"id":5,"app":"Thunderbird","summary":"New mail","body":"<b>Invoice</b> &amp; receipt","actions":["default","","del","Delete"],"hints":{"desktop-entry":"org.mozilla.Thunderbird"}},
-            {"id":6,"app":"Discover","summary":"Updates","body":"3 updates","actions":[],"closed":true}]}
+            {"id":6,"app":"Discover","summary":"Updates","body":"3 updates","actions":[],"closed":true},
+            {"id":7,"app":"Kate","summary":"Saved","body":"notes.txt","actions":["default",""],"closed":true,"hints":{"desktop-entry":"kate"}}]}
     })
 }
 pub(super) fn start() -> Option<(TcpListener, Daemon, Desktop)> {

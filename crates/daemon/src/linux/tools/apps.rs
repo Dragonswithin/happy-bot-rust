@@ -111,7 +111,9 @@ fn list(query: &str, apps: &[Application]) -> String {
     lines.join("\n")
 }
 
-async fn launch_application(name: &str) -> Result<String> {
+/// Start the one installed application matching `name` (`applications::matching`);
+/// also the fallback of `notifications::open` for a notification that is gone.
+pub(super) async fn launch_application(name: &str) -> Result<String> {
     let apps = catalogue().await?;
     let matches = applications::matching(name, &apps);
     let app = match matches.as_slice() {

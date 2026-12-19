@@ -1,6 +1,8 @@
 //! GUI control, typing consent, browser, notification and screen tools through
 //! assistant turns, verified against the mock accessibility tree, portal and
-//! notification server state (`desktop.rs` harness).
+//! notification server state (`desktop.rs` harness), and the Help background
+//! note's window controls read from the same mock accessibility tree. A fake
+//! `gio` records the application a gone notification falls back to.
 use super::desktop::{accept, call, failed, ok, start};
 use super::*;
 use std::io::{BufRead, BufReader};
@@ -257,7 +259,7 @@ fn gui_browser_screen_and_notifications_use_consent_and_readback() {
             .starts_with("In the last 2 h: 1 notification from 1 app.\nThunderbird (1):\n  [n1] "),
         "{recent}"
     );
-    assert!(recent.ends_with("New mail: Invoice & receipt (buttons: Delete)\n1 more were already dismissed (include_dismissed lists them)."), "{recent}");
+    assert!(recent.ends_with("New mail: Invoice & receipt (buttons: Delete)\n2 more were already dismissed (include_dismissed lists them)."), "{recent}");
     failed(&call(
         &d,
         &model,
@@ -276,6 +278,56 @@ fn gui_browser_screen_and_notifications_use_consent_and_readback() {
     assert_eq!(
         desk.read()["notifications"]["invoked"],
         json!([[5, "default"]])
+    );
+    // A notification that is gone starts its app through the fuzzy
+    // application matcher: the entry "kate" names org.kde.kate.desktop.
+    let apps = d.root.path().join("data/applications");
+    fs::create_dir_all(&apps).unwrap();
+    fs::write(
+        apps.join("org.kde.kate.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Kate\nGenericName=Text Editor\nExec=kate %U\n",
+    )
+    .unwrap();
+    let log = d.root.path().join("gio.log");
+    let gio = d.root.path().join("bin/gio");
+    fs::write(
+        &gio,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >>{}\n", log.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&gio, fs::Permissions::from_mode(0o700)).unwrap();
+    let all = ok(&call(
+        &d,
+        &model,
+        "recent_notifications",
+        json!({"hours":2,"include_dismissed":true}),
+        None,
+    ));
+    let id = all
+        .lines()
+        .find(|l| l.contains("Saved"))
+        .and_then(|l| l.trim().strip_prefix('['))
+        .and_then(|l| l.split(']').next())
+        .unwrap_or_else(|| panic!("{all}"))
+        .to_owned();
+    assert_eq!(
+        ok(&call(
+            &d,
+            &model,
+            "open_notification",
+            json!({"id":id}),
+            None,
+        )),
+        "Started Kate. (the notification itself could no longer be opened, so its app was started)"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !log.exists() {
+        assert!(Instant::now() < deadline, "gio was not run");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        format!("launch {}\n", apps.join("org.kde.kate.desktop").display())
     );
     assert_eq!(
         ok(&call(&d, &model, "selected_text", json!({}), None)),
