@@ -20,13 +20,19 @@ ARGS = sys.argv[1:]
 STATE = os.path.join(ROOT, "state.json")
 with open(STATE, encoding="utf-8") as handle:
     st = json.load(handle)
+LOADED = json.dumps(st)
 with open(os.path.join(ROOT, "calls.log"), "a", encoding="utf-8") as handle:
     handle.write(json.dumps([PROGRAM, *ARGS]) + "\n")
 
 
 def save():
-    with open(STATE, "w", encoding="utf-8") as handle:
+    # A background sound cue can run pactl while a tool's utility writes: read-only calls leave the
+    # file alone so they cannot restore stale state, and writes replace it atomically.
+    if json.dumps(st) == LOADED:
+        return
+    with open(f"{STATE}.{os.getpid()}", "w", encoding="utf-8") as handle:
         json.dump(st, handle)
+    os.replace(handle.name, STATE)
 
 
 def done(text="", code=0):

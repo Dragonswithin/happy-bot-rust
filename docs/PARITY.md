@@ -1257,6 +1257,14 @@ had dropped every sound the original plays outside settings previews:
 `assistant::cues` ports `deliver` and `_completion_sound`; the QML roots play
 `open`.
 
+**Intended difference (Ken, 19 December):** PipeWire suspends an idle output
+after a few seconds, and waking it drops the start of the next stream. The
+original lost its 0.25 s cue to this on the first open after a pause, on a
+Bluetooth headset and on speakers alike. When `pactl` reports the default sink
+suspended, `sounds::play` now pipes the cue with 0.5 s of leading silence; an
+awake output plays it unchanged. Ken confirmed the first panel click is now
+audible.
+
 ### Panel, tray and floating behavior · 19 December 2026
 
 The reference panel root (`main.qml`, 1,326 lines) was rewritten as a smaller

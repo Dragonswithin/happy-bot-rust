@@ -1,5 +1,12 @@
 //! Play only the installed cue named by the active mascot settings.
 //!
+//! A suspended output (PipeWire sleeps idle sinks after a few seconds) drops
+//! the start of the first stream while it wakes, which swallows a 0.25 s cue
+//! on Bluetooth headsets, HDMI screens and power-saving codecs alike. When
+//! `pactl` reports the default sink suspended, or cannot tell, the cue is
+//! piped to the player with `LEAD_IN` of silence in front; an awake sink plays
+//! the file as is.
+//!
 //! `AUDIO` serializes cues and previews with voice recording: the listener
 //! holds it while it records (`speech::listen`), so `/sound/play` stays quiet
 //! and a preview reports busy meanwhile.
@@ -43,16 +50,63 @@ fn asset(theme: &str, event: &str) -> Option<PathBuf> {
     ));
     roots.iter().filter(|d|d.is_absolute()).map(|d|d.join(format!("plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents/sounds/{theme}/{event}.wav"))).find(|p|p.is_file())
 }
+/// Silence put before a cue while the output wakes, in milliseconds.
+const LEAD_IN: u32 = 500;
+/// Whether the default output is asleep; unknown counts as asleep.
+async fn asleep() -> bool {
+    let (Ok(name), Ok(sinks)) = (
+        process::text("pactl", &["get-default-sink"]).await,
+        process::text("pactl", &["list", "short", "sinks"]).await,
+    ) else {
+        return true;
+    };
+    sinks
+        .lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .find(|f| f.get(1) == Some(&name.trim()))
+        .is_none_or(|f| f.last() == Some(&"SUSPENDED"))
+}
+/// `wav` with `ms` of silence before its samples, for a PCM file holding a
+/// `fmt ` chunk then a `data` chunk, as every bundled cue does.
+fn lead_in(wav: &[u8], ms: u32) -> Option<Vec<u8>> {
+    let u32_at = |i: usize| Some(u32::from_le_bytes(wav.get(i..i + 4)?.try_into().ok()?));
+    if wav.get(..4)? != b"RIFF" || wav.get(8..16)? != b"WAVEfmt " {
+        return None;
+    }
+    let data = 20 + u32_at(16)? as usize;
+    let (rate, align) = (u32_at(24)?, *wav.get(32)? as u32);
+    if wav.get(20..22)? != [1, 0] || wav.get(data..data + 4)? != b"data" || align == 0 {
+        return None;
+    }
+    let samples = wav.get(data + 8..data + 8 + u32_at(data + 4)? as usize)?;
+    let silence = (rate * ms / 1000 * align) as usize;
+    let size = u32::try_from(samples.len() + silence).ok()?;
+    let mut out = wav[..data + 4].to_vec();
+    out[4..8].copy_from_slice(&(data as u32 + size).to_le_bytes());
+    out.extend(size.to_le_bytes());
+    out.resize(out.len() + silence, 0);
+    out.extend(samples);
+    Some(out)
+}
 async fn play(theme: &str, event: &str) -> bool {
     let Some(path) = asset(theme, event) else {
         return false;
     };
+    let padded = match asleep().await {
+        true => std::fs::read(&path).ok().and_then(|w| lead_in(&w, LEAD_IN)),
+        false => None,
+    };
     for player in ["pw-play", "paplay", "aplay"] {
-        if let Ok(mut cmd) = process::command(player)
-            && process::run(cmd.arg(&path), &[], 65536, 4)
-                .await
-                .is_ok_and(|out| out.success)
-        {
+        let Ok(mut cmd) = process::command(player) else {
+            continue;
+        };
+        let played = match &padded {
+            // paplay and aplay read standard input when given no file.
+            Some(wav) if player == "pw-play" => process::run(cmd.arg("-"), wav, 65536, 5).await,
+            Some(wav) => process::run(&mut cmd, wav, 65536, 5).await,
+            None => process::run(cmd.arg(&path), &[], 65536, 4).await,
+        };
+        if played.is_ok_and(|out| out.success) {
             return true;
         }
     }
@@ -125,5 +179,27 @@ mod tests {
         }
         assert!(asset("../pip", "alarm").is_none());
         assert!(asset("pip", "../open").is_none());
+    }
+    #[test]
+    fn lead_in_pads_with_silence() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../desktop/plasmoid/contents/sounds");
+        let wav = std::fs::read(root.join("pip/open.wav")).unwrap();
+        let out = lead_in(&wav, 500).unwrap();
+        // 24 kHz mono 16-bit: half a second is 24000 bytes.
+        assert_eq!(out.len(), wav.len() + 24000);
+        assert_eq!(&out[..4], b"RIFF");
+        assert_eq!(
+            u32::from_le_bytes(out[4..8].try_into().unwrap()) as usize,
+            out.len() - 8
+        );
+        assert_eq!(&out[36..40], b"data");
+        assert_eq!(
+            u32::from_le_bytes(out[40..44].try_into().unwrap()) as usize,
+            out.len() - 44
+        );
+        assert!(out[44..44 + 24000].iter().all(|&b| b == 0));
+        assert_eq!(&out[44 + 24000..], &wav[44..]);
+        assert!(lead_in(b"RIFF\0\0\0\0WAVE", 500).is_none());
     }
 }

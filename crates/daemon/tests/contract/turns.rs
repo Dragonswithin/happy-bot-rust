@@ -447,6 +447,12 @@ fn reminder_cancel_restart_delivery_and_sound_preview() {
     c["ui"] = json!({"event_sounds":{"alarm":{"enabled":true,"theme":"rivet"},"open":{"enabled":false,"theme":"rivet"}}});
     utility(&root, "notify-send", r#"echo "$*" >>notify"#);
     utility(&root, "pw-play", r#"echo "$*" >>played"#);
+    // An awake output, so cues play from their files without a lead-in.
+    utility(
+        &root,
+        "pactl",
+        r#"case "$1" in get-default-sink) echo out;; *) printf '1\tout\tPipeWire\ts16le\tRUNNING\n';; esac"#,
+    );
     let cues = root
         .path()
         .join("data/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents/sounds/rivet");
