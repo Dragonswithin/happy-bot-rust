@@ -1,4 +1,5 @@
-//! Shared MCP listing and invocation for search setup and the chat dispatcher.
+//! Shared MCP listing and invocation for search setup, the chat dispatcher
+//! and the offline library reader (`library/reader.rs`).
 use super::{Backend, Source, http, stdio};
 use crate::linux::{
     Session,
@@ -28,6 +29,17 @@ pub(in crate::linux) async fn invoke(
     server: &ToolServer,
     local_only: bool,
     params: Value,
+) -> Result {
+    invoke_within(server, local_only, params, Duration::from_secs(45)).await
+}
+/// `invoke` with a different limit for a stdio server's whole session, for a
+/// first start that may have to fetch the server's package (the offline
+/// library reader through `uvx`).
+pub(in crate::linux) async fn invoke_within(
+    server: &ToolServer,
+    local_only: bool,
+    params: Value,
+    limit: Duration,
 ) -> Result {
     let _permit = CALLS
         .try_acquire()
@@ -66,7 +78,7 @@ pub(in crate::linux) async fn invoke(
         local_only,
         backend: Backend::Stdio,
     };
-    timeout(Duration::from_secs(45), stdio::call(&source, params))
+    timeout(limit, stdio::call(&source, params))
         .await
         .map_err(|_| Fault::failed("Tool server timed out."))?
         .map_err(Into::into)

@@ -23,7 +23,7 @@ const FILES: &[(&str, &str)] = &[
     ("Windsurf", ".codeium/windsurf/mcp_config.json"),
 ];
 
-pub(super) struct Found {
+pub(in crate::linux) struct Found {
     pub public: Value,
     pub entry: Value,
 }
@@ -101,7 +101,7 @@ fn parse(label: &str, path: &str, name: &str, v: &Value) -> Option<Found> {
         entry: json!({"command":cmd,"args":args,"env":env,"enabled":true,"tools":null,"read_only":false,"approve_each_call":true}),
     })
 }
-pub(super) fn find() -> Vec<Found> {
+pub(in crate::linux) fn find() -> Vec<Found> {
     let home = platform::home();
     let mut result = vec![];
     let mut seen = BTreeSet::new();

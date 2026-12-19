@@ -1,5 +1,11 @@
 //! Launch one short-lived MCP stdio session. The search text is only sent in
 //! a JSON frame. Never launch an unisolated server if the sandbox is missing.
+//!
+//! The sandbox sees the file system read-only with Happy Bot's private roots
+//! replaced by empty read-only directories. The one exception is Happy Bot's
+//! own offline library folder (`<data>/library`, or the legacy `wikipedia`),
+//! which holds only downloaded archives: when a server names it as an
+//! argument, it is bound back read-only so the library reader can open them.
 use super::{MAX_REPLY, Outcome, Problem, initialize, initialized, request, result};
 use happy_bot_core::search::Source;
 use happy_bot_platform::{self as platform, files};
@@ -24,7 +30,19 @@ const FAILED: Problem = Problem::failed(
 const INVALID: Problem =
     Problem::failed("The file index returned an invalid or oversized MCP reply.");
 
-fn sandbox(local_only: bool) -> Outcome<Command> {
+/// The server's arguments that name Happy Bot's own archive folder.
+fn shared(args: &[String]) -> Vec<std::path::PathBuf> {
+    let own: Vec<_> = ["library", "wikipedia"]
+        .iter()
+        .filter_map(|name| platform::data_root().join(name).canonicalize().ok())
+        .collect();
+    args.iter()
+        .filter(|arg| arg.starts_with('/'))
+        .filter_map(|arg| Path::new(arg).canonicalize().ok())
+        .filter(|dir| dir.is_dir() && own.contains(dir))
+        .collect()
+}
+fn sandbox(local_only: bool, shared: &[std::path::PathBuf]) -> Outcome<Command> {
     let executable = ["/usr/bin/bwrap", "/bin/bwrap"]
         .into_iter()
         .find(|path| Path::new(path).is_file())
@@ -74,11 +92,11 @@ fn sandbox(local_only: bool) -> Outcome<Command> {
         if covered.iter().any(|p| path.starts_with(p)) {
             continue;
         }
-        command
-            .arg("--tmpfs")
-            .arg(&path)
-            .arg("--remount-ro")
-            .arg(&path);
+        command.arg("--tmpfs").arg(&path);
+        for dir in shared.iter().filter(|dir| dir.starts_with(&path)) {
+            command.arg("--ro-bind").arg(dir).arg(dir);
+        }
+        command.arg("--remount-ro").arg(&path);
         covered.push(path);
     }
     command.arg("--chdir").arg(platform::home());
@@ -147,9 +165,12 @@ async fn response(from: &mut BufReader<ChildStdout>, id: u32) -> Outcome<Value> 
 
 pub(super) async fn call(source: &Source<'_>, params: Value) -> Outcome<Value> {
     let local_only = source.local_only;
-    let mut command = super::bounded(&super::READS, super::LIMIT, move || sandbox(local_only))
-        .await
-        .map_err(|_| super::TIMEOUT)??;
+    let args = source.server.args.clone();
+    let mut command = super::bounded(&super::READS, super::LIMIT, move || {
+        sandbox(local_only, &shared(&args))
+    })
+    .await
+    .map_err(|_| super::TIMEOUT)??;
     let env_file = environment(&mut command, source)?;
     let mut child = command
         .arg("--")
