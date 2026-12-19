@@ -9,20 +9,20 @@
 //! or `books` (downloads into Happy Bot's archive folder through `queue`).
 //! `apply` gives the reader tool server the folder and saves the `library`
 //! settings. The reader is openzim-mcp `READER_VERSION` in advanced mode, run
-//! from an `openzim-mcp` program on `PATH` or through `uvx`, with its rate
+//! from an `openzim-mcp` program on `PATH` or Happy Bot's private environment, with its rate
 //! limit raised for whole pages (`READER_ENV`), marked read-only and lending
 //! the AI only `AI_TOOLS`. Before the first archive is saved the reader is
 //! started once in the MCP sandbox and asked for a title; if that fails the
-//! settings stay as they were. Unlike the reference, which installs the reader
-//! into its own feature runtime, the Rust daemon asks the user to install
-//! openzim-mcp or uv.
+//! settings stay as they were. Like the reference, a missing reader is
+//! installed into the private feature runtime (`packages`). `adopt_reader`
+//! moves readers the KDE version launched through `uvx` onto that program.
 //!
 //! `remove` stops using one archive (the last turns the library off) and
 //! `turn_off` removes the reader. Files always stay on disk and the message
 //! says where. Every settings change goes through `Profile::change` and then
 //! `schedule::sync`, which keeps the monthly timer in step.
 use super::{catalog, fetch, queue, schedule, shelf};
-use crate::linux::{Session, platform::files, search::mcp, storage};
+use crate::linux::{Session, packages, platform::files, search::mcp, storage};
 use happy_bot_core::schema::{Config, ToolServer};
 use serde_json::{Value, json};
 use std::{
@@ -42,26 +42,36 @@ const AI_TOOLS: [&str; 3] = ["zim_query", "zim_search", "zim_get"];
 const FIRST_START: Duration = Duration::from_secs(240);
 const MAX_PICKS: usize = 60;
 
-/// The tool-server entry that reads the archives in `folders`.
-pub(super) fn reader_entry(folders: &[String], offline: bool) -> Result<Value, String> {
-    let package = format!("openzim-mcp=={READER_VERSION}");
-    let mut args: Vec<String> = vec![];
-    let command = if let Some(installed) = files::program("openzim-mcp") {
-        installed.to_string_lossy().into_owned()
-    } else if files::program("uvx").is_some() {
-        args.extend(["--from".into(), package, "openzim-mcp".into()]);
-        "uvx".into()
-    } else if offline {
-        return Err("The offline reader still needs to be installed. Allow downloads in Privacy, then retry setup.".into());
-    } else {
-        return Err("The offline reader needs openzim-mcp or uv (uvx). Install one of them, then retry setup.".into());
-    };
-    args.extend(["--mode".into(), "advanced".into()]);
+/// The tool-server entry that reads the archives in `folders`. The reader is
+/// `openzim-mcp` from `PATH` or Happy Bot's private environment, installed
+/// there when missing, as the reference `feature_runtime` does. `uvx` is not
+/// used: it needs a writable cache, which the read-only tool sandbox denies.
+pub(super) async fn reader_entry(folders: &[String], offline: bool) -> Result<Value, String> {
+    let command = reader_program(offline).await?;
+    let mut args: Vec<String> = vec!["--mode".into(), "advanced".into()];
     args.extend(folders.iter().cloned());
     let env: BTreeMap<_, _> = READER_ENV.into_iter().collect();
     Ok(
         json!({"command":command,"args":args,"env":env,"enabled":true,"read_only":true,"tools":AI_TOOLS}),
     )
+}
+/// The reader program's path, installing the pinned package when allowed.
+pub(super) async fn reader_program(offline: bool) -> Result<String, String> {
+    let package = format!("openzim-mcp=={READER_VERSION}");
+    let found = tokio::task::spawn_blocking(move || {
+        packages::executable(&package, "openzim-mcp", !offline, offline)
+    })
+    .await
+    .map_err(|_| "The offline reader could not be installed.".to_owned())?;
+    match found {
+        Ok(Some(path)) => Ok(path.to_string_lossy().into_owned()),
+        Ok(None) | Err(_) if offline => Err(
+            "The offline reader still needs to be installed. Allow downloads in Privacy, then retry setup."
+                .into(),
+        ),
+        Ok(None) => Err("The offline reader could not be installed.".into()),
+        Err(e) => Err(e.message),
+    }
 }
 
 /// Start the reader once and look up one title, so nothing broken is saved.
@@ -142,7 +152,7 @@ pub(super) async fn apply(
             .into_iter()
             .chain([folder.clone()]),
     );
-    let entry = reader_entry(&folders, offline)?;
+    let entry = reader_entry(&folders, offline).await?;
     if first {
         let archive = &present.iter().find(|a| &a.book == first_book).unwrap().path;
         test(&entry, archive, offline).await?;
@@ -229,7 +239,7 @@ pub(super) async fn use_choice(
             return Err("Downloads are turned off by Local only.".into());
         }
         // Say now, not after hours of downloading, if the archives could not be read.
-        reader_entry(&[queue[0].folder.to_string_lossy().into_owned()], false)?;
+        reader_entry(&[queue[0].folder.to_string_lossy().into_owned()], false).await?;
         queue::start(s, queue, queue::After::PutInUse { auto_update })?;
         return Ok(
             json!({"ok":true,"started":true,"message":"Downloading… you can close this; it carries on."}),
@@ -410,4 +420,45 @@ pub(super) fn status(s: &Session) -> Value {
         "download_monthly":library.download_monthly,"schedule_error":schedule::error(),
         "updated_elsewhere":if updatable.is_empty() { elsewhere } else { "" },
         "download":queue::snapshot(s)})
+}
+
+/// Readers the reference set up through `uvx` cannot start in the read-only
+/// tool sandbox. Point such an entry at the same pinned version installed in
+/// the private feature runtime, keeping its folders, environment and tools.
+/// Runs at daemon start; Local Only only reuses an existing installation.
+pub(super) async fn adopt_reader(s: &Arc<Session>) {
+    let c = s.settings().value.clone();
+    let name = shelf::settings(&c).server;
+    let Some(entry) = c.tool_servers.get(&name) else {
+        return;
+    };
+    let package = format!("openzim-mcp=={READER_VERSION}");
+    if entry.command != "uvx"
+        || entry.args.get(..3) != Some(&["--from".to_owned(), package, "openzim-mcp".to_owned()])
+    {
+        return;
+    }
+    let program = match reader_program(c.agent.local_only).await {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("The offline reader could not be moved off uvx: {e}");
+            return;
+        }
+    };
+    let rest: Vec<String> = entry.args[3..].to_vec();
+    let saved = s.profile().change(|doc| {
+        let server = &mut doc["tool_servers"][&name];
+        if server["command"] != "uvx" {
+            return Ok(());
+        }
+        server["command"] = program.clone().into();
+        server["args"] = json!(rest);
+        Ok(())
+    });
+    if let Err(e) = saved {
+        eprintln!(
+            "The offline reader could not be moved off uvx: {}",
+            e.message
+        );
+    }
 }

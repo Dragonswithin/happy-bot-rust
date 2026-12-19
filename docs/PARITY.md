@@ -635,3 +635,15 @@ engine) and `record_screen` were checked only by unit tests and code review.
 - `open_notification` falls back to `gio launch` with the notification's
   exact desktop entry. The reference used its fuzzy application matcher,
   which is not ported.
+
+## Offline library reader without uvx · 18 December 2026
+
+The Rust tool sandbox mounts the system read-only, so a reader launched
+through `uvx` could not take uv's cache lock and never started. That
+included the reader the KDE version configured. Library setup now
+uses `openzim-mcp` from `PATH` or Happy Bot's private feature runtime,
+installing the pinned version there like the reference. At startup an
+existing `uvx --from openzim-mcp==3.5.2` entry is pointed at that program
+with its folders, environment and tools unchanged. A contract test covers the
+adoption. The live adoption installs the reader once (unless Local Only)
+and was not exercised before installation.

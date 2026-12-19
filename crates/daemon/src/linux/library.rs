@@ -179,6 +179,7 @@ pub(super) fn saved(before: &Config, after: &Config) {
 
 /// Bring the monthly update timer in step with the settings at startup.
 pub(super) async fn start(s: Arc<Session>) {
+    setup::adopt_reader(&s).await;
     let c = s.settings().value.clone();
     if let Err(e) = schedule::sync(&c).await {
         eprintln!("{e}");

@@ -453,3 +453,56 @@ fn the_monthly_job_runs_without_a_daemon() {
     let (_, current) = run(true);
     assert_eq!(current["action"], "current");
 }
+
+/// A reader the KDE version launched through `uvx` moves onto the private
+/// `openzim-mcp` at daemon start, keeping its folders and environment.
+#[test]
+fn uvx_reader_moves_to_the_private_program() {
+    let root = make_root();
+    let env = root
+        .path()
+        .join("data/happy-bot/features/environments/openzim-mcp==3.5.2");
+    fs::create_dir_all(env.join("bin")).unwrap();
+    for name in ["python", "openzim-mcp"] {
+        let path = env.join("bin").join(name);
+        fs::write(&path, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::write(env.join(".ready"), b"").unwrap();
+    let folder = root.path().join("data/happy-bot/library");
+    fs::create_dir_all(&folder).unwrap();
+    let folder = folder.to_str().unwrap().to_owned();
+    let config = json!({
+        "library":{"folders":[folder],"server":"library"},
+        "tool_servers":{"library":{"command":"uvx",
+            "args":["--from","openzim-mcp==3.5.2","openzim-mcp","--mode","advanced",folder],
+            "env":{"OPENZIM_MCP_RATE_LIMIT__BURST_SIZE":"600"},"read_only":true,
+            "tools":["zim_query","zim_search","zim_get"]}},
+    });
+    fs::write(
+        root.path().join("config/happy-bot/config.json"),
+        config.to_string(),
+    )
+    .unwrap();
+    let d = Daemon::start(root);
+    let path = d.root.path().join("config/happy-bot/config.json");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let entry = loop {
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        if saved["tool_servers"]["library"]["command"] != "uvx" {
+            break saved["tool_servers"]["library"].clone();
+        }
+        assert!(Instant::now() < deadline, "reader was not adopted");
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(
+        entry["command"],
+        env.join("bin/openzim-mcp").to_str().unwrap()
+    );
+    assert_eq!(entry["args"], json!(["--mode", "advanced", folder]));
+    assert_eq!(entry["env"]["OPENZIM_MCP_RATE_LIMIT__BURST_SIZE"], "600");
+    assert_eq!(
+        entry["tools"],
+        json!(["zim_query", "zim_search", "zim_get"])
+    );
+}
