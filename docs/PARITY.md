@@ -451,3 +451,47 @@ multi-gigabyte downloads, the article web view against real pages, the timer
 under a real user manager, chat use of the reader's tools and the wizard's
 guided step. No live profile, archive or unit was touched. Sway is not
 installed, so no Sway check ran.
+
+## Application, software, phone and lookup tools · 18 December 2026
+
+- 30 reference tools now dispatch with the reference schemas, result text,
+  errors and catalogue risk. Apps: `list_applications`, `launch_application`,
+  `open_folder`, `open_terminal`, `open_location`, `default_applications`,
+  `set_default_application`, `list_autostart`, `add_autostart`,
+  `remove_autostart` (danger, to the trash), `verify_app_install`,
+  `refresh_app_menu`, `search_software`, `check_updates`, `recent_updates`,
+  `flatpak_permissions`, `set_flatpak_permission` and `firmware_updates`.
+  Phone: `list_phone_devices`, `ring_phone`, `ping_device`, `send_to_device`,
+  `phone_notifications`, `reply_to_phone_notification` and `send_sms` (both
+  danger, never remembered). Observe: `browser_bookmarks`, `find_place`,
+  `directions`, `weather` and `read_web_page`.
+- Applications come from `happy_bot_platform::applications`, the reference
+  catalogue, separate from the search launcher's. Starts go through the
+  existing detached launcher; files and links through the existing openers,
+  which still refuse private storage, executables and desktop entries.
+- Installed packages are read from pacman, dpkg-query, rpm and Flatpak, each
+  detected independently. Repository search stays pacman, the AUR and
+  Flatpak remotes, as in the reference. Install and removal commands remain
+  text for `run_in_terminal`. No package manager runs in a changing mode.
+  `search_software` returns the reference's shorter user receipt.
+- KDE Connect state and replies use `org.kde.kdeconnect.daemon` on the
+  session bus. Actions use `kdeconnect-cli`.
+- Maps, weather and pages resolve each host and refuse non-global addresses
+  for every hop. They pin the checked addresses and never use a proxy.
+  Service requests never follow a redirect. They are withheld and refused
+  under Local Only. Route and weather cards use the existing QML cards.
+- `refresh_app_menu` schedules the Plasma shell restart for after the turn,
+  as the reference does.
+
+`cargo test --workspace --locked` passes, with 12 new daemon unit tests,
+1 platform test and 5 contract tests. The contract turns use fake host
+programs, a loopback service fixture and a zbus KDE Connect mock on a private
+`dbus-daemon`. `desktop/build.sh`, both `tests/assistant/smoke.sh` runs and
+`tests/plasma/smoke.sh` pass. The Sway part was not run because Sway is not
+installed here. Port status: 86 of 216 tool dispatch names.
+
+Unverified: real KDE Connect devices, a running Plasma shell's menu cache and
+restart, dpkg and rpm hosts, the live Nominatim, router and Open-Meteo, and
+PDF pages. The fixture origin `HAPPY_BOT_TEST_PUBLIC_ORIGIN` exists only in
+debug builds. HTML entity decoding covers numeric and common named
+references, not the full HTML5 table.

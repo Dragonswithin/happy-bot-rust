@@ -4,6 +4,9 @@
 //! and the local calendar month's usage ledger. Each discovery read reflects the current
 //! session. Missing integrations and inaccessible spending records are handled separately.
 //! The UID-derived port is checked for overflow and a broker presence check grants no authority.
+//! `applications` reads the desktop-entry catalogue the assistant's application tools use;
+//! `quick` reads the narrower launcher catalogue for search.
+pub mod applications;
 mod discovery;
 pub mod files;
 pub mod locations;

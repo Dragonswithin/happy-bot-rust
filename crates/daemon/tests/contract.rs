@@ -1075,10 +1075,14 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
     assert_eq!(fs::read(&path).unwrap(), br#"{"history_days":0}"#);
 }
 
+#[path = "contract/app_tools.rs"]
+mod app_tools;
 #[path = "contract/kiwix_fixture.rs"]
 mod kiwix_fixture;
 #[path = "contract/library.rs"]
 mod library;
+#[path = "contract/phone_tools.rs"]
+mod phone_tools;
 #[path = "contract/picture_fixture.rs"]
 mod picture_fixture;
 #[path = "contract/pictures.rs"]

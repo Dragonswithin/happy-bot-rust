@@ -1,5 +1,7 @@
-//! Opt-in, local browser suggestions. Open a private snapshot of the selected
-//! metadata database, never the user's browser through a remote-control interface.
+//! Opt-in, local browser suggestions, and the bookmarks behind the assistant's
+//! `browser_bookmarks` tool (`marked`, read when the user asks, whatever the search toggles).
+//! Open a private snapshot of the selected metadata database, never the user's browser
+//! through a remote-control interface.
 use super::{Session, platform, store, web};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use happy_bot_core::site_identity;
@@ -314,6 +316,18 @@ struct Index {
     pages: Arc<Vec<Page>>,
 }
 static INDEX: Mutex<Option<Index>> = Mutex::new(None);
+/// Every bookmark of every profile as `(title, url, browser)`, for `browser_bookmarks`.
+/// Unlike the search index this ignores the search toggles: the user asked the assistant.
+pub(super) fn marked() -> Vec<(String, String, &'static str)> {
+    let mut pages = Vec::new();
+    for profile in profiles() {
+        profile.load(true, false, 0., &mut pages);
+    }
+    pages
+        .into_iter()
+        .map(|p| (p.title, p.url, p.browser))
+        .collect()
+}
 pub(super) fn forget() {
     if let Ok(mut index) = INDEX.lock() {
         *index = None
