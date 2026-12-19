@@ -266,11 +266,7 @@ AssistantSurface {
     readonly property bool fieldTucked: homeField && !welcome.fieldShown && (welcome.editing || inputText.length === 0)
     // Moving the box loses its focus: give it back where the box is what is typed into (Home, a chat), not on a
     // page with its own fields (Tasks).
-    function restoreComposerFocus() {
-        if (visible && (fieldCard || (conversationVisible && !welcomeVisible))) focusInput()
-    }
-    onFieldCardChanged: if (visible && (fieldCard || (conversationVisible && !welcomeVisible)))
-        Qt.callLater(restoreComposerFocus)
+    onFieldCardChanged: if (visible && (fieldCard || (conversationVisible && !welcomeVisible))) Qt.callLater(view.focusInput)
     readonly property int narrowestHome: Kirigami.Units.gridUnit * 16
     // (Typing does not change it: what the text is shows over the cards, StartMatchPanel.qml.)
     readonly property bool homeFitsWidth: welcomeVisible && !firstRunVisible && !firstRunWizardOpen
