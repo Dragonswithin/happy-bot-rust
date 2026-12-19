@@ -314,6 +314,12 @@ fn pool(devices: &[Value], available: f64, sys: &Path) -> Gpu {
     best
 }
 
+/// The graphics memory one model could use, as the chat setup plans it.
+/// The picture generator sizes its offer with the same pool.
+pub(super) async fn graphics_budget() -> f64 {
+    let gpus = system::readings::graphics().await;
+    pool(&gpus, engine::available(), Path::new("/sys")).available
+}
 fn gib(n: f64) -> f64 {
     (n / GIB * 10.).round() / 10.
 }

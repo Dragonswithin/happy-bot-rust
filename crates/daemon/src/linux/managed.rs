@@ -1,6 +1,12 @@
 //! Recognize an existing Happy Bot helper by its ownership, service marker,
 //! program and configured loopback address. Merely reading status, settings,
 //! or typing a file name never starts a provider.
+//!
+//! `ensure` starts a recognized helper on demand and waits for it to answer:
+//! the local chat engine (`/api/version`), the SearXNG container (`/healthz`)
+//! and the picture generator, whose unit `pictures::unit::server` recognizes in
+//! both the reference's and the Rust daemon's format. The generator answers
+//! `/v1/models` only with the bearer key from the unit's `--api-key-file`.
 use super::{
     api::{Fault, Result},
     network, platform, process, store,
@@ -40,6 +46,12 @@ pub(super) fn setting<'a>(text: &'a str, key: &str) -> Option<&'a str> {
             .strip_prefix('=')
             .map(|v| v.trim_matches('"'))
     })
+}
+/// A unit setting's raw value, quotes kept, for `ExecStart=` parsing.
+pub(super) fn setting_raw<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines()
+        .rev()
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
 }
 pub(super) fn variable<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text.lines()
@@ -94,32 +106,56 @@ pub(super) async fn control(action: &str, name: &str) -> Result<()> {
     process::text("systemctl", &["--user", action, name]).await?;
     Ok(())
 }
-async fn ready(addr: &str, probe: &str) -> bool {
+/// The picture generator's bearer key, read from the file its unit names.
+pub(super) fn picture_key(path: Option<&std::path::Path>) -> Option<String> {
+    let bytes = store::bytes(path?, 4096).ok()??;
+    let key = String::from_utf8(bytes).ok()?.trim().to_owned();
+    (!key.is_empty()).then_some(key)
+}
+pub(super) async fn ready(addr: &str, probe: &str, key: Option<&str>) -> bool {
     let Ok(url) = network::endpoint(&format!("{addr}{probe}")) else {
         return false;
     };
     let Ok(client) = network::client(&url, Duration::from_secs(2)) else {
         return false;
     };
-    let Ok(response) = client.get(url).send().await else {
+    let mut request = client.get(url);
+    if let Some(key) = key {
+        request = request.bearer_auth(key);
+    }
+    let Ok(response) = request.send().await else {
         return false;
     };
     if !response.status().is_success() {
         return false;
     }
-    if probe != "/api/version" {
+    if !matches!(probe, "/api/version" | "/v1/models") {
         return true;
     }
-    network::read(response, 16384)
+    network::read(response, 1024 * 1024)
         .await
         .ok()
         .and_then(|v| serde_json::from_slice::<serde_json::Value>(&v).ok())
-        .is_some_and(|v| v["version"].is_string())
+        .is_some_and(|v| {
+            if probe == "/v1/models" {
+                v["data"].as_array().is_some_and(|d| !d.is_empty())
+            } else {
+                v["version"].is_string()
+            }
+        })
 }
 pub(super) async fn wait(addr: &str, probe: &str) -> Result<()> {
-    let end = Instant::now() + Duration::from_secs(30);
+    wait_with(addr, probe, None, Duration::from_secs(30)).await
+}
+pub(super) async fn wait_with(
+    addr: &str,
+    probe: &str,
+    key: Option<&str>,
+    limit: Duration,
+) -> Result<()> {
+    let end = Instant::now() + limit;
     loop {
-        if ready(addr, probe).await {
+        if ready(addr, probe, key).await {
             return Ok(());
         }
         if Instant::now() >= end {
@@ -144,6 +180,7 @@ pub(super) async fn ensure(service: &str, url: &str) -> Result<()> {
     let origin = endpoint.origin().ascii_serialization();
     let port = endpoint.port().unwrap_or_default();
     let command = setting(&text, "ExecStart").unwrap_or_default();
+    let mut key = None;
     let (lock, probe) = match service {
         CHAT if address(&text).as_deref() == Some(&origin) => (&CHAT_LOCK, "/api/version"),
         WEB if port >= 1024
@@ -152,22 +189,23 @@ pub(super) async fn ensure(service: &str, url: &str) -> Result<()> {
         {
             (&WEB_LOCK, "/healthz")
         }
-        PICTURES
-            if port >= 1024
-                && command.contains("/sd-server")
-                && command.contains(&format!("--port {port} "))
-                && command.contains("--host 127.0.0.1") =>
-        {
-            (&PICTURE_LOCK, "/health")
-        }
+        PICTURES => match super::pictures::unit::server(&text) {
+            Some(server) if server.port == port => {
+                key = picture_key(server.key_file.as_deref());
+                (&PICTURE_LOCK, "/v1/models")
+            }
+            _ => return Ok(()),
+        },
         _ => return Ok(()),
     };
     let _guard = lock.lock().await;
-    if ready(&origin, probe).await {
+    if ready(&origin, probe, key.as_deref()).await {
         return Ok(());
     }
     control("start", service).await?;
-    wait(&origin, probe).await
+    // A picture model may take a while to load on a slow disk.
+    let limit = Duration::from_secs(if service == PICTURES { 60 } else { 30 });
+    wait_with(&origin, probe, key.as_deref(), limit).await
 }
 
 #[cfg(test)]

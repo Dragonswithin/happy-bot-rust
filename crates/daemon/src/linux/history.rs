@@ -1,9 +1,14 @@
 //! Private, version-one conversation archives and the session's turn registry.
 //! Claim, forget and finish are serialized. A cancelled turn that outlives
 //! "clear history" cannot put its old contents back on disk.
+//!
+//! The Conversations routes also list, pin, delete, clear and expire the
+//! start screen's picture sessions (`pictures::sessions`, `kind` "pictures"),
+//! as the reference `conversation_routes.py` does.
 use super::{
     Session, accounting,
     api::{self, Fault, Input, Result},
+    pictures::sessions,
     platform, store,
 };
 mod backup;
@@ -414,7 +419,10 @@ impl Archive {
         self.0.lock().map_err(|_| store::storage())
     }
     pub fn retention(&self, days: i64) -> Result<()> {
-        self.lock()?.prune(days)
+        self.lock()?.prune(days)?;
+        // Picture sessions expire like chats.
+        sessions::prune(u64::try_from(days).unwrap_or(0));
+        Ok(())
     }
     pub fn get(&self, id: &str) -> Result<Chat> {
         self.lock()?.get(id)
@@ -509,14 +517,29 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
     let mut index = s.archive.lock()?;
     let id = r.arg("id");
     let clear = |index: &mut Index| -> Result {
-        let deleted = index.delete(None)?;
+        let mut deleted = index.delete(None)?;
+        let pictures = sessions::delete_all() as u64;
+        deleted["deleted"] = (deleted["deleted"].as_u64().unwrap_or(0) + pictures).into();
         s.monitor.icon.conversation_clear()?;
         Ok(deleted)
     };
     match r.path.as_str() {
-        "/conversations" => Ok(
-            json!({"ok":true,"conversations":index.summaries()?.into_iter().take(200).collect::<Vec<_>>()}),
-        ),
+        "/conversations" => {
+            let mut found = index.summaries()?;
+            found.extend(sessions::summaries());
+            found.sort_by(|a, b| {
+                b["pinned"]
+                    .as_bool()
+                    .cmp(&a["pinned"].as_bool())
+                    .then_with(|| {
+                        b["updated"]
+                            .as_f64()
+                            .partial_cmp(&a["updated"].as_f64())
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+            });
+            Ok(json!({"ok":true,"conversations":found.into_iter().take(200).collect::<Vec<_>>()}))
+        }
         "/conversation" => Ok(index.get(id)?.view()),
         "/cancel" => {
             let active = index.active.get(r.arg("conversation_id"));
@@ -527,7 +550,10 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
         }
         "/conversations/pin" => {
             let pin = r.flag("pinned");
-            let mut chat = index.get(id)?;
+            let mut chat = match index.get(id) {
+                Err(_) if sessions::set_pinned(id, pin) => return Ok(api::ok()),
+                found => found?,
+            };
             chat.pinned = pin;
             if s.settings().value.history_days > 0 {
                 chat.save()?;
@@ -542,7 +568,10 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
         }
         "/conversations/export" => index.export(r),
         "/conversations/delete" if r.flag("all") => clear(&mut index),
-        "/conversations/delete" => index.delete(Some(id)),
+        "/conversations/delete" => match index.delete(Some(id)) {
+            Err(_) if sessions::delete(id) => Ok(json!({"ok":true,"deleted":1})),
+            result => result,
+        },
         "/history/clear" if r.body.as_object().is_some_and(|m| m.len() == 1) => match r.arg("kind")
         {
             "conversations" => clear(&mut index),

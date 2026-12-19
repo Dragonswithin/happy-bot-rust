@@ -189,4 +189,11 @@ The daemon uses both workspace libraries. The CLI reuses platform discovery. The
   nvidia-smi for graphics and journalctl for the previous shutdown reason. Per-drive
   polling uses systemd-run through the system manager and its polkit authorization.
   Package nudges only read existing caches through pacman, apt or dnf.
+- Picture making uses only existing crates. Plasma's `plasma-apply-wallpaperimage`
+  sets a picture or package as the wallpaper, and `qdbus6` runs the Plasma shell
+  script that reads it back or starts a slideshow. `wl-copy` puts a picture on the
+  clipboard. The optional local generator is stable-diffusion.cpp's MIT-licensed
+  `sd-server` and one open model, downloaded only when the user sets it up, at the
+  release, sizes and SHA-256 digests in the bundled `picture_models.json` from
+  Happy Bot KDE. A Vulkan loader and driver select the Vulkan build.
 - Bash, Git, Python 3, D-Bus and the reference `test_session.sh` run the desktop comparisons. Regenerating reference responses requires Python 3.12 or newer. The Qt 6 test runner needs QtTest. The reference smoke also uses jq and the original widget modules. The optional Wayland test needs Sway, swaymsg, wtype and grim. The screenshot check samples the close button only inside the private Sway session. `plocate-build` creates a disposable database when available. Session and index integration tests require bubblewrap and user namespaces. CI uses util-linux `setpriv` for root-owned containers. See [the desktop plan](WAYLAND.md) for manual checks.

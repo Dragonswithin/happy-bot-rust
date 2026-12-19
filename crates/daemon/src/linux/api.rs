@@ -254,6 +254,21 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             super::storage::route(s, &r).await
         }
         ("POST", "/searxng") => super::search::searxng::route(&s, r.arg("action")).await,
+        ("GET", "/pictures" | "/pictures/local" | "/pictures/make" | "/pictures/session")
+        | (
+            "POST",
+            "/pictures"
+            | "/pictures/check"
+            | "/pictures/copy"
+            | "/pictures/delete"
+            | "/pictures/local"
+            | "/pictures/local/remove"
+            | "/pictures/make"
+            | "/pictures/save"
+            | "/pictures/test"
+            | "/pictures/wallpaper",
+        ) => super::pictures::route(s, &r).await,
+        ("POST", "/wallpapers/set") => super::wallpapers::route(&s, &r).await,
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await

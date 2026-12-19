@@ -68,6 +68,10 @@ pub(super) fn registry(
                 args = search_args();
             }
             "research_web" if Source::web(c).is_ok() => (),
+            "make_picture" if super::pictures::offered(c) => {
+                description = super::pictures::description(c);
+            }
+            "set_wallpaper" | "wallpaper_choices" => (),
             "recall" if context::allows_context(c, m) => (),
             "recall" => continue,
             n if basics::NAMES.contains(&n) => (),
@@ -240,6 +244,23 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
                 results = search::web(&turn.session, query, 10).await?;
             }
             Ok(json!(results).to_string().into())
+        }
+        "make_picture" => {
+            let (text, card) = super::pictures::tool(&turn.session, args).await?;
+            Ok(Answer {
+                text,
+                card: Some(card),
+                ..Default::default()
+            })
+        }
+        "set_wallpaper" => Ok(super::wallpapers::set(args).await?.into()),
+        "wallpaper_choices" => {
+            let (text, card) = super::wallpapers::choices(&turn.session, args).await?;
+            Ok(Answer {
+                text,
+                card,
+                ..Default::default()
+            })
         }
         "list_app_tools" | "use_app_tool" => {
             Ok(turn.connected.run(&turn.session, name, args).await?.into())

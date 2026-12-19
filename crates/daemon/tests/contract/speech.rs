@@ -134,6 +134,17 @@ fn launch(root: TempDir, config: Value, mirror: Option<&str>) -> Daemon {
 fn log(d: &Daemon, name: &str) -> String {
     fs::read_to_string(d.root.path().join("log").join(name)).unwrap_or_default()
 }
+/// The fake programs write their logs asynchronously: wait for a line.
+fn logged(d: &Daemon, name: &str, line: &str) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if log(d, name).contains(line) {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
 fn transcriber(texts: &[&str]) -> (String, Seen) {
     let queue = Mutex::new(texts.iter().map(|s| s.to_string()).collect::<VecDeque<_>>());
     serve(Box::new(move |path, _| {
@@ -627,7 +638,11 @@ fn hands_free_listens_converses_and_switches_off() {
         v["job"]["state"] == "done" && v["listening"] == true
     });
     assert_eq!(on["on"], true);
-    assert!(log(&d, "wake").contains("vosk-model-small-en-us-0.15 hey happy bot"));
+    assert!(logged(
+        &d,
+        "wake",
+        "vosk-model-small-en-us-0.15 hey happy bot"
+    ));
 
     // The model answers the one request; the follow-up "stop" ends it.
     let answered = thread::spawn(move || {

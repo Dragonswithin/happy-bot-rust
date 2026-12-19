@@ -1,0 +1,340 @@
+{
+ "schema": 1,
+ "revision": 4,
+ "reviewed_on": "2026-12-07",
+ "server": {
+  "release": "master-1204-682da3a",
+  "builds": {
+   "vulkan": {
+    "file": "sd-master-682da3a-bin-Linux-Ubuntu-26.04-x86_64-vulkan.zip",
+    "bytes": 50894652,
+    "sha256": "df4a88cf81f4c749ec50f67e4d5ba4ded4a66d25793d231236b3375e0fc44a07"
+   },
+   "cpu": {
+    "file": "sd-master-682da3a-bin-Linux-Ubuntu-26.04-x86_64.zip",
+    "bytes": 37685079,
+    "sha256": "1137c49e3e4354eb244109d0b52e4044470722a1ea4fe20b6f7ee40fcee3a89b"
+   }
+  }
+ },
+ "models": [
+  {
+   "id": "sdxs-512",
+   "title": "SDXS-512",
+   "maker": "IDKiro",
+   "about": "A tiny one-step model for computers without a graphics card: small, simple pictures (512 pixels).",
+   "licence": {
+    "name": "CreativeML OpenRAIL++-M",
+    "free": true,
+    "terms": "Free for any use, including commercial, except the harmful uses its licence lists.",
+    "url": "https://huggingface.co/IDKiro/sdxs-512-dreamshaper"
+   },
+   "edits": false,
+   "sizes": [
+    "cpu"
+   ],
+   "recommended": [
+    "cpu"
+   ],
+   "memory_gib": 4,
+   "picture": 512,
+   "steps": 1,
+   "cfg": 1.0,
+   "offload": false,
+   "vae_tiling": false,
+   "files": [
+    {
+     "role": "model",
+     "repo": "akleine/sdxs-512",
+     "path": "sdxs.safetensors",
+     "bytes": 882587118,
+     "sha256": "6cca5bfd11b588cdfb4602018c7e623d24c95fdfdc5ab2d4b9e6978b3186980f"
+    }
+   ]
+  },
+  {
+   "id": "flux2-klein-4b-small",
+   "title": "FLUX.2 [klein] 4B, compact",
+   "maker": "Black Forest Labs",
+   "about": "Makes and changes pictures; a smaller download that keeps parts in main memory (768 pixels).",
+   "licence": {
+    "name": "Apache 2.0",
+    "free": true,
+    "terms": "Free for any use, including commercial.",
+    "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B"
+   },
+   "edits": true,
+   "sizes": [
+    "small"
+   ],
+   "recommended": [
+    "small"
+   ],
+   "memory_gib": 4,
+   "picture": 768,
+   "steps": 4,
+   "cfg": 1.0,
+   "offload": true,
+   "vae_tiling": true,
+   "files": [
+    {
+     "role": "diffusion-model",
+     "repo": "leejet/FLUX.2-klein-4B-GGUF",
+     "path": "flux-2-klein-4b-Q4_0.gguf",
+     "bytes": 2460378560,
+     "sha256": "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4"
+    },
+    {
+     "role": "llm",
+     "repo": "unsloth/Qwen3-4B-GGUF",
+     "path": "Qwen3-4B-Q4_K_M.gguf",
+     "bytes": 2497281312,
+     "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"
+    },
+    {
+     "role": "vae",
+     "repo": "Comfy-Org/Flux-2-Klein-4B",
+     "path": "split_files/vae/flux2-vae.safetensors",
+     "bytes": 336211292,
+     "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+    }
+   ]
+  },
+  {
+   "id": "z-image-turbo-small",
+   "title": "Z-Image-Turbo, compact",
+   "maker": "Alibaba Tongyi",
+   "about": "Fast, photo-like pictures; it cannot change an existing picture. A smaller download (768 pixels).",
+   "licence": {
+    "name": "Apache 2.0",
+    "free": true,
+    "terms": "Free for any use, including commercial.",
+    "url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo"
+   },
+   "edits": false,
+   "sizes": [
+    "small"
+   ],
+   "recommended": [],
+   "memory_gib": 5,
+   "picture": 768,
+   "steps": 8,
+   "cfg": 1.0,
+   "offload": true,
+   "vae_tiling": true,
+   "files": [
+    {
+     "role": "diffusion-model",
+     "repo": "leejet/Z-Image-Turbo-GGUF",
+     "path": "z_image_turbo-Q4_K.gguf",
+     "bytes": 3864250304,
+     "sha256": "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd"
+    },
+    {
+     "role": "llm",
+     "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+     "path": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+     "bytes": 2497281120,
+     "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+    },
+    {
+     "role": "vae",
+     "repo": "Comfy-Org/Z-Image-Turbo",
+     "path": "split_files/vae/ae.safetensors",
+     "bytes": 335304388,
+     "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+    }
+   ]
+  },
+  {
+   "id": "flux2-klein-4b",
+   "title": "FLUX.2 [klein] 4B",
+   "maker": "Black Forest Labs",
+   "about": "Makes and changes pictures; good at following a description and at text in pictures.",
+   "licence": {
+    "name": "Apache 2.0",
+    "free": true,
+    "terms": "Free for any use, including commercial.",
+    "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B"
+   },
+   "edits": true,
+   "sizes": [
+    "middle",
+    "large"
+   ],
+   "recommended": [
+    "middle",
+    "large"
+   ],
+   "memory_gib": 10,
+   "picture": 1024,
+   "steps": 4,
+   "cfg": 1.0,
+   "offload": false,
+   "vae_tiling": false,
+   "files": [
+    {
+     "role": "diffusion-model",
+     "repo": "leejet/FLUX.2-klein-4B-GGUF",
+     "path": "flux-2-klein-4b-Q8_0.gguf",
+     "bytes": 4300629440,
+     "sha256": "0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28"
+    },
+    {
+     "role": "llm",
+     "repo": "unsloth/Qwen3-4B-GGUF",
+     "path": "Qwen3-4B-Q8_0.gguf",
+     "bytes": 4280405792,
+     "sha256": "eed555233267a33c7e8ee31682762cc7751b3f6d224039086e0e846f05fffa5d"
+    },
+    {
+     "role": "vae",
+     "repo": "Comfy-Org/Flux-2-Klein-4B",
+     "path": "split_files/vae/flux2-vae.safetensors",
+     "bytes": 336211292,
+     "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+    }
+   ]
+  },
+  {
+   "id": "z-image-turbo",
+   "title": "Z-Image-Turbo",
+   "maker": "Alibaba Tongyi",
+   "about": "Fast, photo-like pictures; it cannot change an existing picture.",
+   "licence": {
+    "name": "Apache 2.0",
+    "free": true,
+    "terms": "Free for any use, including commercial.",
+    "url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo"
+   },
+   "edits": false,
+   "sizes": [
+    "middle",
+    "large"
+   ],
+   "recommended": [],
+   "memory_gib": 12,
+   "picture": 1024,
+   "steps": 8,
+   "cfg": 1.0,
+   "offload": false,
+   "vae_tiling": false,
+   "files": [
+    {
+     "role": "diffusion-model",
+     "repo": "leejet/Z-Image-Turbo-GGUF",
+     "path": "z_image_turbo-Q8_0.gguf",
+     "bytes": 6577440704,
+     "sha256": "df1c5baa86d1398c979495a6072dbcee79444fdb884a2445582ba0769c44e9a1"
+    },
+    {
+     "role": "llm",
+     "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+     "path": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+     "bytes": 2497281120,
+     "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+    },
+    {
+     "role": "vae",
+     "repo": "Comfy-Org/Z-Image-Turbo",
+     "path": "split_files/vae/ae.safetensors",
+     "bytes": 335304388,
+     "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+    }
+   ]
+  },
+  {
+   "id": "ernie-image-turbo",
+   "title": "ERNIE-Image-Turbo",
+   "maker": "Baidu",
+   "about": "Detailed, photo-like pictures, but it does not know many places by name and often adds lettering; it cannot change an existing picture.",
+   "licence": {
+    "name": "Apache 2.0",
+    "free": true,
+    "terms": "Free for any use, including commercial.",
+    "url": "https://huggingface.co/baidu/ERNIE-Image-Turbo"
+   },
+   "edits": false,
+   "sizes": [
+    "large"
+   ],
+   "recommended": [],
+   "memory_gib": 16,
+   "picture": 1024,
+   "steps": 8,
+   "cfg": 1.0,
+   "offload": false,
+   "vae_tiling": false,
+   "files": [
+    {
+     "role": "diffusion-model",
+     "repo": "unsloth/ERNIE-Image-Turbo-GGUF",
+     "path": "ernie-image-turbo-Q8_0.gguf",
+     "bytes": 8694907584,
+     "sha256": "c90af9c9a2cf6f7d0404c3fb17e84391c59b240362284f702168f8d71cfeba5d"
+    },
+    {
+     "role": "llm",
+     "repo": "unsloth/Ministral-3-3B-Instruct-2512-GGUF",
+     "path": "Ministral-3-3B-Instruct-2512-Q8_0.gguf",
+     "bytes": 3651679520,
+     "sha256": "920163471715241a9d99367d507e2ad94d1ebc34d0d169d25e5d97a49ec72556"
+    },
+    {
+     "role": "vae",
+     "repo": "Comfy-Org/ERNIE-Image",
+     "path": "vae/flux2-vae.safetensors",
+     "bytes": 336213556,
+     "sha256": "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5"
+    }
+   ],
+   "no_text_hint": false
+  },
+  {
+   "id": "flux2-klein-9b",
+   "title": "FLUX.2 [klein] 9B",
+   "maker": "Black Forest Labs",
+   "about": "The larger klein: better pictures and changes to pictures than the 4B.",
+   "licence": {
+    "name": "FLUX Non-Commercial License",
+    "free": false,
+    "terms": "The model may be used only for personal and other non-commercial purposes; the pictures it makes may be used for anything.",
+    "url": "https://github.com/black-forest-labs/flux2/blob/main/model_licenses/LICENSE-FLUX-NON-COMMERICAL"
+   },
+   "edits": true,
+   "sizes": [
+    "large"
+   ],
+   "recommended": [],
+   "memory_gib": 22,
+   "picture": 1024,
+   "steps": 4,
+   "cfg": 1.0,
+   "offload": false,
+   "vae_tiling": false,
+   "files": [
+    {
+     "role": "diffusion-model",
+     "repo": "leejet/FLUX.2-klein-9B-GGUF",
+     "path": "flux-2-klein-9b-Q8_0.gguf",
+     "bytes": 9978284192,
+     "sha256": "67ca777c7aa2d6a0d63d4a7564f823c63af88e9688643df727e1867789062982"
+    },
+    {
+     "role": "llm",
+     "repo": "unsloth/Qwen3-8B-GGUF",
+     "path": "Qwen3-8B-Q8_0.gguf",
+     "bytes": 8709519168,
+     "sha256": "0cfbf745760f07a76ddeb358dd025a27f2e11d1ca9c9a4169a373d52990fe86e"
+    },
+    {
+     "role": "vae",
+     "repo": "Comfy-Org/Flux-2-Klein-4B",
+     "path": "split_files/vae/flux2-vae.safetensors",
+     "bytes": 336211292,
+     "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+    }
+   ]
+  }
+ ]
+}
