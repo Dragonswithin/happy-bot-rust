@@ -344,7 +344,7 @@ KDE `conversation_archive.py`, `conversation.py`, `settings.py`, `feature_locati
 
 ### R14 · P2 · Green tests currently overstate the scope of compatibility
 
-The [GitLab jobs](../.gitlab-ci.yml) run formatting, Clippy, Linux tests and a Windows target check.
+The [GitHub workflow](../.github/workflows/check.yml) and the matching [GitLab jobs](../.gitlab-ci.yml) run formatting, Clippy, Linux tests and a Windows target check.
 No job regenerates the Python comparison, builds an installable artifact, runs the Plasma script,
 launches the actual app or exercises another desktop. [contract.rs:158–233](../crates/daemon/tests/contract.rs)
 adjusts fields between two generations of fixtures. All 12 historical file hashes now match the

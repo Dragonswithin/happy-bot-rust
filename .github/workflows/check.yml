@@ -1,0 +1,60 @@
+# Workspace and desktop checks for every push and pull request.
+#
+# Mirrors .gitlab-ci.yml so both remotes run the same gate: formatting,
+# Clippy with warnings denied, the Rust tests and builds, the portable
+# Wayland desktop suite on Debian, the Plasma suite on Fedora and a Windows
+# compile check. tests/ci-desktop.sh clones the pinned KDE reference and runs
+# the desktop suites as an unprivileged user inside each container.
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: rust:1.99-trixie
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --locked
+      - name: Desktop dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            cmake python3 git dbus-daemon procps util-linux plocate sway wtype grim fonts-dejavu-core fontconfig \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-wayland qt6-qpa-plugins libqt6svg6 \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-dialogs qml6-module-qtquick-shapes breeze-icon-theme \
+            qml6-module-qtquick-nativestyle qml6-module-qtquick-templates qml6-module-qtquick-window \
+            qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtqml-models qml6-module-qttest
+      - run: desktop/build.sh
+      - run: tests/ci-desktop.sh wayland
+  plasma:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:44
+    steps:
+      - name: Dependencies
+        run: |
+          dnf -y --setopt=install_weak_deps=False install \
+            rust cargo gcc gcc-c++ make cmake perl-core pkgconf-pkg-config \
+            python3 git-core procps-ng util-linux-core findutils diffutils dbus-daemon jq \
+            qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland qt6-qtsvg \
+            libplasma plasma5support layer-shell-qt kf6-kirigami kf6-ksvg kf6-kcmutils \
+            kf6-kdeclarative breeze-icon-theme dejavu-sans-fonts fontconfig
+      - uses: actions/checkout@v4
+      - run: cargo build --workspace --locked
+      - run: desktop/build.sh
+      - run: tests/ci-desktop.sh plasma
+  windows-compile:
+    runs-on: ubuntu-latest
+    container: rust:1.99-trixie
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: cargo check --workspace --locked --target x86_64-pc-windows-gnu
