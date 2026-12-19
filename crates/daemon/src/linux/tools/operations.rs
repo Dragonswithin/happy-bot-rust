@@ -91,7 +91,9 @@ pub(super) async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<
         "delegate_to_model" => {
             let target = required(args, "model")?.to_owned();
             Ok(Answer {
-                text: format!("Continue this request with {target}."),
+                text: format!(
+                    "The router handed this request to {target}. Continue from the conversation. If the user asked you for an independent check, check the source yourself and report what you find."
+                ),
                 delegate: Some(target),
                 ..Default::default()
             })

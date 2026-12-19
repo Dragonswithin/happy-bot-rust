@@ -28,6 +28,8 @@ pub(super) struct Reply {
     pub message: Value,
     pub usage: Usage,
     pub truncated: bool,
+    /// The provider's stop reason; empty when it sent none.
+    pub stop: String,
 }
 
 fn request(
@@ -146,7 +148,28 @@ impl Sink for () {
         Ok(())
     }
 }
+/// One request whose reply must hold an answer or valid tool calls.
 pub(super) async fn complete(
+    model: &Model,
+    messages: &[Value],
+    tools: &[Value],
+    emit: &mut impl Sink,
+) -> Result<Reply> {
+    let reply = converse(model, messages, tools, emit).await?;
+    let calls = reply.message["tool_calls"].as_array();
+    if calls.is_some_and(|c| c.iter().any(|c| c.get("arguments_error").is_some())) {
+        return Err(Fault::invalid("The model supplied invalid tool arguments."));
+    }
+    if calls.is_none() && reply.message["text"].as_str().is_none_or(str::is_empty) {
+        return Err(Fault::failed(
+            "The model returned no answer. Try another model or adjust its reply limit.",
+        ));
+    }
+    Ok(reply)
+}
+/// One chat request: an empty reply and calls with unreadable arguments
+/// (`arguments_error`) are returned for the agent loop to handle.
+pub(super) async fn converse(
     model: &Model,
     messages: &[Value],
     tools: &[Value],

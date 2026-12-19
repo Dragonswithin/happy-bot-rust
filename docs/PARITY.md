@@ -1135,3 +1135,45 @@ the reference prefix. On the Native profile, the system message is identical
 to the original's except for the temporary home path. The estimate matches
 for a hosted model once `list_app_tools` is counted; that tool is still
 missing from the port (see the next steps).
+
+### The model chain and the tool loop · 19 December 2026
+
+An audit of the ask turn against `ask_stream.py` and `agent_loop.py` found
+the port had rewritten most model- and user-visible behavior. Now ported:
+
+- **Model choice** (`assistant::chain::usable`, `core::Config::rank`):
+  - the reference reasons for skipped models, sent as "Skipped … ." notices;
+  - the reference error when none is left;
+  - an unknown model name is refused;
+  - pictures need a vision model;
+  - Help screenshots keep to models that may see them;
+  - ranking by input size, picture results and the router's vision.
+- **Fallback** (`Turn::run`):
+  - a model that is not last holds any error from before it showed work;
+  - without a router, a `hand_over_long` model passes on after four steps;
+  - the reference notices for falling back, delegating and handing over;
+  - the busy-engine notice;
+  - the `local_engine_stuck` card with the engine's words.
+- **Delegation:** `delegate_to_model` has the reference description, choices
+  and result.
+- **Tool loop** (`Turn::attempt`, `tools::dispatch`):
+  - an empty reply is retried once, with a report-only retry when something
+    already ran, then ends as `no_answer`;
+  - when the steps run out, one closing request asks for a report, and it is
+    not stored in history;
+  - the third identical call in a row is skipped with the reference texts,
+    `reason` and `repeat_count`;
+  - a repeated danger step that already succeeded is not run;
+  - malformed arguments go back to the model as the call's result;
+  - the separate-call text matches the reference;
+  - the answer-buttons reminder is given once;
+  - a withheld approval skips the remaining calls, ends `answered` with the
+    reference explanation and records `declined`;
+  - repeating only a warned step ends `no_answer`;
+  - hosted models read redacted tool results;
+  - an unknown tool lists the available ones.
+- **Answer buttons:** their texts match `tools/choices.py`.
+
+One addition remains deliberately: when a chat that began on a private model
+falls back to a hosted one, Rust asks before sending (`switch_to_hosted_model`).
+The reference sends without asking.

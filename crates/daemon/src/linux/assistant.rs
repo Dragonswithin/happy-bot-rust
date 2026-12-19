@@ -1,7 +1,13 @@
-//! Each explicit ask owns a bounded event queue. Closing the client, cancelling a
-//! chat or clearing its history interrupts provider I/O and pending approvals.
-//! A request opened from an application stores the `app_facts` background note
-//! on the user's message and carries the chosen Help screenshot for one turn.
+//! `POST /ask`: one chat turn (`ask_stream.stream_ask`). `serve` checks the
+//! request in the reference order (message, models, project folder,
+//! attachments), stores the user's message and runs the turn; `assistant::chain`
+//! chooses and runs the models, `context` builds each request and
+//! `tools::dispatch` runs the calls. Each ask owns a bounded event queue.
+//! Closing the client, cancelling a chat or clearing its history drops the
+//! turn, interrupting provider I/O and pending approvals, and calls left
+//! without results are closed as not run. A request opened from an
+//! application stores the `app_facts` background note on the user's message
+//! and carries the chosen Help screenshot for one turn.
 use super::{
     Session, accounting,
     api::{self, Fault, Input, Result},
@@ -12,15 +18,12 @@ use super::{
     tools,
 };
 use axum::{body::Body, http::Response};
-use happy_bot_core::schema::{Config, Model};
+use happy_bot_core::schema::Model;
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    convert::Infallible,
-    sync::Arc,
-    time::Instant,
-};
+use std::{collections::BTreeSet, convert::Infallible, sync::Arc, time::Instant};
 use tokio::sync::mpsc;
+
+mod chain;
 
 /// A request is cut to this many characters (`ask_stream.MAX_MESSAGE_CHARS`).
 const MAX_MESSAGE_CHARS: usize = 20000;
@@ -32,7 +35,13 @@ async fn send(tx: &Events, event: &Value) -> Result<()> {
         .await
         .map_err(|_| Fault::new("cancelled", "The client disconnected."))
 }
+/// What the chat says when Happy Bot's own engine got stuck; the panel adds
+/// the restart button and shows the engine's words as `detail`.
+const STUCK_ENGINE: &str = "Happy Bot's local model got stuck and stopped in the middle of the reply. Restart it, then send your request again.";
 fn error(e: Fault, name: &str) -> Value {
+    if e.code == "local_engine_stuck" {
+        return json!({"type":"error","code":e.code,"message":STUCK_ENGINE,"detail":e.message,"model":name});
+    }
     json!({"type":"error","code":e.code,"message":e.message,"model":name})
 }
 
@@ -52,9 +61,18 @@ pub(super) struct Turn {
     model: String,
     pub connected: tools::Connected,
     pub actions: Vec<Value>,
-    pub repeats: BTreeMap<String, usize>,
-    pub completed: BTreeSet<String>,
+    /// Identical consecutive calls, counted across the models of a turn.
+    pub repeats: tools::Repeats,
+    /// `name:arguments` of each change that succeeded in this turn.
+    pub succeeded: BTreeSet<String>,
+    /// The answering model has written visible text in its attempt.
     pub answered: bool,
+    /// The buttons-without-an-answer reminder was given in this attempt.
+    pub asked_for_answer: bool,
+    /// The answering model is hosted, so tool results are redacted.
+    pub redact: bool,
+    /// The answering model showed it is working (thinking, text or a call).
+    progressed: bool,
     usage: Usage,
     requests: usize,
     cost: f64,
@@ -64,21 +82,6 @@ pub(super) enum Next {
     Continue,
     Finish(&'static str),
     Delegate(String),
-}
-fn eligible(name: &str, m: &Model, c: &Config, vision: bool) -> Result<()> {
-    if c.agent.local_only && !m.private() {
-        return Err(Fault::new(
-            "local_only",
-            "Hosted models are turned off by Local Only.",
-        ));
-    }
-    if vision && !m.vision {
-        return Err(Fault::new(
-            "attachment",
-            "Choose a model with vision or remove the image.",
-        ));
-    }
-    accounting::check(name, m)
 }
 impl provider::Sink for Turn {
     async fn fragment(&mut self, event: Value) -> Result<()> {
@@ -101,8 +104,11 @@ impl Turn {
             connected: Default::default(),
             actions: vec![],
             repeats: Default::default(),
-            completed: Default::default(),
+            succeeded: Default::default(),
             answered: false,
+            asked_for_answer: false,
+            redact: false,
+            progressed: false,
             usage: Usage::default(),
             requests: 0,
             cost: 0.,
@@ -120,8 +126,12 @@ impl Turn {
     }
 
     pub async fn emit(&mut self, event: Value) -> Result<()> {
-        if event["type"] == "text_delta" {
-            self.answered = true;
+        if matches!(
+            event["type"].as_str(),
+            Some("thinking" | "text_delta" | "tool_call")
+        ) && event["origin"] != "application"
+        {
+            self.progressed = true;
         }
         self.chat.record(event.clone());
         send(&self.tx, &event).await
@@ -139,7 +149,16 @@ impl Turn {
             .unwrap_or_default();
         json!({"type":"done","stop":stop,"model":self.model,"model_id":model,"actions":self.actions,"usage":usage,"cost":self.cost,"charges":self.charges})
     }
-    async fn request(&mut self, m: &Model, specs: &[Value]) -> Result<Vec<Value>> {
+    /// One model request for the answering model. `hint` is added to the
+    /// system message for this request only; `closing` asks, without tools,
+    /// for a report once the steps are used up (`agent_loop.STEP_LIMIT_HINT`).
+    async fn request(
+        &mut self,
+        m: &Model,
+        specs: &[Value],
+        hint: &str,
+        closing: Option<&str>,
+    ) -> Result<provider::Reply> {
         let name = self.model.clone();
         let c = &self.session.settings().value;
         if !c.models.get(&name).is_some_and(|current| {
@@ -153,7 +172,7 @@ impl Turn {
                 "Model settings changed during this request. Please try again.",
             ));
         }
-        eligible(&name, &c.models[&name], c, !self.files.images.is_empty())?;
+        accounting::check(&name, &c.models[&name])?;
         let more = context::Additions {
             walkthrough: self.walkthrough,
             router: self.router,
@@ -162,7 +181,7 @@ impl Turn {
                 .as_deref()
                 .map(|from| (name.as_str(), from)),
         };
-        let (messages, mut meter) = context::prepare(
+        let (mut messages, mut meter) = context::prepare(
             &self.session,
             Some(&self.chat),
             m,
@@ -170,12 +189,27 @@ impl Turn {
             &self.files,
             &more,
         )?;
-        meter["model"] = name.clone().into();
-        self.emit(meter).await?;
-        let response = provider::complete(m, &messages, specs, self).await?;
+        if !hint.is_empty()
+            && let Value::String(system) = &mut messages[0]["text"]
+        {
+            system.push_str("\n\n");
+            system.push_str(hint);
+        }
+        if let Some(closing) = closing {
+            messages.push(json!({"role":"user","text":closing}));
+        } else {
+            meter["model"] = name.clone().into();
+            self.emit(meter.clone()).await?;
+        }
+        let response = provider::converse(m, &messages, specs, self).await?;
         self.requests += 1;
         self.usage += response.usage;
         let usage = response.usage;
+        if closing.is_none() && usage.input_tokens > 0 {
+            meter["used"] = usage.input_tokens.into();
+            meter["estimated"] = false.into();
+            self.emit(meter).await?;
+        }
         let alias = name.clone();
         let model = m.clone();
         let recorded =
@@ -192,132 +226,10 @@ impl Turn {
         self.cost += cost;
         self.charges
             .push(json!({"model":name,"model_id":m.model,"cost":cost,"usage":usage}));
-        let calls = response.message["tool_calls"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        self.chat.messages.push(response.message);
-        if response.truncated {
-            self.emit(
-                json!({"type":"notice","message":"The reply reached this model’s output limit."}),
-            )
-            .await?;
-        }
-        Ok(calls)
-    }
-    async fn run(&mut self, mut chain: Vec<String>, skipped: Vec<String>) -> Result<Value> {
-        let settings = self.session.settings();
-        let config = &settings.value;
-        self.connected = tools::Connected::load(&self.session, self.dry).await;
-        let mut attempts = 0;
-        let mut private_turn = self.chat.model.is_empty()
-            && config
-                .ranked()
-                .first()
-                .is_some_and(|name| config.models[*name].private());
-        while !chain.is_empty() {
-            let name = chain.remove(0);
-            self.model = name.clone();
-            let m = &config.models[&name];
-            let router = m.chat_router && self.chat.model.is_empty() && !chain.is_empty();
-            let candidates = if router { &chain[..] } else { &[] };
-            self.router = router;
-            let mut specs = tools::registry(config, m, self.buttons, self.dry, candidates);
-            self.connected.extend(&mut specs);
-            if attempts == 0 {
-                self.emit(json!({"type":"start","conversation_id":self.chat.id,"title":self.chat.title,"created":self.chat.created,"model":name,"tools":specs.iter().map(|s|&s["name"]).collect::<Vec<_>>(),"warnings":self.connected.warnings})).await?;
-                for reason in &skipped {
-                    self.emit(json!({"type":"notice","message":reason})).await?;
-                }
-            }
-            // A timeout, capability mismatch or routing tool must not silently
-            // move a private transcript or its attachments to a hosted model.
-            if private_turn && !m.private() {
-                let request = json!({"name":"switch_to_hosted_model","id":super::store::random_id()?,
-                    "arguments":{"model":name,"attachments":self.files.previews.len()}});
-                let detail = format!(
-                    "Send this conversation and its attachments to {name}, a hosted model? Usage charges may apply."
-                );
-                super::permissions::check(self, &request, "change", &detail, true).await?;
-            }
-            private_turn = m.private();
-            attempts += 1;
-            let mut step = 0;
-            let reason = loop {
-                if step >= config.agent.max_steps {
-                    self.chat.messages.push(json!({"role":"user","text":"The action limit has been reached. Summarize what was done and what remains. Do not request more tools."}));
-                    self.request(m, &[]).await?;
-                    return Ok(self.done("step_limit"));
-                }
-                let before = self.answered;
-                let calls = match self.request(m, &specs).await {
-                    Ok(calls) => calls,
-                    Err(e)
-                        if !chain.is_empty()
-                            && step == 0
-                            && !self.answered
-                            && !before
-                            && matches!(
-                                e.code,
-                                "timeout" | "unavailable" | "provider" | "failed" | "budget"
-                            ) =>
-                    {
-                        self.delegated_from = None;
-                        break format!("{name} did not answer. {}", e.message);
-                    }
-                    Err(e) => return Err(e),
-                };
-                step += 1;
-                if calls.is_empty() {
-                    return Ok(self.done("answered"));
-                }
-                match tools::dispatch(self, &specs, &calls).await? {
-                    Next::Finish(stop) => return Ok(self.done(stop)),
-                    Next::Delegate(target) => {
-                        chain.sort_by_key(|n| n != &target);
-                        self.delegated_from = Some(name.clone());
-                        break format!("{name} delegated this request.");
-                    }
-                    Next::Continue => (),
-                }
-                if m.hand_over_long && step >= 4 && !chain.is_empty() && !router {
-                    self.delegated_from = None;
-                    break format!("{name} handed this request on after {step} steps.");
-                }
-            };
-            self.emit(json!({"type":"notice","next_model":chain[0],"message":format!("{} {} will continue.",reason,chain[0])})).await?;
-        }
-        Err(Fault::new("not_configured", "Choose a model in Setup."))
+        Ok(response)
     }
 }
 
-fn available(c: &Config, chosen: &str, vision: bool) -> Result<(Vec<String>, Vec<String>)> {
-    let names = if chosen.is_empty() {
-        c.ranked()
-    } else {
-        vec![chosen]
-    };
-    let mut chain = vec![];
-    let mut skipped = vec![];
-    let mut issue = Fault::new("not_configured", "No AI model is set up yet.");
-    for name in names {
-        let m = c
-            .models
-            .get(name)
-            .ok_or_else(|| Fault::invalid("Choose an AI from your configured models."))?;
-        match eligible(name, m, c, vision) {
-            Ok(()) => chain.push(name.to_owned()),
-            Err(e) => {
-                skipped.push(format!("Skipped {name}. {}", e.message));
-                issue = e;
-            }
-        }
-    }
-    if chain.is_empty() {
-        return Err(issue);
-    }
-    Ok((chain, skipped))
-}
 async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     let started = Instant::now();
     let mut message = r
@@ -336,6 +248,8 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
             .collect();
     }
     let config = &session.settings().value;
+    let chosen = r.arg("model").to_owned();
+    let (mut chain, skipped) = chain::usable(config, &chosen)?;
     let workspace = if let Some(path) = r.body.get("workspace") {
         if config
             .agent
@@ -343,8 +257,8 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
             .iter()
             .any(|g| g == "files")
         {
-            return Err(Fault::denied(
-                "Project folders are disabled with file tools.",
+            return Err(Fault::invalid(
+                "Project folders are turned off with file tools.",
             ));
         }
         Some(tools::workspace(path.as_str().unwrap_or_default())?)
@@ -362,8 +276,15 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
             "An attachment changed after preview. Remove it and attach it again.",
         ));
     }
-    let chosen = r.arg("model").to_owned();
-    let (chain, skipped) = available(config, &chosen, !files.images.is_empty())?;
+    if !files.images.is_empty() {
+        chain.retain(|name| config.models[name].vision);
+        if chain.is_empty() {
+            return Err(Fault::new(
+                "attachment",
+                "Choose a model with vision or remove the image.",
+            ));
+        }
+    }
     let owner = session.clone();
     let id = r.arg("conversation_id").to_owned();
     let ephemeral = r.flag("ephemeral");
@@ -373,7 +294,7 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     if let Some(workspace) = workspace {
         chat.workspace = workspace;
     }
-    chat.model = chosen;
+    chat.model = chosen.clone();
     let mut entry = json!({"role":"user","text":message,"sent":super::store::now()});
     let note =
         super::app_facts::background_note(&r.body["about_window"], r.flag("full_context")).await;
@@ -381,13 +302,21 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
         entry["context"] = note.into();
     }
     chat.messages.push(entry);
+    let help = super::app_facts::help_image(&r.body);
+    // A Help request with its screenshot goes to models that may see it.
+    if chosen.is_empty() && help.is_some() {
+        let seeing = super::screenshots::context_models(config, true);
+        if chain.iter().any(|n| seeing.contains(n)) {
+            chain.retain(|n| seeing.contains(n));
+        }
+    }
     let mut turn = Turn::new(session.clone(), chat, tx.clone(), chain[0].clone());
     turn.buttons = r.flag("buttons");
     turn.dry = r.flag("dry_run");
     turn.walkthrough = r.flag("walkthrough");
     turn.files = files;
     if config.agent.app_context != happy_bot_core::schema::ContextPolicy::Off {
-        turn.files.help_image = super::app_facts::help_image(&r.body);
+        turn.files.help_image = help;
     }
     let terminal = tokio::select! {
         biased;
@@ -447,7 +376,19 @@ fn close_pending(chat: &mut Chat) {
     if chat.messages[index]["role"] != "assistant" {
         return;
     }
-    let missing=chat.messages[index]["tool_calls"].as_array().into_iter().flatten().filter(|c|!chat.messages[index+1..].iter().any(|m|m["tool_call_id"]==c["id"])).map(|c|json!({"role":"tool","text":"Interrupted. Check the state before trying again.","tool_call_id":c["id"]})).collect::<Vec<_>>();
+    let missing = chat.messages[index]["tool_calls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| {
+            !chat.messages[index + 1..]
+                .iter()
+                .any(|m| m["tool_call_id"] == c["id"])
+        })
+        .map(
+            |c| json!({"role":"tool","text":"Not run: the user cancelled.","tool_call_id":c["id"]}),
+        )
+        .collect::<Vec<_>>();
     chat.messages.extend(missing);
 }
 fn events(session: Arc<Session>, r: Input) -> mpsc::Receiver<Value> {

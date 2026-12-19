@@ -71,9 +71,9 @@ mod workspace;
 use super::{
     api::{Fault, Result},
     assistant::{Next, Turn},
-    attachments, context, permissions, search,
+    attachments, context, permissions, redaction, search,
 };
-pub(super) use approval::{dispatch, serve};
+pub(super) use approval::{Repeats, dispatch, serve};
 pub(super) use connected::{Connected, alias as bridged_name};
 pub(super) use desktop::undo as undo_desktop;
 pub(super) use gui::window_controls;
@@ -130,11 +130,13 @@ pub(super) fn registry(
             n if super::system_tools::NAMES.contains(&n) => (),
             "ask_user" | "suggest_next" if buttons && !dry => (),
             "delegate_to_model" if !candidates.is_empty() && !dry => {
-                args["properties"]["model"]["enum"] = json!(candidates);
-                let names=candidates.iter().map(|n|json!({"name":n,"best_for":c.models[n].routing_hint,"vision":c.models[n].vision,"private_service":c.models[n].private()})).collect::<Vec<_>>();
+                let mut sorted = candidates.to_vec();
+                sorted.sort();
+                sorted.dedup();
+                args["properties"]["model"]["enum"] = json!(sorted);
                 description = format!(
-                    "Hand this request to another configured model. Call alone. Choices: {}",
-                    json!(names)
+                    "Hand the conversation to another configured model. Call this tool on its own. Honor any requested model or location; if none matches, tell the user. Available models: {}",
+                    delegate_choices(c, &sorted)
                 );
             }
             "index__search" if Source::files(c).is_ok() => {
@@ -171,6 +173,37 @@ pub(super) fn registry(
         items.push(json!({"name":alias,"description":description,"parameters":args}));
     }
     items
+}
+/// The candidates as the reference describes them to the router, keys in its
+/// order (`ask_stream._delegate_tool`).
+fn delegate_choices(c: &Config, names: &[String]) -> String {
+    let rows = names
+        .iter()
+        .map(|n| {
+            let m = &c.models[n];
+            let tools = json!(m.routing_profile.tools.unwrap_or_default());
+            let fields = [
+                ("name", json!(n)),
+                ("model", json!(m.model)),
+                ("best_for", json!(m.routing_hint)),
+                ("vision", json!(m.vision)),
+                ("context_tokens", json!(m.context_window)),
+                ("tools", tools),
+                (
+                    "on_this_computer",
+                    json!(happy_bot_core::loopback(&m.base_url)),
+                ),
+                ("private_service", json!(m.private())),
+            ];
+            let body = fields
+                .iter()
+                .map(|(k, v)| format!("{}: {}", json!(k), context::python_json(v)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{{{body}}}")
+        })
+        .collect::<Vec<_>>();
+    format!("[{}]", rows.join(", "))
 }
 fn search_args() -> Value {
     json!({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"]})

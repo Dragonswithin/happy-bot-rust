@@ -4,7 +4,7 @@
 mod accounting;
 pub use accounting::MonthlyCosts;
 mod models;
-pub use models::loopback;
+pub use models::{Need, loopback};
 pub mod schema;
 pub mod search;
 mod settings;

@@ -165,6 +165,37 @@ impl Drop for Daemon {
         let _ = self.child.wait();
     }
 }
+/// The next connection to a mock model that is not the daemon's busy probe
+/// (`GET /slots`), which is answered 404 like a server without slots.
+fn model_connection(listener: &std::net::TcpListener, limit: Duration) -> std::net::TcpStream {
+    use std::io::Write as _;
+    listener.set_nonblocking(true).unwrap();
+    let start = Instant::now();
+    loop {
+        if let Ok((mut stream, _)) = listener.accept() {
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut head = [0u8; 10];
+            for _ in 0..200 {
+                if stream.peek(&mut head).is_ok_and(|n| n >= head.len()) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if &head == b"GET /slots" {
+                let _ = stream.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+                continue;
+            }
+            return stream;
+        }
+        assert!(start.elapsed() < limit, "no model request");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
 fn make_root() -> TempDir {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join("config/happy-bot")).unwrap();

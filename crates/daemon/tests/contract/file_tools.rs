@@ -107,7 +107,7 @@ fn create_text_refuses_silent_replacement_and_undoes() {
             .unwrap()
             .starts_with("replaces the contents of the existing file")
     );
-    assert_eq!(stream.last().unwrap()["stop"], "denied");
+    assert_eq!(stream.last().unwrap()["stop"], "answered");
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         "passport\ncharger\nraincoat\n"
@@ -319,8 +319,8 @@ fn trash_needs_consent_declines_cleanly_and_undoes() {
     let refused = result(&mut stream);
     assert_eq!(refused["ok"], false);
     let done = stream.last().unwrap();
-    assert_eq!(done["stop"], "denied");
-    assert_eq!(done["actions"][0]["outcome"], "denied");
+    assert_eq!(done["stop"], "answered");
+    assert_eq!(done["actions"][0]["outcome"], "declined");
     assert_eq!(
         fs::read_to_string(downloads.join("setup-notes.txt")).unwrap(),
         "notes"

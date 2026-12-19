@@ -1,7 +1,9 @@
 //! Running a model's tool calls: risk for each call (catalog entry, per-call
 //! classifiers, connected servers), the approval prompt with its summary,
-//! journaling, cancellation and the events a turn emits (`dispatch`), and
-//! the same path for programs the user lends tools to (`serve`).
+//! journaling and the events a turn emits (`dispatch`, the reference
+//! `agent_loop.run_turn` rules for repeated, finished, malformed and
+//! separate calls, withheld approval and answer buttons), and the same path
+//! for programs the user lends tools to (`serve`).
 use super::operations::invoke;
 use super::*;
 
@@ -43,14 +45,48 @@ fn summary(name: &str, args: &Value) -> String {
 async fn escalated(c: &Config, name: &str, args: &Value) -> bool {
     super::super::pim::danger(name, args) || super::super::home::danger(c, name, args).await
 }
+/// Identical consecutive calls within a turn, across its models
+/// (`agent_loop.RepeatedCalls`); the third in a row is not run.
+#[derive(Default)]
+pub(in crate::linux) struct Repeats {
+    key: Option<String>,
+    count: usize,
+    last_ok: bool,
+}
+impl Repeats {
+    fn observe(&mut self, key: &str) -> bool {
+        if self.key.as_deref() != Some(key) {
+            self.key = Some(key.to_owned());
+            self.count = 0;
+        }
+        self.count += 1;
+        self.count >= 3
+    }
+}
+const ALREADY_DONE: &str = "Not run: this exact step already succeeded earlier in this request; its result is above. Do not repeat finished steps. Continue with what is left, or answer the user.";
+
+/// Run one reply's tool calls in order and record them (`agent_loop.run_turn`'s
+/// `dispatch`). After a withheld approval the rest are skipped and the turn
+/// ends with an explanation; a tool that ends the turn, or the model
+/// repeating only a step it was already warned about, ends it too.
 pub(in crate::linux) async fn dispatch(
     turn: &mut Turn,
     specs: &[Value],
     calls: &[Value],
 ) -> Result<Next> {
     let mut next = Next::Continue;
-    let mut denied = false;
+    let mut handed_back = false;
+    let mut denied: Option<String> = None;
+    let warned = (turn.repeats.count >= 3)
+        .then(|| turn.repeats.key.clone())
+        .flatten();
+    let mut only_warned_repeats = warned.is_some();
     for call in calls {
+        let call_id = &call["id"];
+        if denied.is_some() {
+            turn.chat.messages.push(json!({"role":"tool","text":"Skipped after approval was withheld.","tool_call_id":call_id}));
+            continue;
+        }
         let name = call["name"].as_str().unwrap_or_default();
         // Bind "undo the latest" before displaying the prompt. A different
         // action can land in the journal while the person is deciding.
@@ -72,6 +108,7 @@ pub(in crate::linux) async fn dispatch(
             call
         };
         let args = &call["arguments"];
+        let arguments_error = call["arguments_error"].as_str().unwrap_or_default();
         let settings = turn.session.settings();
         let config = &settings.value;
         let info = &CATALOG[catalog_name(name)];
@@ -79,7 +116,7 @@ pub(in crate::linux) async fn dispatch(
         let connected = turn.connected.risk(name, args);
         let desktop_risk = desktop::classify(name, args).await;
         let moves = turn
-            .completed
+            .succeeded
             .iter()
             .filter(|k| k.starts_with("move_path:"))
             .count();
@@ -122,115 +159,214 @@ pub(in crate::linux) async fn dispatch(
         } else {
             summary(name, args)
         };
-        let call_id = &call["id"];
         let display = if private { json!({}) } else { args.clone() };
         turn.emit(json!({"type":"tool_call","id":call_id,"name":name,"risk":risk,"arguments":display,"summary":label})).await?;
         let key = format!("{name}:{args}");
-        let count = turn.repeats.entry(key.clone()).or_default();
-        *count += 1;
-        let repeated = info["allow_repeated_calls"] != true
-            && (*count > 3 || risk != "read" && turn.completed.contains(&key));
+        let repeat_key = format!("{key}:{arguments_error}");
+        let blocked = turn.repeats.observe(&repeat_key);
+        only_warned_repeats =
+            only_warned_repeats && blocked && Some(&repeat_key) == warned.as_ref();
+        let already_done = risk == "danger" && turn.succeeded.contains(&key);
+        let mut outcome = "not_run";
+        let mut user_text = None;
         let mut ran = false;
-        let result = async {
-            if denied {
-                return Err(Fault::denied("Stopped after the user declined a step."));
-            }
-            let Some(spec) = spec.filter(|_| enabled(config, catalog_name(name))) else {
-                return Err(Fault::invalid("That tool is unavailable."));
-            };
-            if private {
-                return Err(Fault::new(
-                    "private",
-                    "Remove protected data from the action.",
-                ));
-            }
-            if repeated {
-                return Err(Fault::invalid(
-                    "Already tried. Check the result and choose a different approach.",
-                ));
-            }
-            if calls.len() > 1 && info["requires_separate_call"] == true {
-                return Err(Fault::invalid("Call this tool on its own."));
-            }
-            validate(args, &spec["parameters"])?;
-            if let Some(problem) = assessed.as_ref().and_then(|a| a.problem.clone()) {
-                return Err(problem);
-            }
-            let force = match name {
-                "search_files" => Source::files(config)?.server.approve_each_call,
-                "search_web" | "research_web" => Source::web(config)?.server.approve_each_call,
-                _ => connected.is_some_and(|(_, force)| force),
-            };
-            let reason = assessed.as_ref().map(|a| a.reason.as_str());
-            if let Err(e) = permissions::check_with(turn, call, risk, &label, reason, force).await {
-                denied = e.code == "denied";
-                return Err(e);
-            }
-            ran = true;
-            let current = &turn.session.settings().value;
-            if !enabled(current, catalog_name(name)) {
-                return Err(Fault::denied("This tool has been switched off."));
-            }
-            // Only a type_text call approved as danger may type into a web page field.
-            let marked;
-            let args = if name == "type_text" && desktop_risk == Some("danger") {
-                let mut copy = args.clone();
-                copy[gui::WEB_APPROVED] = true.into();
-                marked = copy;
-                &marked
+        let result = if already_done {
+            user_text = Some("Skipped this step because it already succeeded.");
+            Err(Fault::invalid(ALREADY_DONE))
+        } else if blocked {
+            let previous = if turn.repeats.last_ok {
+                user_text = Some("Skipped a duplicate step. Its result is already available.");
+                "Use the previous result."
             } else {
-                args
+                user_text = Some("Skipped an identical retry after the previous error.");
+                "Review the previous error before trying a different approach."
             };
-            let scope = assessed
-                .as_ref()
-                .map_or_else(|| gate::Call::unassessed(call_id), |a| a.call(call_id));
-            let answer = gate::scope(scope, invoke(turn, name, args)).await?;
-            if search::private(&answer.text, current, &turn.session.token, false) {
-                return Err(Fault::new("private", "The result contains protected data."));
+            Err(Fault::invalid(format!(
+                "Skipped this repeated call with identical arguments. {previous} Continue with the remaining work or answer the user."
+            )))
+        } else if !arguments_error.is_empty() {
+            Err(Fault::invalid(format!(
+                "The call was not run: {arguments_error}. Send the arguments as a JSON object."
+            )))
+        } else if calls.len() > 1 && info["requires_separate_call"] == true {
+            Err(Fault::invalid(
+                "Call this tool on its own after reviewing the other results.",
+            ))
+        } else if spec.is_none() {
+            let names = specs
+                .iter()
+                .filter_map(|s| s["name"].as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Err(Fault::invalid(format!(
+                "There is no tool named '{name}'. Available: {}.",
+                if names.is_empty() { "none" } else { &names }
+            )))
+        } else {
+            async {
+                if !enabled(config, catalog_name(name)) {
+                    return Err(Fault::invalid("That tool is unavailable."));
+                }
+                if private {
+                    return Err(Fault::new(
+                        "private",
+                        "Remove protected data from the action.",
+                    ));
+                }
+                validate(args, &spec.unwrap()["parameters"])?;
+                if let Some(problem) = assessed.as_ref().and_then(|a| a.problem.clone()) {
+                    return Err(problem);
+                }
+                let force = match name {
+                    "search_files" => Source::files(config)?.server.approve_each_call,
+                    "search_web" | "research_web" => Source::web(config)?.server.approve_each_call,
+                    _ => connected.is_some_and(|(_, force)| force),
+                };
+                let reason = assessed.as_ref().map(|a| a.reason.as_str());
+                if let Err(e) =
+                    permissions::check_with(turn, call, risk, &label, reason, force).await
+                {
+                    if e.code == "denied" {
+                        outcome = "declined";
+                        denied = Some(label.clone());
+                    }
+                    return Err(e);
+                }
+                ran = true;
+                let current = &turn.session.settings().value;
+                if !enabled(current, catalog_name(name)) {
+                    return Err(Fault::denied("This tool has been switched off."));
+                }
+                // Only a type_text call approved as danger may type into a web page field.
+                let marked;
+                let args = if name == "type_text" && desktop_risk == Some("danger") {
+                    let mut copy = args.clone();
+                    copy[gui::WEB_APPROVED] = true.into();
+                    marked = copy;
+                    &marked
+                } else {
+                    args
+                };
+                let scope = assessed
+                    .as_ref()
+                    .map_or_else(|| gate::Call::unassessed(call_id), |a| a.call(call_id));
+                let answer = gate::scope(scope, invoke(turn, name, args)).await?;
+                if search::private(&answer.text, current, &turn.session.token, false) {
+                    return Err(Fault::new("private", "The result contains protected data."));
+                }
+                Ok(answer)
             }
-            Ok(answer)
-        }
-        .await;
+            .await
+        };
         let ok = result.is_ok();
-        if ran && !ok {
-            let _ = permissions::audit(call, risk, "failed");
+        if ran {
+            outcome = if ok { "done" } else { "failed" };
+            if !ok {
+                let _ = permissions::audit(call, risk, "failed");
+            }
         }
-        if ok {
-            turn.completed.insert(key);
+        if !blocked {
+            turn.repeats.last_ok = ok;
+            if ok && info["allow_repeated_calls"] == true && risk == "read" {
+                // Real status polls may continue; repeated failures still need a change.
+                turn.repeats.count = 0;
+            }
+        }
+        if ok && risk != "read" {
+            turn.succeeded.insert(key);
         }
         if risk != "read" {
-            turn.actions.push(json!({"name":name,"summary":label,"risk":risk,"outcome":if ok{"done"}else if denied{"denied"}else{"failed"}}));
+            turn.actions
+                .push(json!({"name":name,"summary":label,"risk":risk,"outcome":outcome}));
         }
         let mut answer = result.unwrap_or_else(|e| Answer::from(e.message));
-        if let Some(target) = answer.delegate {
+        if answer.text.is_empty() && ok {
+            answer.text = "(no output)".into();
+        }
+        if turn.redact {
+            answer.text = redaction::redact(&answer.text);
+        }
+        let mut ends = ok && info["ends_turn"] == true;
+        if let Some(target) = answer.delegate.take() {
             next = Next::Delegate(target);
-        } else if ok && info["ends_turn"] == true {
-            if info["follows_answer"] == true && !turn.answered {
-                answer
-                    .text
-                    .push_str("\nWrite the answer now. The buttons are already displayed.");
-            } else {
-                next = Next::Finish("answered");
-            }
+            ends = false;
+        } else if ends && info["follows_answer"] == true && !turn.answered && !turn.asked_for_answer
+        {
+            turn.asked_for_answer = true;
+            ends = false;
+            answer.text.push_str(&format!(
+                "\nThe user has the buttons but no answer yet. Write your answer to their request now; do not call {name} again."
+            ));
         }
         let text = answer.text.chars().take(40_000).collect::<String>();
         turn.chat.messages.push(json!({"role":"tool","text":text,"tool_call_id":call_id,"private":info["private"]==true}));
         let mut event = json!({"type":"tool_result","id":call_id,"name":name,"ok":ok,"text":text.chars().take(2000).collect::<String>()});
+        if blocked {
+            event["reason"] = if already_done {
+                "already_done"
+            } else {
+                "repeated_call"
+            }
+            .into();
+            event["repeat_count"] = turn.repeats.count.into();
+        }
         if answer.show {
             event["show_text"] = true.into();
         }
-        if let Some(receipt) = answer.receipt.take() {
-            event["text"] = receipt.chars().take(2000).collect::<String>().into();
+        let shown = user_text.map(str::to_owned).or(answer.receipt.take());
+        if let Some(shown) = shown {
+            let shown = if turn.redact {
+                redaction::redact(&shown)
+            } else {
+                shown
+            };
+            event["text"] = shown.chars().take(2000).collect::<String>().into();
             event["show_text"] = true.into();
         }
-        if let Some(card) = answer.card {
+        if let Some(card) = answer.card.filter(|_| ok) {
             event["card"] = card;
         }
         turn.emit(event).await?;
+        handed_back |= ends;
     }
-    if denied {
-        turn.emit(json!({"type":"text_delta","text":"I stopped when approval was withheld. The requested action did not run."})).await?;
-        return Ok(Next::Finish("denied"));
+    if let Some(step) = denied {
+        let done = turn
+            .actions
+            .iter()
+            .filter(|a| a["outcome"] == "done")
+            .filter_map(|a| a["summary"].as_str())
+            .collect::<Vec<_>>();
+        let message = if !done.is_empty() {
+            format!(
+                "I stopped when approval was withheld, so this step did not run: {step}. Already done in this request: {}.",
+                done.join("; ")
+            )
+        } else if !turn.succeeded.is_empty() {
+            format!(
+                "I stopped when approval was withheld, so this step did not run: {step}. Earlier steps in this request were already done."
+            )
+        } else {
+            "I stopped when approval was withheld. The requested action did not run.".into()
+        };
+        turn.chat
+            .messages
+            .push(json!({"role":"assistant","text":message}));
+        turn.emit(json!({"type":"text_delta","text":message}))
+            .await?;
+        return Ok(Next::Finish("answered"));
+    }
+    if handed_back {
+        return Ok(Next::Finish("answered"));
+    }
+    if only_warned_repeats {
+        let message =
+            "I stopped after the model kept requesting the same step without changing it.";
+        turn.chat
+            .messages
+            .push(json!({"role":"assistant","text":message}));
+        turn.emit(json!({"type":"text_delta","text":message}))
+            .await?;
+        return Ok(Next::Finish("no_answer"));
     }
     Ok(next)
 }

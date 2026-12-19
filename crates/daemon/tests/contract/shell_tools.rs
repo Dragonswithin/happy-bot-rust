@@ -90,7 +90,7 @@ fn commands_are_classified_run_isolated_and_declinable() {
             .starts_with("deletes files")
     );
     d.post("/approve", json!({"id":card["id"],"decision":"deny"}), 200);
-    assert_eq!(stream.last().unwrap()["stop"], "denied");
+    assert_eq!(stream.last().unwrap()["stop"], "answered");
     assert!(crew.is_file());
 
     let mut stream = ask(&d, json!({"message":"Make a marker and install vim"}));

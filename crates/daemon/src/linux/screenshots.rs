@@ -50,7 +50,12 @@ pub(super) fn shows_context(policy: ContextPolicy, local: bool) -> bool {
 }
 /// Models in the user's order allowed to see Help text or, with `vision`, screenshots.
 pub(super) fn context_models(c: &Config, vision: bool) -> Vec<String> {
-    c.ranked()
+    let names = c.model_order.iter().flatten().map(String::as_str).collect();
+    let need = happy_bot_core::Need {
+        vision,
+        ..Default::default()
+    };
+    c.rank(names, need)
         .into_iter()
         .filter(|name| {
             let m = &c.models[*name];

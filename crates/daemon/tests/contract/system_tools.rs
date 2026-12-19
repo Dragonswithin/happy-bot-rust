@@ -189,16 +189,7 @@ fn bench_on(extra: Value, env: &[(&str, &str)], with_bus: bool) -> Option<Bench>
     })
 }
 fn model_request(listener: &TcpListener) -> (TcpStream, Value) {
-    listener.set_nonblocking(true).unwrap();
-    let start = Instant::now();
-    let mut stream = loop {
-        if let Ok((stream, _)) = listener.accept() {
-            break stream;
-        }
-        assert!(start.elapsed() < Duration::from_secs(8), "no model request");
-        thread::sleep(Duration::from_millis(5));
-    };
-    stream.set_nonblocking(false).unwrap();
+    let mut stream = super::model_connection(listener, Duration::from_secs(8));
     let mut reader = BufReader::new(&mut stream);
     let mut size = 0;
     for line in (&mut reader).lines() {

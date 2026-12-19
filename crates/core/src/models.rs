@@ -1,6 +1,9 @@
-//! Derives picker order and privacy from validated model metadata for both HTTP reads.
-//! Classification parses the literal authority without DNS. Ambiguous addresses are online.
-//! Sorting stays stable when equivalent scores retain a user's configured order.
+//! Derives model order and privacy from validated model metadata: the picker
+//! order, and the order a chat, a rewrite or a Help screenshot tries models
+//! (`model_routing.ranked_names`, with the chat router, picture results and
+//! context fit). Classification parses the literal authority without DNS.
+//! Ambiguous addresses are online. Sorting stays stable when equivalent
+//! scores retain a user's configured order.
 use crate::schema::{Config, Model, ToolRating};
 use std::net::IpAddr;
 pub fn loopback(address: &str) -> bool {
@@ -42,12 +45,18 @@ impl Model {
         self.input_price.as_f64().unwrap_or_default() > 0.
             || self.output_price.as_f64().unwrap_or_default() > 0.
     }
-    fn score(&self) -> (bool, bool, i32, f64, f64) {
+    /// The tool, speed and cost parts of the reference ranking key
+    /// (`model_routing.ranked_names`).
+    fn score(&self, tools: bool) -> (i32, f64, f64) {
         let p = &self.routing_profile;
-        let tools = match p.tools.unwrap_or_default() {
-            ToolRating::Verified => 0,
-            ToolRating::Unknown => 1,
-            ToolRating::Limited => 2,
+        let tool_rank = if tools {
+            match p.tools.unwrap_or_default() {
+                ToolRating::Verified => 0,
+                ToolRating::Unknown => 1,
+                ToolRating::Limited => 2,
+            }
+        } else {
+            0
         };
         let ms = p.reply_ms.unwrap_or_default() as f64;
         let speed = if ms > 0. { ms / (ms + 1000.) } else { 1. };
@@ -59,31 +68,96 @@ impl Model {
         } else {
             1.
         };
-        (
-            !self.chat_router,
-            p.answer_failed.unwrap_or_default(),
-            tools,
-            speed + cost,
-            cost,
-        )
+        (tool_rank, speed + cost, cost)
+    }
+}
+/// What a ranking is for (`model_routing.ranked_names` arguments).
+#[derive(Clone, Copy)]
+pub struct Need {
+    /// The request offers tools: tool support counts, and the chat router
+    /// goes first.
+    pub tools: bool,
+    /// The request carries a picture: picture results count, and the router
+    /// goes first only with vision.
+    pub vision: bool,
+    /// Estimated input tokens; models whose window is smaller go last.
+    pub input_tokens: u64,
+}
+impl Default for Need {
+    fn default() -> Self {
+        Self {
+            tools: true,
+            vision: false,
+            input_tokens: 0,
+        }
     }
 }
 impl Config {
+    /// The model that starts chats and may delegate them, while models are
+    /// ranked automatically (`model_routing.chat_router`).
+    pub fn chat_router(&self) -> Option<&str> {
+        if !self.auto_rank_models {
+            return None;
+        }
+        self.models
+            .iter()
+            .find(|(_, m)| m.chat_router)
+            .map(|(name, _)| name.as_str())
+    }
+    /// The user's model list in the order a chat tries it.
     pub fn ranked(&self) -> Vec<&str> {
-        let mut names: Vec<_> = self
+        let names = self
             .model_order
             .iter()
             .flatten()
             .map(String::as_str)
             .collect();
-        if self.auto_rank_models {
-            names.sort_by(|a, b| {
-                self.models[*a]
-                    .score()
-                    .partial_cmp(&self.models[*b].score())
-                    .expect("finite model score")
-            });
+        self.rank(names, Need::default())
+    }
+    /// `names` in the order to try them for `need`; ties keep the given
+    /// order (`model_routing.ranked_names`).
+    pub fn rank<'a>(&'a self, mut names: Vec<&'a str>, need: Need) -> Vec<&'a str> {
+        if !self.auto_rank_models {
+            return names;
         }
+        let window = |name: &str| self.models[name].context_window.max(0) as u64;
+        let compare_capacity = names.iter().any(|n| {
+            let w = window(n);
+            0 < w && w < need.input_tokens
+        });
+        let router = if need.tools { self.chat_router() } else { None };
+        let key = |name: &str| {
+            let m = &self.models[name];
+            let profile = &m.routing_profile;
+            let w = window(name);
+            let fit = if compare_capacity && w < need.input_tokens {
+                if w > 0 { 2 } else { 1 }
+            } else {
+                0
+            };
+            let picture = if need.vision {
+                match profile.picture.as_deref().unwrap_or("skip") {
+                    "pass" => 0,
+                    "warn" => 2,
+                    "fail" => 3,
+                    _ => 1,
+                }
+            } else {
+                0
+            };
+            let starts_chat = router == Some(name) && (!need.vision || m.vision);
+            let (tools, speed, cost) = m.score(need.tools);
+            (
+                !starts_chat,
+                profile.answer_failed.unwrap_or_default(),
+                picture,
+                fit,
+                tools,
+                speed,
+                cost,
+            )
+        };
+        names.sort_by(|a, b| key(a).partial_cmp(&key(b)).expect("finite model score"));
         names
     }
 }

@@ -281,19 +281,7 @@ printf %s "$out" | {python} -c 'import json,sys; v=json.load(sys.stdin); print(v
     Some((listener, d, desktop))
 }
 pub(super) fn accept(listener: &TcpListener) -> (TcpStream, Value) {
-    listener.set_nonblocking(true).unwrap();
-    let start = Instant::now();
-    let mut stream = loop {
-        if let Ok((stream, _)) = listener.accept() {
-            break stream;
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(15),
-            "no model request"
-        );
-        thread::sleep(Duration::from_millis(5));
-    };
-    stream.set_nonblocking(false).unwrap();
+    let mut stream = super::model_connection(listener, Duration::from_secs(15));
     let mut reader = BufReader::new(&mut stream);
     let mut size = 0;
     for line in (&mut reader).lines() {

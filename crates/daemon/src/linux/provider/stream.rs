@@ -36,6 +36,8 @@ struct Stream {
     finished: bool,
     done: bool,
     truncated: bool,
+    /// The provider's stop reason, as sent (`stop`, `end_turn`, `length`…).
+    stop: String,
     thinking: bool,
 }
 impl Stream {
@@ -77,6 +79,7 @@ impl Stream {
     }
     fn finish_reason(&mut self, reason: &Value) {
         if reason.as_str().is_some_and(|s| !s.is_empty()) {
+            self.stop = text(reason).to_owned();
             self.truncated |= matches!(
                 text(reason),
                 "length" | "max_tokens" | "content_filter" | "max_output_tokens" | "incomplete"
@@ -310,15 +313,21 @@ impl Stream {
             if calls.iter().any(|c: &Value| c["id"] == id) {
                 return Err(invalid());
             }
-            let arguments = if pending.args.trim().is_empty() {
-                json!({})
+            // Bad arguments go back to the model as the call's result
+            // (`ToolCall.arguments_error`), not as a failed request.
+            let (arguments, problem) = if pending.args.trim().is_empty() {
+                (json!({}), String::new())
             } else {
-                serde_json::from_str::<Value>(&pending.args)
-                    .ok()
-                    .filter(Value::is_object)
-                    .ok_or_else(|| Fault::invalid("The model supplied invalid tool arguments."))?
+                match serde_json::from_str::<Value>(&pending.args) {
+                    Ok(v) if v.is_object() => (v, String::new()),
+                    Ok(_) => (json!({}), "arguments must be a JSON object".to_owned()),
+                    Err(e) => (json!({}), format!("arguments were not valid JSON ({e})")),
+                }
             };
             let mut call = json!({"id":id,"name":pending.name,"arguments":arguments});
+            if !problem.is_empty() {
+                call["arguments_error"] = problem.into();
+            }
             if !pending.extra.is_null() {
                 call["echo"] = echo(model, json!({"extra_content":pending.extra}));
             }
@@ -328,11 +337,6 @@ impl Stream {
                 block["input"] = arguments
             }
             calls.push(call);
-        }
-        if calls.is_empty() && self.text.is_empty() {
-            return Err(Fault::failed(
-                "The model returned no answer. Try another model or adjust its reply limit.",
-            ));
         }
         if !calls.is_empty() {
             message["tool_calls"] = calls.into();
@@ -354,6 +358,7 @@ impl Stream {
             message,
             usage: self.usage,
             truncated: self.truncated,
+            stop: self.stop,
         })
     }
 }

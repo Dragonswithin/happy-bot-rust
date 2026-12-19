@@ -117,9 +117,16 @@ fn task(style: &str, instruction: &str) -> Result<(String, bool)> {
         other => return Err(refuse(format!("unknown way to rewrite: '{other}'"))),
     })
 }
-/// Models that may see text read from the user's applications, in order.
-fn allowed(c: &Config) -> Vec<(String, Model)> {
-    c.ranked()
+/// Models that may see text read from the user's applications, ranked for
+/// a request of `input_tokens` without tools (`text_rewrite.allowed_models`).
+fn allowed(c: &Config, input_tokens: u64) -> Vec<(String, Model)> {
+    let names = c.model_order.iter().flatten().map(String::as_str).collect();
+    let need = happy_bot_core::Need {
+        tools: false,
+        vision: false,
+        input_tokens,
+    };
+    c.rank(names, need)
         .into_iter()
         .filter_map(|name| {
             let m = &c.models[name];
@@ -232,7 +239,12 @@ async fn rewrite(c: &Config, text: &str, style: &str, instruction: &str) -> Resu
         json!({"role":"system","text":if replaces {REWRITE_SYSTEM} else {EXPLAIN_SYSTEM}}),
         json!({"role":"user","text":format!("Task: {wording}\n\nText:\n{trimmed}")}),
     ];
-    let models = allowed(c);
+    // As `context_meter.estimate` counts two messages without tools.
+    let chars = messages
+        .iter()
+        .map(|m| m["text"].as_str().unwrap_or_default().chars().count())
+        .sum::<usize>();
+    let models = allowed(c, (chars.div_ceil(3) + 4 * messages.len()) as u64);
     if models.is_empty() {
         return Err(refuse(
             "No AI may see text from your applications. Add an AI on this computer, or allow online AIs to see what Happy Bot reads in your apps (Behaviour page).",

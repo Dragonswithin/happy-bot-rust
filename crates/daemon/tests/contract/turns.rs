@@ -24,19 +24,7 @@ pub(super) fn launch(root: TempDir, config: Value) -> Daemon {
     d
 }
 pub(super) fn request(listener: &TcpListener) -> (TcpStream, Value) {
-    listener.set_nonblocking(true).unwrap();
-    let start = Instant::now();
-    let mut stream = loop {
-        if let Ok((stream, _)) = listener.accept() {
-            break stream;
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(5),
-            "model did not receive the request"
-        );
-        thread::sleep(Duration::from_millis(5));
-    };
-    stream.set_nonblocking(false).unwrap();
+    let mut stream = super::model_connection(listener, Duration::from_secs(5));
     stream
         .set_read_timeout(Some(Duration::from_secs(4)))
         .unwrap();
@@ -214,9 +202,14 @@ fn charge_once_block_new_requests_over_cap_and_reopen_after_restart() {
         true
     );
     fresh.post("/history/clear", json!({"kind":"usage"}), 200);
-    assert_eq!(
-        ask(&fresh, json!({"message":"ask again"})).next().unwrap()["code"],
-        "budget"
+    let refused = ask(&fresh, json!({"message":"ask again"})).next().unwrap();
+    assert_eq!(refused["code"], "not_configured");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("bot (it reached its monthly limit of 0.00015)"),
+        "{refused}"
     );
 }
 #[test]
@@ -303,9 +296,11 @@ fn local_only_is_checked_before_model_io() {
     c["agent"] = json!({"local_only":true});
     c["models"]["bot"]["base_url"] = json!("https://online.invalid/v1");
     let d = launch(root, c);
+    let refused = ask(&d, json!({"message":"hi"})).next().unwrap();
+    assert_eq!(refused["code"], "not_configured");
     assert_eq!(
-        ask(&d, json!({"message":"hi"})).next().unwrap()["code"],
-        "local_only"
+        refused["message"],
+        "No AI in your list can answer: bot (online, and local only is on). Change this in the setup wizard's Chat step."
     );
 }
 #[test]
@@ -613,4 +608,57 @@ fn private_stores_and_links_are_not_task_files() {
     let d = launch(root, c);
     d.post("/tasks", json!({"action":"create","text":"new"}), 400);
     assert_eq!(fs::read_to_string(&file).unwrap(), "# preserve\n");
+}
+#[test]
+fn an_empty_reply_is_retried_once_then_reported() {
+    let (server, root, c) = mock();
+    let d = launch(root, c);
+    let mut stream = ask(&d, json!({"message":"Anything?"}));
+    let (s, _) = request(&server);
+    answer(s, "");
+    let (s, body) = request(&server);
+    assert!(
+        body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("\n\nYour previous response contained no visible answer or tool call. Continue the user's request from the existing tool results. Call the next tool if needed, or answer with the facts you have.")
+    );
+    answer(s, "");
+    let events = stream.by_ref().collect::<Vec<_>>();
+    assert!(
+        events.iter().any(|e| e["type"] == "text_delta"
+            && e["text"] == "The model did not provide a final answer.")
+    );
+    assert_eq!(events.last().unwrap()["stop"], "no_answer");
+}
+#[test]
+fn the_third_identical_call_in_a_row_is_skipped() {
+    let (server, root, c) = mock();
+    let d = launch(root, c);
+    let mut stream = ask(&d, json!({"message":"Add it up"}));
+    for _ in 0..3 {
+        let (mut s, _) = request(&server);
+        tool(&mut s, "calculate", json!({"expression":"1+1"}));
+    }
+    let (s, body) = request(&server);
+    let last = body["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["role"], "tool");
+    assert_eq!(
+        last["content"],
+        "Skipped this repeated call with identical arguments. Use the previous result. Continue with the remaining work or answer the user."
+    );
+    answer(s, "2");
+    let events = stream.by_ref().collect::<Vec<_>>();
+    let skipped = events
+        .iter()
+        .filter(|e| e["type"] == "tool_result")
+        .nth(2)
+        .unwrap();
+    assert_eq!(skipped["reason"], "repeated_call");
+    assert_eq!(skipped["repeat_count"], 3);
+    assert_eq!(
+        skipped["text"],
+        "Skipped a duplicate step. Its result is already available."
+    );
+    assert_eq!(events.last().unwrap()["stop"], "answered");
 }

@@ -646,8 +646,7 @@ fn hands_free_listens_converses_and_switches_off() {
 
     // The model answers the one request; the follow-up "stop" ends it.
     let answered = thread::spawn(move || {
-        model.set_nonblocking(false).unwrap();
-        let (mut stream, _) = model.accept().unwrap();
+        let mut stream = super::model_connection(&model, Duration::from_secs(20));
         let mut reader = BufReader::new(stream.try_clone().unwrap());
         let mut size = 0;
         loop {

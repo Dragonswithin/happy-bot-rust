@@ -28,43 +28,64 @@ pub(super) const NAMES: &[&str] = &[
     "tool_usage",
     "read_kde_setting",
 ];
+/// `ask_user` and `suggest_next`: the buttons card and the text the model
+/// reads back (`tools/choices.py`; `context::prepare` marks a replied card
+/// by these prefixes).
 pub(super) fn choices(name: &str, args: &Value) -> Result<Answer> {
     let follow = name == "suggest_next";
     let question = if follow {
         String::new()
     } else {
-        required(args, "question")?
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let mut choices = vec![];
-    for item in args[if follow { "suggestions" } else { "choices" }]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        let cleaned = item
+        let question = args["question"]
             .as_str()
             .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if question.is_empty() {
+            return Err(Fault::invalid("'question' is required"));
+        }
+        question
+    };
+    let (key, least, most) = if follow {
+        ("suggestions", 1, 3)
+    } else {
+        ("choices", 2, 4)
+    };
+    let Some(items) = args[key].as_array() else {
+        return Err(Fault::invalid(format!(
+            "'{key}' must be a list of short texts"
+        )));
+    };
+    let mut choices = vec![];
+    for item in items {
+        let raw = match item {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let cleaned = raw
             .replace('|', "/")
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
             .chars()
             .take(60)
-            .collect::<String>();
+            .collect::<String>()
+            .trim()
+            .to_owned();
         if !cleaned.is_empty() && !choices.contains(&cleaned) {
             choices.push(cleaned);
         }
     }
-    if !(if follow { 1..=3 } else { 2..=4 }).contains(&choices.len()) {
-        return Err(Fault::invalid("Give distinct, short choices."));
+    if !(least..=most).contains(&choices.len()) {
+        return Err(Fault::invalid(format!(
+            "'{key}' needs {least} to {most} different short texts"
+        )));
     }
     let text = format!(
-        "{}\nButtons: {}\nThe user can choose one or type their own reply.",
+        "{}\nButtons: {}\nThe buttons are on screen. The user can choose one or type their own reply.",
         if follow {
-            "Suggested next:".into()
+            "Suggested next: ".into()
         } else {
             format!("Asked the user: {question}")
         },

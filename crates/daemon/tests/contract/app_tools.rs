@@ -54,19 +54,7 @@ pub(super) fn start_with(
 }
 
 fn model_request(listener: &TcpListener) -> (TcpStream, Value) {
-    listener.set_nonblocking(true).unwrap();
-    let start = Instant::now();
-    let mut stream = loop {
-        if let Ok((stream, _)) = listener.accept() {
-            break stream;
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(20),
-            "no model request"
-        );
-        thread::sleep(Duration::from_millis(5));
-    };
-    stream.set_nonblocking(false).unwrap();
+    let mut stream = super::model_connection(listener, Duration::from_secs(20));
     let mut reader = BufReader::new(&mut stream);
     let mut size = 0;
     for line in (&mut reader).lines() {
@@ -592,7 +580,11 @@ fn local_only_withholds_public_lookups() {
     }
     assert!(offered.contains(&json!("browser_bookmarks")));
     assert_eq!(results[0]["ok"], false);
-    assert_eq!(text(&results[0]), "That tool is unavailable.");
+    assert!(
+        text(&results[0]).starts_with("There is no tool named 'read_web_page'. Available: "),
+        "{}",
+        text(&results[0])
+    );
     assert!(seen.lock().unwrap().is_empty());
     assert_eq!(
         text(&results[1]),

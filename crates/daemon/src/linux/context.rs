@@ -358,6 +358,23 @@ fn include(messages: &mut [Value], files: &Files) {
     }
 }
 
+/// The input tokens of the next request before any model-specific change,
+/// for ranking the models (`ask_stream._ordered_chain`).
+pub(super) fn input_estimate(config: &Config, chat: &Chat, specs: &[Value], files: &Files) -> u64 {
+    let mut messages =
+        vec![json!({"role":"system","text":instructions::base(config, specs, &chat.workspace)})];
+    messages.extend(
+        chat.messages
+            .iter()
+            .filter(|m| m.is_object() && m["role"] != "system")
+            .cloned(),
+    );
+    include(&mut messages, files);
+    estimate(&messages, specs, &Model::default())["used"]
+        .as_u64()
+        .unwrap_or_default()
+}
+
 pub(super) fn prepare(
     s: &Session,
     chat: Option<&Chat>,
