@@ -1,16 +1,18 @@
 //! End-to-end model fixtures. No dependency on a daemon or keys outside the test.
+//! The model, request and fake-program helpers are shared with `file_tools`
+//! and `shell_tools`.
 use super::*;
 use std::{
     io::{BufRead, BufReader},
     net::TcpListener,
 };
 
-fn mock() -> (TcpListener, TempDir, Value) {
+pub(super) fn mock() -> (TcpListener, TempDir, Value) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let config = json!({"models":{"bot":{"model":"small","provider":"openai_compatible","base_url":format!("http://{}/v1",listener.local_addr().unwrap()),"api_key":"Secret-Model-Key","input_price":2,"output_price":6,"context_window":16384}},"model_order":["bot"]});
     (listener, make_root(), config)
 }
-fn launch(root: TempDir, config: Value) -> Daemon {
+pub(super) fn launch(root: TempDir, config: Value) -> Daemon {
     fs::write(
         root.path().join("config/happy-bot/config.json"),
         config.to_string(),
@@ -21,7 +23,7 @@ fn launch(root: TempDir, config: Value) -> Daemon {
     assert_eq!(status["status"], "idle", "{status}");
     d
 }
-fn request(listener: &TcpListener) -> (TcpStream, Value) {
+pub(super) fn request(listener: &TcpListener) -> (TcpStream, Value) {
     listener.set_nonblocking(true).unwrap();
     let start = Instant::now();
     let mut stream = loop {
@@ -64,15 +66,15 @@ fn request(listener: &TcpListener) -> (TcpStream, Value) {
     .unwrap();
     (stream, serde_json::from_slice(&body).unwrap())
 }
-fn answer(mut s: TcpStream, name: &str) {
+pub(super) fn answer(mut s: TcpStream, name: &str) {
     let row = json!({"choices":[{"delta":{"content":name},"finish_reason":"stop"}],"usage":{"prompt_tokens":50,"completion_tokens":10}});
     write!(s, "data: {row}\r\n\r\ndata: [DONE]\r\n\r\n").unwrap();
 }
-fn tool(s: &mut TcpStream, name: &str, args: Value) {
+pub(super) fn tool(s: &mut TcpStream, name: &str, args: Value) {
     let row = json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_one","function":{"name":name,"arguments":args.to_string()}}]},"finish_reason":"tool_calls"}]});
     write!(s, "data: {row}\n\ndata: [DONE]\n\n").unwrap();
 }
-fn ask(d: &Daemon, args: Value) -> impl Iterator<Item = Value> + use<> {
+pub(super) fn ask(d: &Daemon, args: Value) -> impl Iterator<Item = Value> + use<> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .proxy(None)
         .timeout_global(Some(Duration::from_secs(6)))
@@ -334,7 +336,7 @@ fn quick_titles_track_replaced_deleted_and_invalid_chats() {
     fs::remove_file(file).unwrap();
     assert_eq!(d.get("/conversations")["conversations"], json!([]));
 }
-fn utility(root: &TempDir, name: &str, body: &str) {
+pub(super) fn utility(root: &TempDir, name: &str, body: &str) {
     let path = root.path().join("bin").join(name);
     fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
