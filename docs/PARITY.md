@@ -215,3 +215,53 @@ private modes. A Stop that arrived after the copy still restored the original.
 Real engine units, removable and network drives, out-of-space failures,
 the SSD check on several drives and the first-run wizard on a clean desktop
 remain unverified. No move ran against the live profile.
+
+## Pictures and wallpapers · 18 December 2026
+
+- All fourteen `/pictures` routes and `POST /wallpapers/set` follow the
+  reference wire shapes, status codes and messages. Failures are 400 with
+  `code` "invalid", as in `picture_routes.py`.
+- The OpenAI images API (Happy Bot's own generator, the user's own servers
+  and OpenAI), Google, OpenRouter, ComfyUI and AUTOMATIC1111 clients are
+  ported with the reference prompts, sizes, quality settings and prices.
+  Family-safe checks words, then asks the first private chat model on the
+  start screen. Local Only refuses online services. The monthly cap is
+  checked before a request, and costs go to the spending ledger under
+  `pictures:<service>:<model>`. Pictures are kept privately with their
+  conversation or picture session and expire with history.
+- Setup downloads the pinned `sd-server` build and the chosen model through
+  the verified downloader, writes `happy-bot-pictures.service`, waits for its
+  keyed `/v1/models`, keeps a test picture and points the settings at it.
+  It conflicts with the storage move. Removal stops, disables and deletes the
+  unit and, when asked, the downloads. The unit the Python app wrote (quoted
+  `--listen-ip`, `--listen-port` and `--api-key-file`) is recognized and
+  started on demand with its key.
+- `make_picture`, `set_wallpaper` and `wallpaper_choices` are offered to the
+  chat with their cards. A wallpaper change records the previous one, and
+  `undo_change` puts it back. Picture sessions appear in Conversations and
+  can be pinned, deleted and cleared there.
+
+Deviations: the Rust unit has no `[Install]` section and starts on demand,
+like the local chat engine. Online services must resolve to public
+addresses, which are pinned, and redirects are never followed. The model
+list is not refreshed under Local Only. `set_wallpaper` refuses Happy Bot's
+private folders. The weekly generator update (`picture_updates.py`) is not
+ported, so an installed generator stays on its release.
+
+`cargo test -p happy-bot-daemon --locked pictures wallpapers` covers
+validation, unit recognition and escaping, unpacking, costs, the
+family-safe word check and the wallpaper catalog. The contract tests run a
+loopback fixture for the images API with a bearer key, ComfyUI,
+AUTOMATIC1111 and a private chat model, with fake `systemctl`, `wl-copy`,
+`qdbus6` and `plasma-apply-wallpaperimage`. They cover check, test, save,
+options, background making with description and edits, sessions in
+Conversations, family-safe refusals, save, copy, wallpaper with undo, the
+chat tool's card, the public address check, the cap and Local Only, an
+on-demand start of a reference-format unit, a full setup from pre-placed
+files and removal, and the picker's allowlist. `tests/assistant/tst_Pictures.qml`
+drives the real setup, make and card controls in both packages. The source
+scan now maps 114 of 179 HTTP routes and 59 of 216 tool names.
+
+Real downloads, a real `sd-server`, hosted services, the clipboard and the
+desktop wallpaper were not used. Undo of a wallpaper change, the update
+loop, other desktops' wallpaper tools and Sway remain unverified.
