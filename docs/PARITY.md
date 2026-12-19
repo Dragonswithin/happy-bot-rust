@@ -1304,3 +1304,7 @@ Settings… from the panel now starts the app if needed and opens its settings
 there, as the reference does (`openAppSettings`). The one-time import of the
 old widget configuration is not needed: the live profile records it as done
 for both copies (`ui.imported`), and the Rust widget has no such keys.
+
+On 19 December 2026 Ken confirmed that the floating Happy Bot plays its open
+sound again. He also kept the R10 behavior: Enter with no match does not
+contact a model.

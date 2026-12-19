@@ -102,7 +102,7 @@ For the native UI acceptance test, disconnect the only display, wait several sec
 
 The first row has development evidence. The other rows describe future Rust integration scenarios for the owning phase. Use a controlled provider and seeded tool fixtures for deterministic checks. Repeat the real action in an isolated installed desktop for release acceptance.
 
-The maintainer resolved [R10](REVIEW.md) for the rewrite. Enter opens the selected result,
+The maintainer resolved [R10](REVIEW.md) for the rewrite, and confirmed it on 19 December 2026. Enter opens the selected result,
 initially the first match. A miss offers Ask. Only an explicit Ask may send a model request.
 
 | Panel request and Python reference | Rust scenario and independently observed result | Stage |
