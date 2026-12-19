@@ -241,3 +241,13 @@ digest with removal of the superseded image, and removal, using fake
 `docker` and `systemctl` and a loopback stand-in. The real image pull, the
 Python route against PyPI and the live instance's first Rust-driven update
 remain unverified.
+
+## Model evaluation · 18 December 2026
+
+`happy-bot eval [--model NAME]` sends the reference's eight everyday requests
+as ephemeral dry runs and prints pass or FAIL, seconds, the tools used and
+the problem for each, then the tally. It exits with failure when any request
+fails. The configured file search role counts as `search_files`. A unit test
+checks the judging rules. `tests/assistant/smoke.sh` runs it against the
+scripted model and checks the tally line. Results with real models depend on
+which tools are implemented and were not measured.

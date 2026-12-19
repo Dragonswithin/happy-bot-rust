@@ -51,4 +51,6 @@ cd "$tmp"
     python3 -IB "$1/tests/assistant/engine.py"
     python3 -IB "$1/tests/assistant/management.py"
     happy-bot ask --ephemeral --model Demo Hello | grep -q "First café ✓"
+    # Eight dry-run requests reach the scripted model; the tally line ends the report.
+    { happy-bot eval --model Demo || true; } | tail -1 | grep -Eq "^[0-9] of 8 passed$"
 ' bash "$root" "$runner"
