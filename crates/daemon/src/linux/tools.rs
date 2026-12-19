@@ -66,6 +66,7 @@ use happy_bot_core::{
     search::Source,
 };
 use serde_json::{Value, json};
+pub(super) use shell::progress as tool_progress;
 use std::sync::LazyLock;
 pub(super) use visibility::after_turn;
 
@@ -253,9 +254,7 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
         }
         n if super::reminders::NAMES.contains(&n) => Ok(super::reminders::run(n, args)?.into()),
         n if super::system_tools::NAMES.contains(&n) => {
-            Ok(super::system_tools::run(&turn.session, n, args)
-                .await?
-                .into())
+            Ok(super::system_tools::run(turn, n, args).await?.into())
         }
         n if super::tasks::NAMES.contains(&n) => {
             let (s, n, args) = (turn.session.clone(), n.to_owned(), args.clone());
@@ -589,8 +588,7 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
             };
             let scope = assessed
                 .as_ref()
-                .map(|a| a.call(call_id))
-                .unwrap_or_default();
+                .map_or_else(|| gate::Call::unassessed(call_id), |a| a.call(call_id));
             let answer = gate::scope(scope, invoke(turn, name, args)).await?;
             if search::private(&answer.text, current, &turn.session.token, false) {
                 return Err(Fault::new("private", "The result contains protected data."));

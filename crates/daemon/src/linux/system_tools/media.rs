@@ -12,18 +12,22 @@
 //! saves `Music/Playlists/<name>.m3u` through `documents::commit`, which
 //! refuses to replace a file and records `file_created` for undo.
 //!
-//! `download_media` runs the user's `yt-dlp` into Downloads, keeping only the
-//! last five progress lines. Dropping the turn kills its process group.
+//! `download_media` runs the user's `yt-dlp` into Downloads. Every output
+//! line that is not a saved file is shown under the step as a `tool_progress`
+//! event (`tools::tool_progress`, at most one a second, as the reference's
+//! throttle does) and the last five are kept for a failure message. Dropping
+//! the turn (Stop) kills its process group.
 //! Each saved file up to the document undo limit is journalled as
 //! `file_created`; larger files are reported as not undoable.
 use super::{Fault, Result, Value, variant};
-use crate::linux::{actions, api, bus, documents, platform, store, undo};
+use crate::linux::{actions, api, assistant::Turn, bus, documents, platform, store, tools, undo};
 use happy_bot_platform::DesktopPlatform;
 use serde_json::json;
 use std::{
     collections::BTreeMap,
     io::Write,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 pub(super) const NAMES: &[&str] = &[
@@ -38,6 +42,8 @@ const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 const AUDIO: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "wav", "aac", "wma"];
 const MAX_TRACKS: usize = 500;
+/// The shortest time between two download progress lines shown in the chat.
+const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
 
 async fn players() -> Result<Vec<String>> {
     let mut names: Vec<String> = bus::proxy(
@@ -349,7 +355,7 @@ async fn make_playlist(args: &Value) -> Result<String> {
     .await
 }
 
-async fn download(args: &Value) -> Result<String> {
+pub(super) async fn download(turn: &mut Turn, args: &Value) -> Result<String> {
     let url = args["url"].as_str().unwrap_or_default().trim();
     let valid = ["http://", "https://"]
         .iter()
@@ -380,18 +386,34 @@ async fn download(args: &Value) -> Result<String> {
     cmd.args(["--", url]);
     let mut saved = vec![];
     let mut tail: Vec<String> = vec![];
-    let ok = super::stream(cmd, 3 * 60 * 60, |line| {
-        let line = line.trim().to_owned();
-        if line.starts_with(&*folder.to_string_lossy()) && Path::new(&line).exists() {
-            saved.push(line)
-        } else if !line.is_empty() {
-            tail.push(line);
-            if tail.len() > 5 {
-                tail.remove(0);
+    let (lines, mut shown) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let ok = {
+        let work = super::stream(cmd, 3 * 60 * 60, |line| {
+            let line = line.trim().to_owned();
+            if line.starts_with(&*folder.to_string_lossy()) && Path::new(&line).exists() {
+                saved.push(line)
+            } else if !line.is_empty() {
+                let _ = lines.send(line.clone());
+                tail.push(line);
+                if tail.len() > 5 {
+                    tail.remove(0);
+                }
+            }
+        });
+        tokio::pin!(work);
+        let mut last: Option<Instant> = None;
+        loop {
+            tokio::select! {
+                done = &mut work => break done?,
+                Some(line) = shown.recv() => {
+                    if last.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL) {
+                        last = Some(Instant::now());
+                        tools::tool_progress(turn, &line).await?;
+                    }
+                }
             }
         }
-    })
-    .await?;
+    };
     if !ok || saved.is_empty() {
         let said = tail.join(" | ");
         let start = said.len().saturating_sub(500);
@@ -438,7 +460,7 @@ pub(super) async fn run(name: &str, args: &Value) -> Result<String> {
         "seek_media" => seek(args).await,
         "play_music" => play(args).await,
         "make_playlist" => make_playlist(args).await,
-        _ => download(args).await,
+        _ => Err(Fault::invalid("That tool is unavailable.")),
     }
 }
 

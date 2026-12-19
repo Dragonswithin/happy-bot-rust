@@ -224,6 +224,7 @@ struct Call {
     approval: Option<Value>,
     result: Value,
     offered: Vec<String>,
+    progress: Vec<Value>,
 }
 impl Bench {
     fn path(&self, rel: &str) -> std::path::PathBuf {
@@ -270,10 +271,12 @@ impl Bench {
             "function":{"name":name,"arguments":args.to_string()}}]},"finish_reason":"tool_calls"}]});
         write!(s, "data: {row}\n\ndata: [DONE]\n\n").unwrap();
         drop(s);
-        let mut approval = None;
+        let (mut approval, mut progress) = (None, vec![]);
         let result = loop {
             let e = events.next().expect("turn ended before the tool result");
-            if e["type"] == "approval_required" {
+            if e["type"] == "tool_progress" {
+                progress.push(e);
+            } else if e["type"] == "approval_required" {
                 self.d
                     .post("/approve", json!({"id":e["id"],"decision":decision}), 200);
                 approval = Some(e);
@@ -291,6 +294,7 @@ impl Bench {
             approval,
             result,
             offered,
+            progress,
         }
     }
     /// A successful call's text, after checking its approval risk.
@@ -673,13 +677,27 @@ fn clipboard_media_drives_and_unavailable_services() {
             .starts_with("Playing 2 track(s) matching 'band', starting with One.mp3.")
     );
     assert!(b.calls().contains("[\"xdg-open\""));
-    let got = b.ok(
+    let got = b.call(
         "download_media",
         json!({"url":"https://media.example/clip","audio_only":true}),
-        Some("change"),
+        "allow",
     );
+    assert_eq!(got.approval.unwrap()["risk"], "change");
     let clip = b.path("downloads/Clip.mp3");
-    assert_eq!(got, format!("Saved {}.", clip.display()));
+    assert_eq!(got.result["text"], format!("Saved {}.", clip.display()));
+    // yt-dlp's progress lines reach the chat, at most one a second.
+    let shown: Vec<_> = got
+        .progress
+        .iter()
+        .map(|e| (e["id"].clone(), e["text"].clone()))
+        .collect();
+    assert_eq!(
+        shown,
+        [(
+            got.result["id"].clone(),
+            json!("[download] 50.0% of 1.00MiB")
+        )]
+    );
     assert!(
         b.calls().contains(
             "\"-x\", \"--audio-format\", \"mp3\", \"--\", \"https://media.example/clip\""
