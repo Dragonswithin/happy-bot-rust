@@ -30,6 +30,7 @@ mod managed;
 mod meaning;
 mod models;
 mod network;
+mod packages;
 mod permissions;
 mod pim;
 mod preferences;
