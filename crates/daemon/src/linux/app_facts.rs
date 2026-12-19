@@ -9,22 +9,25 @@
 //! application's version (from the package owning its program, through
 //! `pacman -Qo`, `dpkg -S` or `rpm -qf`) and the desktop and system
 //! (`plasmashell --version`, `/etc/os-release`). Full facts, read only for a
-//! chat started with "Help with …", add the selected text and the file the
-//! window most likely has open (its application's newest entry in
+//! chat started with "Help with …", add the selected text, the window's
+//! visible controls (`tools::window_controls`, the `ui_snapshot` listing
+//! through the accessibility tree, which never shows password text) and the
+//! file the window most likely has open (its application's newest entry in
 //! `recently-used.xbel` whose name is in the title). Every reader is best
-//! effort and length-bounded. Whether a model sees the note is decided by
+//! effort and length-bounded (`MAX_SELECTION_CHARS`, `MAX_CONTROLS_CHARS`). Whether a model sees the note is decided by
 //! `context::prepare` with the user's `agent.app_context` policy; the note is
 //! stored on the user's message, never in its text.
 //!
 //! `help_image` loads a Help preview by its generated ID (or, for older
 //! clients, the capture kept for the window) as a data URL; `context::prepare`
 //! attaches it only for a model with vision that the policy allows.
-use super::{attachments, desktop_context, kwin, platform, process, screenshots};
+use super::{attachments, desktop_context, kwin, platform, process, screenshots, tools};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Mutex};
 
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_SELECTION_CHARS: usize = 4000;
+const MAX_CONTROLS_CHARS: usize = 6000;
 static VERSIONS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 static SYSTEM: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
 
@@ -234,6 +237,14 @@ pub(super) async fn background_note(about: &Value, full: bool) -> String {
             lines.push(format!(
                 "Text they have selected:\n\"\"\"\n{selection}\n\"\"\""
             ));
+        }
+        let controls: String = tools::window_controls(w["id"].as_str().unwrap_or(&id))
+            .await
+            .chars()
+            .take(MAX_CONTROLS_CHARS)
+            .collect();
+        if !controls.is_empty() {
+            lines.push(format!("What the window shows (its controls):\n{controls}"));
         }
     }
     lines.push("If the request is about the application they are in (\"this\", \"here\", \"how do I…\" without a name), it is this one, so do not ask which; use the version above for exact steps. If they name another application or ask about something else, answer that and ignore this note.]".into());

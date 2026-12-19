@@ -259,7 +259,7 @@ fn latest(capture: &Capture) -> String {
 /// Show the latest line under the step. Calls from other programs have no
 /// listener, so a closed event channel is not a failure of the command; a
 /// cancelled chat stops the command by dropping this future instead.
-pub(super) async fn progress(turn: &mut Turn, text: &str) -> Result<()> {
+pub(in super::super) async fn progress(turn: &mut Turn, text: &str) -> Result<()> {
     let text: String = text
         .split_whitespace()
         .collect::<Vec<_>>()

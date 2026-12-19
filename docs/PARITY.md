@@ -531,8 +531,8 @@ input device, key repeat and clipboard history checks. The assistant smoke
 Sway was not run. No tool was run against the live desktop, so real
 hardware readback, Plasma's own theme and accent programs, udisks with
 polkit, CUPS, yt-dlp progress and the wl-copy fallback in a real Wayland
-session remain unverified. Download progress lines are not yet streamed
-to the chat.
+session remain unverified. Download progress lines now reach the chat
+(see the parity gaps section below).
 
 ## Windows, workspaces, panels, widgets, GUI, browser and notifications · 18 December 2026
 
@@ -628,13 +628,12 @@ engine) and `record_screen` were checked only by unit tests and code review.
 
 ### Deviations
 
-- Typing into a terminal is always `danger`. The reference raised it only
-  for a risky command or a newline, but its shell classifier is not ported.
+- Superseded: typing into a terminal now follows the reference (danger
+  only for a risky command or a new line; see the parity gaps section below).
 - After a failed accessibility call the AT-SPI connection is rediscovered.
   Happy Bot never restarts `at-spi-dbus-bus.service` as the reference did.
-- `open_notification` falls back to `gio launch` with the notification's
-  exact desktop entry. The reference used its fuzzy application matcher,
-  which is not ported.
+- Superseded: `open_notification` now falls back to the reference's fuzzy
+  application matcher (see the parity gaps section below).
 
 ## Offline library reader without uvx · 18 December 2026
 
@@ -749,8 +748,8 @@ touched the live profile or services.
 - `run_command` keeps the reference's danger classifier (`shell_risk`,
   `shell_rules`, `shell_words`) and runs in bubblewrap. The root is read-only,
   the private stores are covered and Local Only unshares the network. The
-  `read` verdict comes from a narrower allowlist than `shell_reads.py`, so
-  unfollowed forms are `change` and ask more often under "changes". Sed's
+  `read` verdict now matches `shell_reads.py` exactly (see the parity gaps
+  section below). Sed's
   `e` command is always `danger`. Password commands are sent to
   `run_in_terminal`, which records the window through `script` and never
   kills it on Stop.
@@ -836,7 +835,7 @@ the desktop smoke did not run.
 Real KWin, the real portal dialog, Spectacle captures, pasting into a live
 application, a real systemd user manager, `nmcli`/`upower` conditions and
 `eval` against a model remain unverified. The window controls list
-(AT-SPI) is not in the Help note yet. Routine event triggers (`on_device`,
+(AT-SPI) is now in the Help note (see the parity gaps section below). Routine event triggers (`on_device`,
 `on_battery_power`, `on_display`, `at_login`) are validated but do not run.
 Watch folders are not checked with `systemd-analyze verify`. Without a
 running daemon, `reminder-due` shows its notification but plays no sound.
@@ -985,3 +984,65 @@ indexes the reference folder, including a stale index. It covers search by
 date, place, camera, folder and kind, and Local Only. The assistant smoke
 now points place names at a closed loopback port. Real GeoNames downloads,
 a real `sd-server` update and real photos from cameras remain unverified.
+
+## Parity gaps: Help controls, terminal typing, read-only commands, notifications and download progress · 18 December 2026
+
+- Help note: a chat started with "Help with …" now lists the window's
+  visible controls after the open file and the selected text, as
+  `app_snapshot.full_facts` does. The list is the `ui_snapshot` text for the
+  noted KWin window (`tools::window_controls`), capped at 6,000 characters.
+  Password text never appears in it.
+- Typing into a terminal: `type_text` is `danger` only when the text is a
+  `danger` shell command (`shell_risk::danger`, judged from the home folder
+  as the reference does) or contains a new line. Otherwise it keeps the
+  catalog risk, `change`. Browser page fields are still checked first.
+- Read-only commands: the `read` verdict of `run_command` is now an exact
+  port of `shell_reads.py` and its rule modules (`shell_read_options`,
+  `shell_read_forms`, `shell_read_system`, `shell_read_scripts`,
+  `shell_read_git`), in `tools/shell_read_*.rs`. That covers the line reader
+  with word flags, nested substitutions to depth three, session variables,
+  option descriptions, `ALWAYS` and `RULES`. Every danger rule is unchanged,
+  and `reads` is consulted only after danger found nothing. Three earlier
+  Rust refusals are now reads, as in the reference: `cat $FILE`, `ls $(pwd)`
+  and `(ls)`. Python's `\w`, `isdigit` and a sed range quirk are reproduced
+  exactly. A differential run of about 5.7 million random and mutated lines
+  against the Python module found no remaining difference. The only known
+  difference is that 28 letters added in Unicode 17 count as uppercase in
+  Rust. They reach only pacman's option check, where neither version gives
+  `read`.
+- Opening a notification: when a notification can no longer be activated,
+  its desktop entry goes through `launch_application`'s fuzzy matcher
+  (`happy_bot_platform::applications::matching`), the reference's
+  `launch_application` path, instead of an exact `<id>.desktop` lookup.
+- `download_media` progress: every `yt-dlp` output line that is not a saved
+  file is sent as a `tool_progress` event (`{"type","id","text"}`, with
+  whitespace collapsed and at most 300 characters). At most one is sent a
+  second, as `agent_loop`'s throttle does. Each tool call now runs with its
+  call id in scope even when the gate did not assess it, so these events
+  (and those of unassessed shell tools) carry the call's id rather than
+  null.
+
+### Evidence
+
+`cargo test --workspace --locked` passed: 229 daemon unit tests and 107
+contract tests. The new unit tests cover terminal typing risk and the
+ported shell read cases. Those are every case in `test_shell_reads.py`
+(169 reads, 251 not) and every read-verdict case in `test_shell_risk.py`,
+plus option parsing, sed and the quirks. In the contract tests,
+`desktop_gui.rs` types harmless text into the mock Konsole without
+approval. It denies `rm -rf ~/Documents` and `ls -la\n` and checks that the
+portal received no keys. It opens a dismissed notification whose entry
+`kate` resolves to `org.kde.kate.desktop` through a fake `gio`. A new
+scenario checks that the Help note sent to the model lists the mock
+KWrite controls without the password. `system_tools.rs` checks that the
+fake `yt-dlp`'s first progress line reaches the chat with the call id and
+that the second, within a second, does not. `cargo fmt --check`, Clippy
+with warnings denied, `cargo build --workspace --locked`,
+`desktop/build.sh`, both assistant smokes (50 checks each, KDE and
+portable) and the Plasma smoke (16) passed.
+
+### Not verified
+
+All of this ran against mocks and fakes on a private bus. No checks used a
+real AT-SPI tree, a real terminal, a real notification server, real
+`gio launch` or a real `yt-dlp` download. Sway was not run.

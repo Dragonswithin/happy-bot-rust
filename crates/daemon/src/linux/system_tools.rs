@@ -7,7 +7,8 @@
 //! `screen.py`.
 //!
 //! `tools::registry` offers the names in `NAMES` and `tools::invoke` calls
-//! `run`; `tools::dispatch` asks for approval from each catalog entry's risk
+//! `run` with the running turn, whose event channel carries `download_media`'s
+//! progress lines (`tools::tool_progress`); `tools::dispatch` asks for approval from each catalog entry's risk
 //! before `run` starts. `danger` raises `dbus_call` and `write_kde_setting`
 //! to danger exactly where the reference's classifiers do, and
 //! `controls::danger` consults it so chat, lent tools and audit agree.
@@ -36,8 +37,8 @@ mod network;
 mod printers;
 mod schemas;
 use super::{
-    Session,
     api::{Fault, Result},
+    assistant::Turn,
     process,
 };
 use serde_json::Value;
@@ -307,8 +308,9 @@ fn variant(v: &zbus::zvariant::Value) -> Value {
     }
 }
 
-pub(super) async fn run(s: &Session, name: &str, args: &Value) -> Result<String> {
+pub(super) async fn run(turn: &mut Turn, name: &str, args: &Value) -> Result<String> {
     match name {
+        "download_media" => media::download(turn, args).await,
         n if audio::NAMES.contains(&n) => audio::run(n, args).await,
         n if media::NAMES.contains(&n) => media::run(n, args).await,
         n if network::NAMES.contains(&n) => network::run(n, args).await,
@@ -320,7 +322,7 @@ pub(super) async fn run(s: &Session, name: &str, args: &Value) -> Result<String>
         "dbus_call" => dbus::dbus_call(args).await,
         n if clipboard::NAMES.contains(&n) => clipboard::run(n, args).await,
         n if printers::NAMES.contains(&n) => printers::run(n, args).await,
-        n if drives::NAMES.contains(&n) => drives::run(s, n, args).await,
+        n if drives::NAMES.contains(&n) => drives::run(&turn.session, n, args).await,
         _ => Err(Fault::invalid("That tool is unavailable.")),
     }
 }

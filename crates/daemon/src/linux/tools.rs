@@ -38,7 +38,17 @@ mod sandbox;
 mod screen;
 mod services;
 mod shell;
+mod shell_read_forms;
+mod shell_read_git;
+mod shell_read_line;
+mod shell_read_options;
+mod shell_read_scripts;
+mod shell_read_system;
+mod shell_read_walks;
+mod shell_read_word;
 mod shell_reads;
+#[cfg(test)]
+mod shell_reads_tests;
 mod shell_risk;
 mod shell_rules;
 mod shell_words;
@@ -60,11 +70,13 @@ use super::{
 };
 pub(super) use connected::Connected;
 pub(super) use desktop::undo as undo_desktop;
+pub(super) use gui::window_controls;
 use happy_bot_core::{
     schema::{Config, Model},
     search::Source,
 };
 use serde_json::{Value, json};
+pub(super) use shell::progress as tool_progress;
 use std::sync::LazyLock;
 pub(super) use visibility::after_turn;
 
@@ -252,9 +264,7 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
         }
         n if super::reminders::NAMES.contains(&n) => Ok(super::reminders::run(n, args)?.into()),
         n if super::system_tools::NAMES.contains(&n) => {
-            Ok(super::system_tools::run(&turn.session, n, args)
-                .await?
-                .into())
+            Ok(super::system_tools::run(turn, n, args).await?.into())
         }
         n if super::tasks::NAMES.contains(&n) => {
             let (s, n, args) = (turn.session.clone(), n.to_owned(), args.clone());
@@ -588,8 +598,7 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
             };
             let scope = assessed
                 .as_ref()
-                .map(|a| a.call(call_id))
-                .unwrap_or_default();
+                .map_or_else(|| gate::Call::unassessed(call_id), |a| a.call(call_id));
             let answer = gate::scope(scope, invoke(turn, name, args)).await?;
             if search::private(&answer.text, current, &turn.session.token, false) {
                 return Err(Fault::new("private", "The result contains protected data."));

@@ -194,6 +194,7 @@ def udisksctl():
 def ytdlp():
     folder = option("-P")
     print("[download]  50.0% of 1.00MiB", flush=True)
+    print("[download] 100.0% of 1.00MiB", flush=True)
     path = os.path.join(folder, "Clip.mp3" if "-x" in ARGS else "Clip.webm")
     with open(path, "wb") as handle:
         handle.write(b"media")

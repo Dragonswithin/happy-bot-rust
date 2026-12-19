@@ -7,10 +7,12 @@
 //! last hour) or in the last `hours`, grouped by app with ids and buttons.
 //! `open_notification` presses the default action or a named button while the
 //! notification is still shown; for plain opening, once it has gone, it starts
-//! the notification's application from its desktop entry with `gio launch`.
+//! the notification's application by its desktop entry through the fuzzy
+//! application matcher of `launch_application` (`apps`), as the reference does.
 //! `classify` makes a button whose label looks irreversible or sends something
 //! `danger` before approval.
 use super::super::{api::Result, notices};
+use super::apps;
 use super::windows::{failure, text};
 use chrono::{Local, TimeZone};
 use regex::Regex;
@@ -243,45 +245,6 @@ pub(super) fn classify(a: &Value) -> Option<&'static str> {
         .is_match(if l.is_empty() { &k } else { &l })
         .then_some("danger")
 }
-/// Start an application by its desktop entry id, as the reference's launcher does.
-async fn launch(id: &str) -> Result<String> {
-    let mut dirs = vec![happy_bot_platform::data_root()];
-    let shared = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
-    let shared = if shared.is_empty() {
-        "/usr/local/share:/usr/share".into()
-    } else {
-        shared
-    };
-    dirs.extend(
-        shared
-            .split(':')
-            .filter(|d| !d.is_empty())
-            .map(std::path::PathBuf::from),
-    );
-    let file = dirs
-        .iter()
-        .map(|d| d.join("applications").join(format!("{id}.desktop")))
-        .find(|p| p.is_file())
-        .ok_or_else(|| {
-            failure(format!(
-                "no installed application matches '{id}'. Use list_applications to see what exists."
-            ))
-        })?;
-    let name = std::fs::read_to_string(&file)
-        .unwrap_or_default()
-        .lines()
-        .find_map(|l| l.strip_prefix("Name=").map(str::to_owned))
-        .unwrap_or_else(|| id.to_owned());
-    let gio = happy_bot_platform::files::program("gio").ok_or_else(|| {
-        failure("the 'gio' command is not installed, so applications cannot be started")
-    })?;
-    let mut cmd = std::process::Command::new(gio);
-    cmd.arg("launch").arg(&file);
-    super::super::actions::launch(cmd)
-        .await
-        .map_err(|_| failure(format!("could not start {name}")))?;
-    Ok(format!("Started {name}."))
-}
 async fn open(a: &Value) -> Result<String> {
     let e = entry(a)?;
     let wanted = text(&a["button"]);
@@ -324,7 +287,7 @@ async fn fallback(e: &Value) -> Result<String> {
             text(&e["app"])
         )));
     }
-    Ok(launch(&desktop).await?
+    Ok(apps::launch_application(&desktop).await?
         + " (the notification itself could no longer be opened, so its app was started)")
 }
 pub(super) async fn run(name: &str, a: &Value) -> Result<String> {

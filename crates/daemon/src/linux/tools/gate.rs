@@ -80,6 +80,15 @@ pub(in crate::linux) struct Call {
     pub id: Value,
     state: Option<State>,
 }
+impl Call {
+    /// A call the gate did not assess, known only by its id (for progress events).
+    pub(in crate::linux) fn unassessed(id: &Value) -> Self {
+        Self {
+            id: id.clone(),
+            state: None,
+        }
+    }
+}
 tokio::task_local! {
     static CALL: Call;
 }
