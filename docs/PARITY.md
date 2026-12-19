@@ -273,4 +273,8 @@ differed by 0.42% (live readings). Three pages differed for explained reasons:
 - Pictures: Rust offered the picture form before the pictures routes were
   ported. Recheck after that port lands.
 
-Settings, setup and conversation pages are not yet in the harness.
+The harness now also draws the eleven settings sections. After matching
+`KCM.SimpleKCM`'s 6 px margins and the reference GPU naming, Setup, Behavior,
+Panel, Notifications and Sounds were within 0.4% of the original. The rest
+differed by under 2.3%, except Chat models, which still showed live free
+memory. Setup wizard and conversation pages are not yet in the harness.

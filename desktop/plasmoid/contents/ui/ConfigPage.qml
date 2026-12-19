@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// The Rust settings window's stand-in for KCM.SimpleKCM: a scrolling page
+// whose single child fills the available width.
 import QtQuick
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
@@ -11,8 +13,10 @@ Controls.ScrollView {
     implicitHeight: Kirigami.Units.gridUnit * 26
     contentWidth: availableWidth
     contentHeight: contentChildren[0]?.implicitHeight ?? 0
-    padding: Kirigami.Units.largeSpacing
-    rightPadding: padding + Kirigami.Units.gridUnit
+    // Match KCM.SimpleKCM, the reference settings page: Breeze's 6 px child
+    // margins, with room for the scroll bar only while it is shown.
+    padding: 6
+    rightPadding: padding + (Controls.ScrollBar.vertical.visible ? Controls.ScrollBar.vertical.width : 0)
     Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
     Binding {
         target: page.contentChildren[0] ?? null

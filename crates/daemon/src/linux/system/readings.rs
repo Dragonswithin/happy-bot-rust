@@ -304,6 +304,19 @@ fn inventory(gpus: &[Value]) -> Value {
     json!({"manufacturer":text(dmi.join("sys_vendor")),"model":text(dmi.join("product_name")),"board":text(dmi.join("board_name")),
         "firmware":text(dmi.join("bios_version")),"drives":drives,"graphics":gpus.iter().map(|v|&v["name"]).collect::<Vec<_>>()})
 }
+/// The name people know a GPU by, as the reference `_gpu_name` derives it:
+/// "Strix Halo [Radeon Graphics / Radeon 8050S Graphics / Radeon 8060S
+/// Graphics]" becomes "Radeon 8060S Graphics", the last bracketed name.
+fn marketed(device: &str) -> String {
+    let name = match device
+        .split_once('[')
+        .and_then(|(_, rest)| rest.split_once(']'))
+    {
+        Some((inside, _)) => inside.rsplit('/').next().unwrap_or_default().trim(),
+        None => device.trim(),
+    };
+    if name.is_empty() { "Graphics" } else { name }.to_owned()
+}
 pub(in super::super) async fn graphics() -> Vec<Value> {
     let mut found = Vec::new();
     for card in paths("/sys/class/drm", "card") {
@@ -325,17 +338,14 @@ pub(in super::super) async fn graphics() -> Vec<Value> {
             .iter()
             .find_map(|dir| number(dir.join("temp1_input")))
             .map(|v| v as f64 / 1000.);
-        let mut model = text(dev.join("product_name"));
-        if model.is_empty()
-            && let Ok(dir) = fs::canonicalize(&dev)
-            && let Ok(pci) = process::text("lspci", &["-s", &name(&dir)]).await
-            && let Some((_, v)) = pci.split_once(": ")
+        let mut device = String::new();
+        if let Ok(dir) = fs::canonicalize(&dev)
+            && let Ok(pci) = process::text("lspci", &["-mm", "-s", &name(&dir)]).await
         {
-            model = v.to_owned()
+            // `lspci -mm` quotes its fields: class, vendor, device, ...
+            device = pci.split('"').nth(5).unwrap_or_default().to_owned();
         }
-        if model.is_empty() {
-            model = format!("{driver} ({id})")
-        }
+        let model = marketed(&device);
         found.push(json!({"id":format!("drm:{id}"),"name":model,"driver":driver,"temp_c":temperature,"busy_percent":number(dev.join("gpu_busy_percent")),
             "memory_total":number(dev.join("mem_info_vram_total")),"memory_used":number(dev.join("mem_info_vram_used")),
             "shared_total":number(dev.join("mem_info_gtt_total")),"shared_used":number(dev.join("mem_info_gtt_used"))}))
@@ -570,4 +580,21 @@ pub(super) async fn overview(s: std::sync::Arc<super::Session>) -> super::Result
             "memory":memory(),"os":os(),"hardware":inventory(&gpus),"gpus":gpus,"disks":disks,"network":{"interface":net,"receive_bps":latest["receive"],"send_bps":latest["send"]},
             "battery":battery(),"uptime_seconds":uptime,"last_restart":restart,"history":graphs,"health":health}))
     }).await
+}
+
+#[cfg(test)]
+mod gpu_names {
+    #[test]
+    fn marketing_name_like_the_reference() {
+        use super::marketed;
+        assert_eq!(
+            marketed(
+                "Strix Halo [Radeon Graphics / Radeon 8050S Graphics / Radeon 8060S Graphics]"
+            ),
+            "Radeon 8060S Graphics"
+        );
+        assert_eq!(marketed("GA102 [GeForce RTX 3090]"), "GeForce RTX 3090");
+        assert_eq!(marketed("Some GPU"), "Some GPU");
+        assert_eq!(marketed(""), "Graphics");
+    }
 }

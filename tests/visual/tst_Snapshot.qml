@@ -63,5 +63,36 @@ Item {
             session.clearSearch();
             wait(300);
         }
+        // Each settings section, created alone at the dialog's page size.
+        function test_settings() {
+            // grabImage reads the window, so only the frame may be showing.
+            view.visible = false;
+            frame.visible = true;
+            const sections = ["Setup", "ChatModels", "Appearance", "Behavior", "Panel", "History",
+                              "Notifications", "Sounds", "Routines", "KeyboardShortcuts", "Advanced"];
+            for (const [index, name] of sections.entries()) {
+                const component = Qt.createComponent(Qt.resolvedUrl("../ui/Config" + name + ".qml"));
+                if (component.status !== Component.Ready) {
+                    console.warn("Snapshot: cannot load Config" + name + ": " + component.errorString());
+                    continue;
+                }
+                const page = component.createObject(frame, {width: frame.width, height: frame.height});
+                verify(page, name);
+                wait(3000);
+                grabImage(frame).save(Snapshot.out + "/" + String(20 + index) + "-settings-" + name + ".png");
+                page.destroy();
+                wait(100);
+            }
+        }
+    }
+    Rectangle {
+        id: frame
+        x: 0
+        y: 0
+        visible: false
+        width: 900
+        height: 760
+        color: palette.window
+        clip: true
     }
 }

@@ -9,7 +9,7 @@
 # the staged Rust package against the Rust daemon. Each side gets a private
 # HOME, XDG directories and session bus (the reference test_session.sh), and
 # a copy of the same config.json. Pages are drawn offscreen with the software
-# renderer at a fixed size. compare.py reports the share of changed pixels
+# renderer at a fixed size, inside a private user and network namespace. compare.py reports the share of changed pixels
 # per page and writes overlays to OUT_DIR/diff. OUT_DIR defaults to a new
 # folder under /var/tmp, outside the repository, and is kept for review.
 #
@@ -47,6 +47,10 @@ side() {
         export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software LANG=C.UTF-8 TZ=UTC
         export HAPPY_BOT_CLIENT="$bin/happy-bot"
         unset HAPPY_BOT_DAEMON_URL WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK DBUS_SESSION_BUS_ADDRESS
+        # A private user and network namespace: loopback is the fixture's own,
+        # so the reference client's fixed fallback port cannot reach a live
+        # session daemon. Both daemons listen there on the same port.
+        unshare -r -n -- bash -c 'ip link set lo up && exec "$@"' _ \
         "$kde/scripts/test_session.sh" bash -eu -o pipefail -c '
             eval "$1" & daemon=$!
             trap "kill $daemon 2>/dev/null; wait $daemon 2>/dev/null || true" EXIT
@@ -61,7 +65,7 @@ side() {
 package="$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents"
 side kde "$kde/plasmoid/io.github.dragonswithin.happybot/contents/ui" \
     "$kde/plasmoid/io.github.dragonswithin.happybot/contents/images" \
-    "PYTHONPATH=$(printf %q "$kde/src") python3 -m happy_bot.daemon_http --foreground --port 0"
-side rust "$package/ui" "$package/images" "$(printf %q "$bin/happy-bot-daemon") --foreground --port 0"
+    "PYTHONPATH=$(printf %q "$kde/src") python3 -m happy_bot.daemon_http --foreground --port 19000"
+side rust "$package/ui" "$package/images" "$(printf %q "$bin/happy-bot-daemon") --foreground --port 19000"
 echo "Snapshots and overlays: $out"
 python3 -IB "$root/tests/visual/compare.py" "$out"
