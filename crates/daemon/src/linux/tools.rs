@@ -38,7 +38,17 @@ mod sandbox;
 mod screen;
 mod services;
 mod shell;
+mod shell_read_forms;
+mod shell_read_git;
+mod shell_read_line;
+mod shell_read_options;
+mod shell_read_scripts;
+mod shell_read_system;
+mod shell_read_walks;
+mod shell_read_word;
 mod shell_reads;
+#[cfg(test)]
+mod shell_reads_tests;
 mod shell_risk;
 mod shell_rules;
 mod shell_words;
