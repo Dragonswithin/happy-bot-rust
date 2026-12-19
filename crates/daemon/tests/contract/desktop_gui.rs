@@ -128,6 +128,32 @@ fn gui_browser_screen_and_notifications_use_consent_and_readback() {
             .ends_with(&[json!(0xFFE3), json!(115)]),
         "{keys}"
     );
+    // A terminal gets typing that the shell classifier finds harmless without
+    // asking; a risky command or a new line (Enter runs it) needs approval.
+    assert_eq!(
+        ok(&call(
+            &d,
+            &model,
+            "type_text",
+            json!({"window":"konsole","text":"ls -la"}),
+            None,
+        )),
+        "Typed 6 characters into \"~ : bash — Konsole\"."
+    );
+    let sent = desk.read()["portal"]["keys"].as_array().unwrap().len();
+    for risky in ["rm -rf ~/Documents", "ls -la\n"] {
+        failed(&call(
+            &d,
+            &model,
+            "type_text",
+            json!({"window":"konsole","text":risky}),
+            Some("deny"),
+        ));
+    }
+    assert_eq!(
+        desk.read()["portal"]["keys"].as_array().unwrap().len(),
+        sent
+    );
     // The browser's focused page field is a password: approval is asked, typing still refused.
     let refused = failed(&call(
         &d,
