@@ -242,6 +242,11 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             super::home::route(s, &r).await
         }
         ("POST", "/services/homeassistant") => super::home::command(&r).await,
+        ("GET", "/photos" | "/photos/immich" | "/photos/search")
+        | ("POST", "/photos" | "/photos/check" | "/photos/immich" | "/photos/immich/remove") => {
+            super::photos::route(s, &r).await
+        }
+        ("POST", "/services/immich") => super::photos::command(&r).await,
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await

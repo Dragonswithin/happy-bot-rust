@@ -48,6 +48,9 @@ pub(super) fn registry(
                     && !c.agent.disabled_tool_groups.iter().any(|g| g == "files") => {}
             n if super::pim::offered(c, n) => (),
             n if super::home::offered(c, n) => (),
+            n if super::photos::offered(c, m, n) => {
+                super::photos::describe(c, &mut description, &mut args)
+            }
             n if super::controls::NAMES.contains(&n)
                 || super::reminders::NAMES.contains(&n)
                 || super::tasks::NAMES.contains(&n) => {}
@@ -183,6 +186,14 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
                     .await?
                     .into(),
             )
+        }
+        n if super::photos::NAMES.contains(&n) => {
+            let (text, card) = super::photos::run(&turn.session.settings().value, args).await?;
+            Ok(Answer {
+                text,
+                card,
+                ..Default::default()
+            })
         }
         n if super::home::NAMES.contains(&n) => {
             Ok(super::home::run(&turn.session.settings().value, n, args)

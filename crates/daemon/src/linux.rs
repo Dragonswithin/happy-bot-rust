@@ -32,6 +32,7 @@ mod meaning;
 mod models;
 mod network;
 mod permissions;
+mod photos;
 mod pim;
 mod preferences;
 mod process;
