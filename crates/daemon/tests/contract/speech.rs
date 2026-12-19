@@ -632,7 +632,7 @@ fn hands_free_listens_converses_and_switches_off() {
     );
     let mut settings = d.get("/settings")["settings"].clone();
     settings["voice"]["enabled"] = true.into();
-    d.raw_put_settings(&settings);
+    d.put_speech_settings(&settings);
     d.post("/voice/hands-free", json!({"on":true}), 200);
     let on = hands_free(&d, |v| {
         v["job"]["state"] == "done" && v["listening"] == true
@@ -689,7 +689,7 @@ fn hands_free_listens_converses_and_switches_off() {
 }
 
 impl Daemon {
-    fn raw_put_settings(&self, settings: &Value) {
+    fn put_speech_settings(&self, settings: &Value) {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .proxy(None)
             .http_status_as_error(false)

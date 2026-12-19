@@ -1079,6 +1079,8 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
 mod app_tools;
 #[path = "contract/desktop.rs"]
 mod desktop;
+#[path = "contract/desktop_context.rs"]
+mod desktop_context;
 #[path = "contract/desktop_gui.rs"]
 mod desktop_gui;
 #[path = "contract/desktop_windows.rs"]
@@ -1107,6 +1109,8 @@ mod picture_fixture;
 mod pictures;
 #[path = "contract/radicale.rs"]
 mod radicale;
+#[path = "contract/routines.rs"]
+mod routines;
 #[path = "contract/searxng.rs"]
 mod searxng;
 #[path = "contract/shell_tools.rs"]

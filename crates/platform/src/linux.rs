@@ -1,6 +1,7 @@
 //! Linux adapter for the session daemon and status client.
 //!
 //! Resolve UID, user groups, XDG user folders, executable and Flatpak terminal candidates,
+//! application names and icons for window classes (`apps`),
 //! and the local calendar month's usage ledger. Each discovery read reflects the current
 //! session. Missing integrations and inaccessible spending records are handled separately.
 //! The UID-derived port is checked for overflow and a broker presence check grants no authority.
@@ -8,6 +9,7 @@
 //! `quick` reads the narrower launcher catalogue for search.
 //! `devices` parses device utility output for the daemon's system tools without running them.
 pub mod applications;
+pub mod apps;
 pub mod devices;
 mod discovery;
 pub mod files;

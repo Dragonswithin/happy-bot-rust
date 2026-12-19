@@ -10,6 +10,8 @@ mod config;
 #[cfg(target_os = "linux")]
 mod eval;
 #[cfg(target_os = "linux")]
+mod jobs;
+#[cfg(target_os = "linux")]
 mod mcp;
 #[cfg(target_os = "linux")]
 mod services;
@@ -97,6 +99,14 @@ fn run() -> client::Result<()> {
             return mcp::serve(url, command, args);
         }
         ("library", [action]) if action == "update" => return library_update(),
+        ("reminder-due" | "task-reminder-due", args) => {
+            let code = match command.as_str() {
+                "reminder-due" => jobs::reminder_due(url, args)?,
+                _ => jobs::task_reminder_due(url, args)?,
+            };
+            std::process::exit(code);
+        }
+        ("routine-check", args) => jobs::routine_check(url, args)?,
         ("tools" | "role", args) => mcp::configure(&client::Client::discover(url)?, command, args)?,
         ("endpoint", []) => {
             println!("{}", client::Client::discover(url)?.endpoint());
@@ -116,6 +126,25 @@ fn run() -> client::Result<()> {
             &format!("/conversation?id={id}"),
             &serde_json::Value::Null,
         )?,
+        ("context", args) => {
+            let kind = match args {
+                [] => "combined",
+                [flag, kind] if flag == "--kind" => kind.as_str(),
+                [kind] => kind.strip_prefix("--kind=").ok_or(USAGE)?,
+                _ => return Err(USAGE.into()),
+            };
+            if !matches!(kind, "combined" | "clipboard" | "window") {
+                return Err("choose --kind combined, clipboard or window".into());
+            }
+            client::Client::discover(url)?.request(
+                "GET",
+                &format!("/context?kind={kind}"),
+                &serde_json::Value::Null,
+            )?
+        }
+        ("screenshot", []) => {
+            client::Client::discover(url)?.request("POST", "/screenshot", &serde_json::json!({}))?
+        }
         ("status", []) => client::Client::discover(url)?.status()?,
         ("ask", args) => return chat::ask(&client::Client::discover(url)?, args),
         ("conversations" | "settings" | "spend", []) => client::Client::discover(url)?.request(
@@ -180,7 +209,7 @@ fn run() -> client::Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | library update | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL | searxng status|update|remove | eval [--model NAME] | homeassistant|immich status|update|remove [--delete-data] | radicale status|remove";
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | library update | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL | searxng status|update|remove | reminder-due alarm|reminder [--] TEXT | task-reminder-due ID STAMP | routine-check --kind network|battery --value VALUE NAME | eval [--model NAME] | homeassistant|immich status|update|remove [--delete-data] | radicale status|remove";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {

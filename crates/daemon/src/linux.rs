@@ -12,6 +12,8 @@ mod accounting;
 mod actions;
 mod answers;
 mod api;
+mod app_actions;
+mod app_facts;
 mod assistant;
 mod atspi;
 mod attachments;
@@ -22,6 +24,7 @@ mod clocks;
 mod context;
 mod controls;
 mod desktop;
+mod desktop_context;
 mod doctor;
 mod documents;
 mod downloads;
@@ -29,10 +32,8 @@ mod engine;
 mod history;
 mod home;
 mod jobs;
-mod library;
-// Shared with the desktop-context work; not every helper has a caller here yet.
-#[allow(dead_code)]
 mod kwin;
+mod library;
 mod managed;
 mod meaning;
 mod models;
@@ -44,12 +45,17 @@ mod permissions;
 mod photos;
 mod pictures;
 mod pim;
+mod png;
 mod preferences;
 mod process;
 mod provider;
 mod reminders;
+mod rewrite;
+mod routines;
 mod runner;
+mod screenshots;
 mod search;
+mod selection;
 mod sounds;
 mod speech;
 mod storage;
@@ -58,7 +64,6 @@ mod system;
 mod system_tools;
 mod tasks;
 mod tools;
-#[allow(dead_code)]
 mod typing;
 mod undo;
 mod units;
@@ -350,6 +355,8 @@ async fn serve() -> Result<()> {
         tokio::spawn(speech::start(session.clone()));
         tokio::spawn(library::start(session.clone()));
         tokio::spawn(notices::start());
+        let routine_session = session.clone();
+        tokio::task::spawn_blocking(move || routines::sync(&routine_session.settings().value));
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));

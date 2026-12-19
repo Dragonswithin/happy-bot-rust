@@ -299,6 +299,7 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
     if saved.value.history_days != retention {
         session.archive.retention(saved.value.history_days)?;
     }
+    super::routines::changed(&before.value, &saved.value);
     session.monitor.nudges.notify_one();
     super::speech::settings_saved();
     super::library::saved(&before.value, &saved.value);

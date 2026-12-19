@@ -790,3 +790,57 @@ server's own feature environment and the private interpreter store when its
 program is installed there. The reply limit matches the reference. On the
 live profile, searches for "Earth", "pacman" and "git rebase" across the 21
 archives then returned the expected first titles.
+
+## Desktop context, selection Fix, typing consent and routines · 18 December 2026
+
+- `GET /context`, `/context/app`, `/selection`, `/typing` and
+  `/routines/briefing` now answer with the reference wire shapes, along with
+  `GET`/`POST /quick/app` and `POST /context/screenshot`,
+  `/context/screenshot/edit`, `/screenshot`, `/selection/rewrite`,
+  `/selection/replace`, `/typing/allow`, `/project/open` and
+  `/open/browser-focus`. The CLI adds `context`, `screenshot`,
+  `reminder-due`, `task-reminder-due`, `routine-check` and `eval`. The tools
+  add `list_routines`, `save_routine` and `delete_routine`.
+- The active window comes from KWin scripting (`kwin.rs`), keys go through
+  the RemoteDesktop portal (`typing.rs`), and captures use Spectacle. Each of
+  these is checked before use. Without it, the reply is empty context,
+  `taken: false` with a reason, or a `declined` fault, never a failed
+  request. Nothing is captured unless app context is on and the user chose
+  Help. Nothing is typed without the portal grant. The grant's token keeps
+  the reference path, so a grant from the Python build carries over. Fix
+  refuses terminals and closed windows, restores the earlier clipboard text
+  after a paste and writes the action log. Help previews are private
+  generated IDs, so a request cannot name a path. Crop and point edits use
+  a small PNG codec built on flate2.
+- A request opened from an application stores its background note (name,
+  package version, desktop and system, and for Help the selection and open
+  file) on the user's message. The chosen Help screenshot is attached for
+  one turn, only for a model with vision that `agent.app_context` allows.
+- Saved routines get the reference's `happy-bot-routine-*` units, with the
+  same names and byte-identical text. Unchanged units cause no write and no
+  `systemctl` call. The live user's existing routine pair renders identically
+  and stays as it is. Sync runs at start and after any settings change to
+  routines. Routine names and requests appear in the system prompt.
+
+`cargo test -p happy-bot-daemon --locked --test contract desktop` runs five
+scenarios on a private `dbus-daemon` with mock KWin and portal services and
+fake `wl-paste`, `wl-copy`, `spectacle`, `pacman`, `xdg-mime`, `kate` and
+`konsole`. The `routines` contract tests use a recording fake `systemctl`.
+Unit tests cover the PNG codec, edits, key combinations, rewrite cleaning,
+recent-file matching, terminal detection, unit text and the local SHA-1.
+`tests/assistant/tst_HelpAndFix.qml` drives the real `SelectionFix` and Help
+draft in both packages. The workspace, both assistant smokes (31 checks
+each) and the Plasma smoke (16) pass. Sway is not installed, so its part of
+the desktop smoke did not run.
+
+Real KWin, the real portal dialog, Spectacle captures, pasting into a live
+application, a real systemd user manager, `nmcli`/`upower` conditions and
+`eval` against a model remain unverified. The window controls list
+(AT-SPI) is not in the Help note yet. Routine event triggers (`on_device`,
+`on_battery_power`, `on_display`, `at_login`) are validated but do not run.
+Watch folders are not checked with `systemd-analyze verify`. Without a
+running daemon, `reminder-due` shows its notification but plays no sound.
+Deviations: Fix and app menu refusals return 400 `invalid` instead of the
+reference's 409/404 with the same code; marked points are drawn by this
+codec and differ from Pillow pixel for pixel; the Rust app's own window
+classes are excluded from "current window" as well as the reference ones.

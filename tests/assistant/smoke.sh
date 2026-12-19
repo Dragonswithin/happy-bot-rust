@@ -50,6 +50,16 @@ for fake in pw-record parecord arecord pw-play paplay aplay piper whisper-cli sp
 done
 # The clipboard and wallpaper programs tst_Pictures.qml reaches through the
 # daemon, recording instead of changing the desktop.
+# Selection, clipboard and screenshot fixtures for tst_HelpAndFix.qml. They
+# shadow the real tools, so the test never reads the session's selection or
+# clipboard and never captures the screen.
+cat > "$tmp/bin/wl-paste" <<'FIXTURE'
+#!/bin/sh
+case "$*" in
+    *--primary*) printf 'teh selected text.' ;;
+    *) cat "$HOME/clipboard" 2>/dev/null || printf 'clipboard text' ;;
+esac
+FIXTURE
 cat > "$tmp/bin/wl-copy" <<'FIXTURE'
 #!/bin/sh
 cat > "$HOME/clipboard"
@@ -83,6 +93,19 @@ chmod +x "$tmp/bin"/{podman,docker,podman-compose,docker-compose,libreoffice,fla
 mkdir -p "$tmp/home/Pictures/Trip"
 printf jpeg > "$tmp/home/Pictures/Trip/IMG_0001.jpg"
 export HAPPY_BOT_IMMICH_ADDRESSES=
+cat > "$tmp/bin/spectacle" <<'FIXTURE'
+#!/bin/sh
+for last; do :; done
+cp "$HOME/screen.png" "$last"
+FIXTURE
+chmod +x "$tmp/bin/wl-paste" "$tmp/bin/wl-copy" "$tmp/bin/spectacle"
+python3 -IB -c '
+import struct, sys, zlib
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+rows = b"".join(b"\0" + b"".join(bytes([x * 30, y * 60, 200, 255]) for x in range(8)) for y in range(4))
+sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 4, 8, 6, 0, 0, 0))
+                        + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))' > "$tmp/home/screen.png"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
 export XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_DIRS=/usr/share
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software

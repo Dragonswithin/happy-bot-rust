@@ -94,18 +94,22 @@ impl Fault {
                 );
             }
             "missing" | "not_found" => StatusCode::NOT_FOUND,
-            "denied" | "local_only" | "private" => StatusCode::FORBIDDEN,
-            "conflict" | "busy" | "budget" | "not_configured" => StatusCode::CONFLICT,
-            "failed" | "storage" => StatusCode::UNPROCESSABLE_ENTITY,
+            "denied" | "local_only" | "private" | "disabled" => StatusCode::FORBIDDEN,
+            "conflict" | "busy" | "budget" | "not_configured" | "declined" => StatusCode::CONFLICT,
+            // The reference sends `tool_failed` with 422 for a screenshot edit
+            // and with 502 for a search tool or the library reader.
+            "failed" | "storage" | "edit_failed" => StatusCode::UNPROCESSABLE_ENTITY,
             "unavailable" | "audio_unavailable" => StatusCode::SERVICE_UNAVAILABLE,
             "unreachable" | "tool_failed" => StatusCode::BAD_GATEWAY,
             "timeout" => StatusCode::GATEWAY_TIMEOUT,
             _ => StatusCode::BAD_REQUEST,
         };
-        reply(
-            status,
-            json!({"ok":false,"code":self.code,"error":self.message}),
-        )
+        let code = if self.code == "edit_failed" {
+            "tool_failed"
+        } else {
+            self.code
+        };
+        reply(status, json!({"ok":false,"code":code,"error":self.message}))
     }
 }
 impl From<happy_bot_core::search::Problem> for Fault {
@@ -297,6 +301,18 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             super::pim::route(s, &r).await
         }
         ("POST", "/services/radicale") => super::pim::command(&r).await,
+        ("GET", "/routines/briefing") => super::routines::route(&s, &r),
+        ("GET", "/context" | "/context/app") => super::desktop_context::route(&s, &r).await,
+        ("POST", "/context/screenshot" | "/context/screenshot/edit" | "/screenshot") => {
+            super::screenshots::route(&s, &r).await
+        }
+        ("GET", "/selection") | ("POST", "/selection/rewrite" | "/selection/replace") => {
+            super::selection::route(&s, &r).await
+        }
+        ("GET", "/typing") | ("POST", "/typing/allow") => super::typing::route(&r).await,
+        ("GET" | "POST", "/quick/app") | ("POST", "/project/open" | "/open/browser-focus") => {
+            super::app_actions::route(&s, &r).await
+        }
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await
