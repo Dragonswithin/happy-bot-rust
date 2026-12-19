@@ -1328,3 +1328,20 @@ The comparison found two differences, now fixed:
   then `research_web`, `select_workspace`, the answer buttons and
   `delegate_to_model`. On the live profile both daemons offer the same 215
   tools in the same order.
+
+### Mail compared side by side · 19 December 2026
+
+A loopback IMAP server over TLS (the test certificate trusted through
+`SSL_CERT_FILE`) answered both versions, with one message carrying a text
+attachment. The reference's `list_mail`, `read_mail` and `draft_mail` were
+called directly. The Rust tools ran in a chat turn from a scripted model.
+Every result matched character for character:
+- searches by place, with no terms, and for unread mail;
+- a search with no match;
+- reading the message, with its attachment inventory;
+- reading attachment 1;
+- a new draft and a reply draft (the sender and "Re:" subject come from the
+  original message).
+
+`send_mail` needs approval in both and was not run. Its SMTP path is
+covered by `crates/daemon/tests/contract/mail.rs`.
