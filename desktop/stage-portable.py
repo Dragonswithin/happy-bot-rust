@@ -11,6 +11,8 @@ CONTENTS = ROOT / "plasmoid" / "contents"
 PLASMA_ONLY = {"main.qml", "PositionedWindow.qml", "PopupMovePreview.qml",
                "PanelBar.qml", "PanelIcon.qml", "PanelResults.qml", "PanelPressObserver.qml",
                "CompactRepresentation.qml", "FloatingApp.qml", "FloatingButton.qml", "ResultsPopup.qml", "ConfigPanel.qml"}
+# Files with a separate portable implementation, used instead of the Plasma one.
+PORTABLE = {name: ROOT / "portable" / name for name in ("ConfigPage.qml", "ConfigKeyboardShortcuts.qml")}
 NATIVE = 'import "Native" as Kirigami'
 BRIDGE = 'import "HappyBot/Bridge" as Bridge'
 LOCATIONS = {"Home": "home", "GenericData": "data", "Documents": "documents", "Pictures": "pictures"}
@@ -84,7 +86,8 @@ def stage(output):
     artwork(output)
     for path in ui.glob("*.qml"):
         if path.name not in PLASMA_ONLY:
-            (output / path.name).write_text(controls(path.read_text()))
+            source = PORTABLE.get(path.name, path)
+            (output / path.name).write_text(controls(source.read_text()))
 
 
 if __name__ == "__main__":

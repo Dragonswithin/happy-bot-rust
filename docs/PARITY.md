@@ -856,3 +856,15 @@ loopback rustls server with a test certificate, and cover an untrusted
 certificate and injected data. The contract test confirms that a plain-text
 server never receives the sign-in or password. Real providers (including
 Gmail app passwords) were not contacted.
+
+### Settings pages match the original · 18 December 2026
+
+The Plasma package's settings sections now use the reference's own
+`KCM.SimpleKCM` page and KDE's `KeySequenceItem` for the shortcut, which
+the Rust app applies through the daemon's `/shortcuts` route. The portable
+build keeps its own page and text-field shortcut (`desktop/portable/`,
+swapped in by `stage-portable.py`). On the visual harness all eleven
+sections and the Home, recents, tasks and pictures pages now match the
+original to 0.00%, except Chat models, History and System info, which
+differ by under 0.33% through live memory, dates and readings. Calendar and
+Quick settings still differ only through the reference defects noted above.
