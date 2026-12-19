@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
+import org.kde.kirigami as Kirigami
 import "messages.js" as Messages
 
 FloatingButton {
@@ -23,18 +24,39 @@ FloatingButton {
     popupPosition: Qt.point(session.ui.floating_popup_x ?? -1, session.ui.floating_popup_y ?? -1)
     onPopupMoved: (x, y) => session.saveUi({floating_popup_x: x, floating_popup_y: y})
     onMoved: (x, y) => session.saveUi({floating_x: x, floating_y: y})
-    onClicked: open()
+    onClicked: openForApplication()
+    /** Open noting the application the user is in (the original's openForApplication). */
+    function openForApplication() {
+        session.captureApplication()
+        session.refreshHistory()
+        session.refreshStatus()
+        if (!expanded) prepareOpen()
+        open()
+    }
     onCloseRequested: close()
     onMenuRequested: {
         if (menuByFinger) {
             open()
-            Qt.callLater(() => touch.popup(button.contentItem))
+            touchMenuDelay.restart()
         } else menu.popup(button.contentItem)
     }
     menuOpen: menu.visible || touch.visible
+    // A held finger's menu waits for the window to open, then shows centred near its top, as the original.
+    Timer {
+        id: touchMenuDelay
+        interval: Kirigami.Units.longDuration + 100
+        onTriggered: {
+            const host = button.contentItem
+            touch.popup(host, Math.max(0, (host.width - touch.implicitWidth) / 2), Kirigami.Units.gridUnit * 3)
+        }
+    }
     // The open sound, as the original plays it whenever Happy Bot opens.
-    onExpandedChanged: if (expanded && !activation.openingForVoice && !session.listening)
-        session.request("POST", "/sound/play", { event: "open" }, () => {}, () => {})
+    onExpandedChanged: {
+        if (expanded && !activation.openingForVoice && !session.listening)
+            session.request("POST", "/sound/play", { event: "open" }, () => {}, () => {})
+        // Closing Happy Bot while it listens drops the recording, as the original does.
+        if (!expanded && session.listening) session.stopListening(true)
+    }
     AppActivation {
         id: activation
         controls: button.controls
@@ -42,8 +64,13 @@ FloatingButton {
         activity: cue
         expanded: button.expanded
         holdOpen: button.holdOpen
-        onShowRequested: button.open()
+        onShowRequested: action => {
+            if (action === "settings" || action.startsWith("setup")) button.open()
+            else button.openForApplication()
+        }
         onHideRequested: button.close()
+        onNewChatRequested: newChat.trigger()
+        onFeedbackRequested: feedback.trigger()
     }
     Connections {
         target: button.session.selectionFix
@@ -71,7 +98,7 @@ FloatingButton {
             button.session.stopFinding()
             button.session.newChat()
             button.clearInput()
-            button.open()
+            button.openForApplication()
         }
     }
     Controls.Action {

@@ -28,9 +28,11 @@ class DesktopControl final : public QObject {
 public:
     explicit DesktopControl(const QString &action) : requested(action) {
         if (!hasTray()) return;
-        for (const auto &item : {qMakePair(tr("Open Happy Bot"), QStringLiteral("open")),
-                                 qMakePair(tr("Settings…"), QStringLiteral("settings")),
-                                 qMakePair(tr("Setup wizard…"), QStringLiteral("setup"))}) {
+        // The original app's tray menu: its contextual actions, then Quit.
+        for (const auto &item : {qMakePair(tr("Settings…"), QStringLiteral("settings")),
+                                 qMakePair(tr("Setup wizard…"), QStringLiteral("setup")),
+                                 qMakePair(tr("New conversation"), QStringLiteral("new")),
+                                 qMakePair(tr("Send feedback…"), QStringLiteral("feedback"))}) {
             menu.addAction(item.first, this, [this, action = item.second] { emit activate(action); });
         }
         menu.addSeparator();

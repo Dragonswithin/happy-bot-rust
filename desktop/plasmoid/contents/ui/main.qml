@@ -26,11 +26,19 @@ PlasmoidItem {
     property bool wantsInput: false
     property bool barFocused: false
 
-    Plasmoid.icon: Look.assistantIcon(session.ui.robot_mascot, root.robotStyle)
+    // As the original: the mascot's current pose (images/tray, desktop/tray-poses.py), or without the
+    // mascot the microphone while recording.
+    Plasmoid.icon: session.ui.robot_mascot && iconActivity.trayPose
+        ? Qt.resolvedUrl("../images/tray/" + Look.robotDesign(root.robotStyle).id + "-" + iconActivity.trayPose + ".svg").toString()
+        : iconActivity.recording && !session.ui.robot_mascot ? Look.activeMicrophoneIcon.toString()
+        : Look.assistantIcon(session.ui.robot_mascot, root.robotStyle)
     Plasmoid.title: qsTr("Happy Bot")
+    // Passive while idle, so Plasma can tuck the widget into the system tray, as the original does.
     Plasmoid.status: !supported ? PlasmaCore.Types.HiddenStatus
         : wantsInput ? PlasmaCore.Types.AcceptingInputStatus
-        : session.pendingApprovals > 0 ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
+        : session.pendingApprovals > 0 ? PlasmaCore.Types.NeedsAttentionStatus
+        : iconActivity.recording || session.busy || popup.visible ? PlasmaCore.Types.ActiveStatus
+        : PlasmaCore.Types.PassiveStatus
     toolTipSubText: iconActivity.description() || session.statusText
     activationTogglesExpanded: false
     preferredRepresentation: barMode ? fullRepresentation : compactRepresentation
@@ -144,7 +152,10 @@ PlasmoidItem {
         voiceProblem: session.voiceProblem
         onMicClicked: session.talk(text => root.askFromBar(text), () => root.focusBar())
         onAccepted: text => {
-            if (!text && selection.index < 0) root.openPopup()
+            if (!text && selection.index < 0) {
+                if (session.needsSetup) root.openSettings()
+                else root.openPopup()
+            }
             else if (!selection.explicitAsk && BarInput.isWebAddress(text)) {
                 root.dismissBar()
                 root.openPopup()
@@ -186,7 +197,8 @@ PlasmoidItem {
     Timer {
         id: barBlur
         interval: 300
-        onTriggered: if (!popup.visible && !popup.page.opening) root.dismissBar()
+        // Listening for the bar keeps it, as the original does.
+        onTriggered: if (!popup.visible && !popup.page.opening && !session.listening) root.dismissBar()
     }
     PanelResults {
         id: results
@@ -239,7 +251,7 @@ PlasmoidItem {
                 session.stopFinding();
                 session.newChat();
                 root.dismissBar();
-                root.openPopup();
+                root.openForApplication();
                 popup.page.clearInput();
             }
         },
@@ -337,6 +349,11 @@ PlasmoidItem {
             popup.page.setInput(draft)
         }
     }
+    /** Open the popup noting the application the user is in (the original's openForApplication). */
+    function openForApplication() {
+        session.captureApplication()
+        if (!popup.visible) openPopup()
+    }
     function closePopup() {
         if (popup.visible) popup.page.closingPopup()
         popup.visible = false
@@ -374,12 +391,21 @@ PlasmoidItem {
     Connections {
         target: popup.page
         function onActivatedResult() { root.dismissBar() }
+        // Nothing in the bar's list shows a failure, so the popup shows it, as the original does.
+        function onActivationFailed(message) {
+            if (popup.visible) return
+            root.dismissBar()
+            root.openPopup()
+            session.appendEntry("error", message)
+        }
     }
     Connections {
         target: Plasmoid
+        // The hotkey (the widget's global shortcut): Happy Bot for the application in use, in the
+        // popup in either form, as the original does.
         function onActivated() {
-            if (root.barMode && !popup.visible) root.focusBar()
-            else root.togglePopup()
+            if (popup.visible || Date.now() - popup.hiddenAt < 300) root.closePopup()
+            else root.openForApplication()
         }
     }
     Connections {

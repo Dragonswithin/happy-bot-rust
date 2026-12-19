@@ -3,6 +3,7 @@
 // counters. An old request must never reopen a recording or a private chat.
 pragma ComponentBehavior: Bound
 import QtQuick
+import "messages.js" as Messages
 
 Item {
     id: listener
@@ -18,16 +19,27 @@ Item {
     // True while the "Talk to Happy Bot" action opens the window: it then
     // listens instead of playing the open sound (the original's openingForVoice).
     property bool openingForVoice: false
-    readonly property string trayImage: Look.assistantIcon(session.ui.robot_mascot !== false, session.ui.robot_style ?? "pip")
+    // The tray shows the mascot's current pose (images/tray, desktop/tray-poses.py), or without the
+    // mascot the microphone while recording, as the original's tray icon did.
+    readonly property string trayImage: session.ui.robot_mascot !== false
+        ? Qt.resolvedUrl("../images/tray/" + Look.robotDesign(session.ui.robot_style ?? "pip").id
+                         + (activity.trayPose ? "-" + activity.trayPose : "") + ".svg").toString()
+        : activity.recording ? Look.activeMicrophoneIcon.toString() : Look.assistantIcon(false, "")
     readonly property string tooltip: activity.description()
+        ? Messages.i18n("Happy Bot: %1", activity.description()) : Messages.i18n("Happy Bot")
     visible: false
-    signal showRequested()
+    /** `action` is what the window opens for ("open", "settings", "setup", "talk", "fix", "chat:<id>"). */
+    signal showRequested(string action)
     signal hideRequested()
+    signal newChatRequested()
+    signal feedbackRequested()
     function activate(action, first) {
         if (!action || action === "start") return
+        if (action === "new") { newChatRequested(); return }
+        if (action === "feedback") { feedbackRequested(); return }
         if (action === "open" && expanded && !first && !holdOpen) { hideRequested(); return }
         openingForVoice = action === "talk" && !session.listening
-        showRequested()
+        showRequested(action)
         openingForVoice = false
         Qt.callLater(() => {
             if (action === "settings") page.settingsRequested()

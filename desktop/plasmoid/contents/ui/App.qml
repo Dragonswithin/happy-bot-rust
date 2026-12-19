@@ -46,6 +46,13 @@ Controls.ApplicationWindow {
             if (window.resident) window.hide()
             else window.showMinimized()
         }
+        onNewChatRequested: {
+            session.stopFinding()
+            session.newChat()
+            page.clearInput()
+            showRequested()
+        }
+        onFeedbackRequested: page.activate({location: "https://github.com/Dragonswithin/happy-bot-kde/issues"})
     }
     onClosing: close => {
         if (resident) {

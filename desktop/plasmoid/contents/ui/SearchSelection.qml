@@ -54,10 +54,15 @@ Item {
             }
             return
         }
-        const n = session.showingRecent ? count : count + 1
         const current = index < 0 ? (session.showingRecent ? -1 : count) : index
-        const next = session.showingRecent ? (current < 0 && delta < 0 ? count - 1 : Math.max(-1, Math.min(n - 1, current + delta)))
-                                          : (current + n + delta) % n
+        // As the original: Up from the field before the recent chips recalls earlier requests, and the
+        // selection stops at either end instead of wrapping.
+        if (session.showingRecent && current < 0 && delta < 0) {
+            recall(delta)
+            return
+        }
+        const next = session.showingRecent ? Math.max(-1, Math.min(count - 1, current + delta))
+                                          : Math.max(0, Math.min(count, current + delta))
         explicitAsk = next === count
         selected = explicitAsk || next < 0 ? "" : identity(session.hits[next])
     }

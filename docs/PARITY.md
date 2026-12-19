@@ -1256,3 +1256,46 @@ had dropped every sound the original plays outside settings previews:
 
 `assistant::cues` ports `deliver` and `_completion_sound`; the QML roots play
 `open`.
+
+### Panel, tray and floating behavior · 19 December 2026
+
+The reference panel root (`main.qml`, 1,326 lines) was rewritten as a smaller
+`main.qml` plus `App.qml`, `AppActivation.qml` and `FloatingApp.qml`. A
+behavior-by-behavior audit against it found these gaps, now ported:
+
+- **Noting the app in use:** the floating Happy Bot (click, tray, hotkey,
+  second launch, New conversation) and the panel's global shortcut note the
+  application the user was in before opening (`openForApplication`).
+- **Panel shortcut:** in search-bar mode it opens the popup rather than
+  focusing the bar.
+- **Empty bar:** Enter while setup is needed opens Settings.
+- **Arrow keys:** they stop at either end of the results, and Up before the
+  recent chips recalls earlier requests.
+- **Failures:** a result or instant command that fails from the bar opens
+  the popup with the error.
+- **Closing after an action:** "Show in file manager" closes Happy Bot.
+- **Web links:** a link that opens in an existing browser window asks KWin
+  to bring it forward (`/open/browser-focus`).
+- **Voice:** the microphone and the Talk shortcut send what was said at
+  once. Closing the floating view while listening drops the recording. The
+  bar keeps its text while listening.
+- **Tray and panel icon:**
+  - they show the mascot's current pose, or the microphone while recording
+    without the mascot, from poses built as the reference builds them
+    (`desktop/tray-poses.py`, byte-identical);
+  - the tray tooltip reads "Happy Bot: …";
+  - the tray menu is Settings…, Setup wizard…, New conversation, Send
+    feedback… and Quit;
+  - the widget goes Passive while idle.
+- **Long-press menu:** the floating button's touch menu opens centred near
+  the window's top once it is open.
+- **History clear:** clearing history in Settings forgets recalled requests
+  and refreshes an open finder.
+
+Left as decided or as designed:
+- Enter with no match, and typing on the welcome screen, follow the
+  maintainer's R10 resolution: only an explicit Ask contacts a model.
+- Settings opens in its own window from the panel instead of the app's
+  settings.
+- The panel needs Wayland.
+- The one-time import of the old widget configuration is not ported.

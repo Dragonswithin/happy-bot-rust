@@ -72,8 +72,14 @@ TestCase {
         results.query = ""
         results.accept("")
         compare(chosen.count, 0)
+        // As the original: Up from the field recalls earlier requests and selects no chip.
         results.move(-1)
         results.accept("")
-        compare(chosen.signalArguments[0][0].id, second.id)
+        compare(chosen.count, 0)
+        results.move(1)
+        results.move(1)
+        results.move(1)
+        results.accept("")
+        compare(chosen.signalArguments[0][0].id, second.id, "the selection stops at the last chip")
     }
 }

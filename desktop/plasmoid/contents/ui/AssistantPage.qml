@@ -18,6 +18,8 @@ ResultsView {
     property int recall: 0
     property int revision: 0
     signal activatedResult()
+    /** Opening a result failed; `message` says why (the panel bar shows it in the popup). */
+    signal activationFailed(string message)
     readonly property bool canSearch: session.finding || (session.onStartScreen
         && !firstRunVisible && !firstRunWizardOpen && !session.staged.length && !session.checkingFiles)
     useRobotMascot: session.ui.robot_mascot !== false
@@ -180,7 +182,12 @@ ResultsView {
             focusInput(true)
         }
     }
-    onTalkRequested: session.talk(text => { setInput(text); focusInput(true) }, () => focusInput(true))
+    // The microphone and the Talk shortcut: listen, then send what was said at once, as the original
+    // does (the maintainer's choice there); a busy chat keeps it in the field.
+    onTalkRequested: session.talk(text => {
+        if (session.busy) { setInput(text); focusInput(true) }
+        else ask(text)
+    }, () => focusInput(true))
     onHitActivated: location => activate({ location })
     onResultActivated: hit => activate(hit)
     function activate(hit) {
@@ -201,6 +208,12 @@ ResultsView {
         session.request("POST", quick ? "/quick/activate" : "/open", request, () => {
             page.opening = false
             if (seq !== page.revision) return
+            // A browser that opens a tab in an existing window may not take the focus: ask KWin to bring
+            // it forward while Happy Bot still has it, as the original does.
+            if (web) {
+                browserHandoff.scheme = link.substring(0, link.indexOf(":")).toLowerCase()
+                browserHandoff.restart()
+            }
             page.clearInput()
             page.session.clearSearch()
             page.activatedResult()
@@ -209,6 +222,7 @@ ResultsView {
             if (seq !== page.revision) return
             page.session.searchError = error.error || qsTr("Could not open this result.")
             page.session.searchErrorCode = error.code || "failed"
+            page.activationFailed(page.session.searchError)
             page.focusInput(true)
         })
     }
@@ -221,7 +235,25 @@ ResultsView {
             focusInput(true)
         } else {
             session.activateQuick({action: {type: action, target: hit.location}})
+            if (action === "reveal") closeRequested()  // the file manager comes forward, as in the original
         }
+    }
+    // Clearing history in Settings also forgets the requests Up and Down recall, and refreshes an open
+    // finder's recent items, as the original does.
+    Connections {
+        target: page.session
+        function onSearchClearRevisionChanged() {
+            page.sent = []
+            page.recall = 0
+            if (page.shown && page.session.finding && !page.session.reader.article && !page.inputText.trim())
+                page.session.showRecent()
+        }
+    }
+    Timer {
+        id: browserHandoff
+        property string scheme
+        interval: 250
+        onTriggered: page.session.request("POST", "/open/browser-focus", {scheme: scheme}, () => {}, () => {})
     }
     Shortcut {
         sequence: "Ctrl+L"
