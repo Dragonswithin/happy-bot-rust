@@ -19,11 +19,15 @@ reinstall, the service and KRunner shared one PID, the field sat beside
 Kickoff, and the CLI and UI pipe both found and then rejected a removed
 non-ASCII test file.
 
-## Paused 19 December 2026
+## State on 19 December 2026
 
-Ken asked to pause after the calendar and Quick settings comparisons. Resume by
-rerunning `PROFILE=tests/visual/profiles/native.json tests/visual/compare.sh`
-(interrupted) and then the real-hardware checks listed below.
+The Native, populated and empty visual runs now match the original except
+for live values: clock, System info readings, free memory and temporary
+paths. Those runs led to porting the model request, the model chain, the
+tool loop and the connected-app bridge from the reference, since the port had
+rewritten them (see [PARITY.md](PARITY.md), 19 December). Release
+`b03243bbae3760a74186` is installed, with `fbafa1488cbffbdb64e5` kept for
+rollback. Next come the real-hardware and real-account checks below.
 
 ## Start the next session here
 
