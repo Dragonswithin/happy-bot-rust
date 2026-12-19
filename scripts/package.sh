@@ -30,6 +30,8 @@ commit=$(git -C "$root" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 os_id=$(. /etc/os-release && echo "${ID:-linux}")
 os_like=$(. /etc/os-release && echo "${ID_LIKE:-}")
 os_version=$(. /etc/os-release && echo "${VERSION_ID:-rolling}")
+# Arch is rolling; its container image stamps VERSION_ID with the image date.
+[[ $os_id != arch ]] || os_version=rolling
 arch=$(uname -m)
 core=$(ldd "$build/desktop/libexec/happy-bot-ui" | awk '$1 == "libQt6Core.so.6" {print $3}')
 qt=$(readlink -f "$core" | sed -n 's/.*libQt6Core\.so\.\([0-9.]*\)$/\1/p')
