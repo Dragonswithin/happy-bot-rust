@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Install one immutable user-local build and switch all clients together.
+# `--uninstall [--purge] [--dry-run]` runs scripts/uninstall.sh instead.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,6 +15,11 @@ mode=build
 start=1
 
 fail() { echo "happy-bot install: $*" >&2; exit 1; }
+if [[ " $* " == *" --uninstall "* ]]; then
+    rest=()
+    for arg in "$@"; do [[ $arg == --uninstall ]] || rest+=("$arg"); done
+    exec "$root/scripts/uninstall.sh" "${rest[@]}"
+fi
 for arg in "$@"; do
     case "$arg" in
         --from-build|--rollback)
@@ -21,7 +27,7 @@ for arg in "$@"; do
             mode=${arg#--}
             ;;
         --no-start) start=0 ;;
-        *) fail 'Usage: scripts/install.sh [--from-build | --rollback] [--no-start]' ;;
+        *) fail 'Usage: scripts/install.sh [--from-build | --rollback] [--no-start] | --uninstall [--purge] [--dry-run]' ;;
     esac
 done
 [[ "$HOME" == /* && "$data" == /* && "$config" == /* ]] || fail 'Use absolute HOME and XDG paths.'

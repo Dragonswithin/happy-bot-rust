@@ -93,12 +93,33 @@ scripts/install.sh --rollback
 Reopen the window and verify search after reverting. This command changes Rust releases
 only. It cannot restore a previous Python package, its scheduled jobs or its helpers.
 Keep those in a separate, private backup along with their activation state. Do not run
-both daemons against one profile. A general uninstaller is pending.
+both daemons against one profile.
 
 Releases installed before 18 December 2026 linked the system AWS-LC library
 dynamically and stop starting after a distribution update of that library. A
 rollback to such a release fails the same way. Reinstall from a current
 checkout instead.
+
+## Uninstall
+
+```sh
+scripts/install.sh --uninstall            # keep settings
+scripts/install.sh --uninstall --purge    # remove settings and stored keys too
+scripts/install.sh --uninstall --dry-run  # list what would be removed
+```
+
+The uninstaller ([`scripts/uninstall.sh`](../scripts/uninstall.sh)) follows the original's.
+While the session service still runs, it asks the service to remove the SearXNG Happy Bot set up
+and to stop its Immich, Radicale and Home Assistant, whose data stays. It then quits the app.
+It stops and deletes the session unit and the local chat, picture, reminder, routine and offline
+library units Happy Bot wrote. It takes the field off every Plasma panel, then deletes the
+commands, menu entry, icon, widget, KRunner plugin, login entry and every kept release. It only
+removes files that carry Happy Bot's marker or link into its store, and reports any others it
+leaves.
+
+Settings in `~/.config/happy-bot` stay unless you pass `--purge`. Saved conversations and
+downloads in `~/.local/share/happy-bot` always stay. To erase conversations first, use
+**History & Folders → Saved conversations → Clear…**.
 
 ## Plasma pilot
 

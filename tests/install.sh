@@ -100,5 +100,27 @@ echo 'changed' >> "$store/$second/share/applications/$id.desktop"
 if "$installer" --rollback --no-start 2>/dev/null; then exit 1; fi
 [[ $(readlink "$store/current") == "$first" ]]
 cmp "$config" /tmp/profile
-echo 'PASS collision refusal, install, update, rollback, failed update recovery, unit and installed session'
+
+# Uninstall keeps settings and data, removes only what carries Happy Bot's marks.
+units=$XDG_CONFIG_HOME/systemd/user
+printf '[Unit]\nX-HappyBot=yes\n' > "$units/happy-bot-reminder-a.timer"
+printf '[Unit]\nDescription=Not ours\n' > "$units/happy-bot-routine-b.timer"
+mkdir -p "$XDG_CONFIG_HOME/autostart" "$XDG_DATA_HOME/happy-bot"
+printf '[Desktop Entry]\nX-HappyBotRust=true\n' > "$XDG_CONFIG_HOME/autostart/$id.desktop"
+touch "$XDG_DATA_HOME/happy-bot/kept"
+"$installer" --uninstall --dry-run | grep -q "Would keep settings"
+[[ -L "$store/current" && -f "$units/happy-bot-reminder-a.timer" ]]
+if "$installer" --uninstall --bogus 2>/dev/null; then exit 1; fi
+"$installer" --uninstall | grep -q 'Your settings remain'
+[[ ! -e "$store" && ! -e "$units/app-$id.service" && ! -e "$units/happy-bot-reminder-a.timer" ]]
+[[ -f "$units/happy-bot-routine-b.timer" && ! -e "$XDG_CONFIG_HOME/autostart/$id.desktop" ]]
+for path in "$HOME"/.local/bin/happy-bot{,-daemon,-app} "$XDG_DATA_HOME/applications/$id.desktop" \
+    "$XDG_DATA_HOME/plasma/plasmoids/$id" "$icon" "$runner"; do
+    [[ ! -e "$path" && ! -L "$path" ]]
+done
+cmp "$config" /tmp/profile
+[[ -f "$XDG_DATA_HOME/happy-bot/kept" ]]
+/src/scripts/install.sh --uninstall --purge | grep -q 'including its settings'
+[[ ! -e "$XDG_CONFIG_HOME/happy-bot" && -f "$XDG_DATA_HOME/happy-bot/kept" ]]
+echo 'PASS collision refusal, install, update, rollback, failed update recovery, unit, installed session and uninstall'
 CHECK
