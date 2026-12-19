@@ -24,6 +24,7 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 nix = { version = "0.31", features = ["signal", "fs", "user"] }
 ureq = { workspace = true, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 chrono = { version = "0.4", features = ["serde"] }
 rustix = { version = "1", features = ["param","process","fs"] }
 tempfile.workspace = true

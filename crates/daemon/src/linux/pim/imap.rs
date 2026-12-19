@@ -3,8 +3,8 @@
 //! mail as read), append and logout (reference `mail_client.py` over
 //! `imaplib`).
 //!
-//! `Imap::open` connects through `wire::Wire` (which refuses accounts while
-//! TLS is unavailable), reads the greeting and logs in. Strings are sent
+//! `Imap::open` connects through `wire::Wire` (TLS, or STARTTLS sent here
+//! before signing in), reads the greeting and logs in. Strings are sent
 //! quoted, or as literals when they are not plain ASCII, waiting for the
 //! server's continuation. Responses are collected up to the tagged status
 //! with their literals, so a FETCH body arrives byte for byte. A refused
@@ -86,6 +86,10 @@ impl Imap {
         let greeting = imap.wire.line().await?;
         if !greeting.starts_with("* OK") && !greeting.starts_with("* PREAUTH") {
             return Err(failed());
+        }
+        if imap.wire.needs_starttls() {
+            imap.command("STARTTLS", &[]).await?;
+            imap.wire.upgrade().await?;
         }
         let password = login_password(account, "imap");
         match imap

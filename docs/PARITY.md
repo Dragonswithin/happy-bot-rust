@@ -844,3 +844,15 @@ Deviations: Fix and app menu refusals return 400 `invalid` instead of the
 reference's 409/404 with the same code; marked points are drawn by this
 codec and differ from Pillow pixel for pixel; the Rust app's own window
 classes are excluded from "current window" as well as the reference ones.
+
+## Encrypted mail · 18 December 2026
+
+Mail accounts now connect over implicit TLS or STARTTLS, like the reference.
+Any other security setting is refused before connecting. Certificates are
+checked against the system trust bundle and must match the configured host.
+A STARTTLS reply followed by extra data aborts before the handshake, so no
+plain-text response can be injected. Unit tests run both modes against a
+loopback rustls server with a test certificate, and cover an untrusted
+certificate and injected data. The contract test confirms that a plain-text
+server never receives the sign-in or password. Real providers (including
+Gmail app passwords) were not contacted.

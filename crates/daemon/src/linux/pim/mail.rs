@@ -12,7 +12,7 @@
 //!   and user are unchanged.
 //!
 //! Operations open one connection each (`imap`, `smtp`, through `wire`,
-//! which refuses accounts while this build lacks a TLS stream). Listing and
+//! which encrypts every connection with TLS or STARTTLS). Listing and
 //! reading use `BODY.PEEK` and never mark mail as read. Gmail searches use
 //! All Mail with `X-GM-RAW`. A sent message is kept in the Sent folder when
 //! there is one. Attachments must be regular files outside Happy Bot's

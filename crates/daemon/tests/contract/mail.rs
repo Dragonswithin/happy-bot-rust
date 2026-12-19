@@ -171,7 +171,7 @@ fn account(imap: u16, smtp: u16) -> Value {
 }
 
 #[test]
-fn guesses_and_refuses_without_tls() {
+fn guesses_and_never_signs_in_without_tls() {
     let log = Arc::new(Mutex::new(Log::default()));
     let (i, s) = (imap(log.clone()), smtp(log.clone()));
     let d = launch(false, json!({"agent":{"local_only":true}}));
@@ -181,20 +181,24 @@ fn guesses_and_refuses_without_tls() {
     assert_eq!(guessed["imap_host"], "imap.example.org");
     assert_eq!(guessed["found"], "guessed");
     d.post("/pim/mail/guess", json!({"address":"nobody"}), 400);
+    // The fixtures speak plain text: the TLS handshake fails before sign-in.
     let mut body = account(i, s);
     body["password"] = PASSWORD.into();
-    let refused = d.post("/pim/mail/check", body, 400);
+    let refused = d.post("/pim/mail/check", body.clone(), 400);
     assert!(
-        refused["error"]
-            .as_str()
-            .unwrap()
-            .contains("cannot open encrypted mail connections"),
+        refused["error"].as_str().unwrap().contains("securely")
+            || refused["error"].as_str().unwrap().contains("identity"),
         "{refused}"
     );
-    assert_eq!(
-        log.lock().unwrap().connections,
-        0,
-        "no byte reached the server"
+    body["imap_security"] = "none".into();
+    d.post("/pim/mail/check", body, 400);
+    let seen = log.lock().unwrap();
+    assert!(
+        seen.lines
+            .iter()
+            .all(|l| !l.contains(PASSWORD) && !l.to_ascii_uppercase().contains("LOGIN")),
+        "the password never crossed the network: {:?}",
+        seen.lines
     );
 }
 

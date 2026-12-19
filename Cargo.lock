@@ -643,6 +643,7 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "toml",
  "unicode-normalization",
  "unicode_names2",

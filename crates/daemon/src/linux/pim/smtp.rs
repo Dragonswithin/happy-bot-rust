@@ -1,8 +1,8 @@
 //! Sending one message over SMTP (RFC 5321) with `AUTH PLAIN` or
 //! `AUTH LOGIN` (reference `mail_client._smtp` and `send` over `smtplib`).
 //!
-//! `Smtp::open` connects through `wire::Wire` (refused while TLS is
-//! unavailable), greets with `EHLO` and logs in; a refused login says so
+//! `Smtp::open` connects through `wire::Wire` (TLS, or STARTTLS sent here
+//! and followed by a fresh `EHLO`), greets with `EHLO` and logs in; a refused login says so
 //! plainly. `send` gives the envelope sender and every recipient, then the
 //! message with dot-stuffing. Only the approved `send_mail` path calls it.
 use super::{
@@ -64,7 +64,13 @@ impl Smtp {
         if smtp.reply().await?.0 != 220 {
             return Err(smtp.broken());
         }
-        let (_, features) = smtp.expect("EHLO happy-bot.local", &[250]).await?;
+        let (_, mut features) = smtp.expect("EHLO happy-bot.local", &[250]).await?;
+        if smtp.wire.needs_starttls() {
+            smtp.expect("STARTTLS", &[220]).await?;
+            smtp.wire.upgrade().await?;
+            // The capabilities offered before encryption are discarded.
+            features = smtp.expect("EHLO happy-bot.local", &[250]).await?.1;
+        }
         let password = login_password(account, "smtp");
         let auth = if features.to_ascii_uppercase().contains("PLAIN") {
             let token = STANDARD.encode(format!("\0{}\0{password}", account.user));
