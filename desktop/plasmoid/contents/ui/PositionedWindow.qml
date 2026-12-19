@@ -26,7 +26,13 @@ import org.kde.layershell as LayerShell
  * through `chooserVisible` (its `parentWindow` is this window); while any is
  * open the window drops to the bottom layer, under the chooser, and comes
  * back on top when the last one closes. Subclasses keep the window open
- * while `openChoosers` is above zero (their `holdOpen`).
+ * while `openChoosers` is above zero (their `holdOpen`). It also drops while
+ * this window's Settings window is open (`settingsInFront`).
+ *
+ * A layer change is double-buffered: the compositor applies it with the
+ * surface's next commit. A resting window has nothing new to draw when a
+ * chooser or Settings closes, so `behind` changing draws a frame; without it
+ * the floating Happy Bot stayed on the bottom layer, under every window.
  */
 Window {
     id: window
@@ -54,7 +60,9 @@ Window {
 
     color: "transparent"
     flags: Qt.FramelessWindowHint
-    LayerShell.Window.layer: openChoosers > 0 || settingsInFront ? LayerShell.Window.LayerBottom : LayerShell.Window.LayerTop
+    readonly property bool behind: openChoosers > 0 || settingsInFront
+    onBehindChanged: Qt.callLater(window.update)
+    LayerShell.Window.layer: behind ? LayerShell.Window.LayerBottom : LayerShell.Window.LayerTop
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop
         | (keepRightEdge ? LayerShell.Window.AnchorRight : LayerShell.Window.AnchorLeft)
     // Coordinates are relative to the screen, including the space reserved by panels.

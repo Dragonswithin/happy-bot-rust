@@ -1265,6 +1265,20 @@ suspended, `sounds::play` now pipes the cue with 0.5 s of leading silence; an
 awake output plays it unchanged. Ken confirmed the first panel click is now
 audible.
 
+### Floating Happy Bot hidden under windows · 19 December 2026
+
+Ken reported, again, that the floating Happy Bot had disappeared. The app was
+running and the button was in place, but KWin had it on the "below" layer,
+under every window. The Rust port drops the window to the bottom layer while
+its Settings window is open (`settingsInFront`, not in the original), so
+Settings is not covered. A layer-shell layer change is double-buffered and
+applies with the surface's next commit, and the resting button drew nothing
+new when Settings closed, so it never went back on top. `PositionedWindow`
+now draws a frame whenever `behind` changes, which also fixes the same case
+for file choosers. `tests/desktop/floating-layer.sh` runs a nested KWin and
+checks the layer at start, with Settings open and after Settings closes; it
+fails without the fix.
+
 ### Panel, tray and floating behavior · 19 December 2026
 
 The reference panel root (`main.qml`, 1,326 lines) was rewritten as a smaller
