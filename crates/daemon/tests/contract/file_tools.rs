@@ -402,3 +402,152 @@ fn listings_and_usage_name_the_largest_items() {
             .is_empty()
     );
 }
+
+#[test]
+fn edits_copies_outputs_and_inspection_round_trip() {
+    let (server, root, config) = mock();
+    fake_trash(&root);
+    link(&root, "diff");
+    link(&root, "rg");
+    utility(
+        &root,
+        "magick",
+        r#"eval "last=\${$#}"; /usr/bin/cp "$1" "$last""#,
+    );
+    utility(&root, "tesseract", r#"echo "HARBOUR PERMIT 0931""#);
+    let home = root.path().join("home");
+    let work = home.join("Project");
+    fs::create_dir_all(work.join("src")).unwrap();
+    fs::write(
+        work.join("src/main.rs"),
+        "fn main() {\n    println!(\"old\");\n}\n",
+    )
+    .unwrap();
+    fs::write(work.join("a.txt"), "one\ntwo\n").unwrap();
+    fs::write(work.join("b.txt"), "one\nthree\n").unwrap();
+    fs::write(work.join("photo.png"), "\u{89}PNG fake").unwrap();
+    fs::write(work.join("copy.png"), "\u{89}PNG fake").unwrap();
+    let xbel = root.path().join("data/recently-used.xbel");
+    fs::write(&xbel, format!(r#"<?xml version="1.0"?><xbel><bookmark href="file://{}" modified="2026-12-17T10:00:00Z"/><bookmark href="file://{}/data/happy-bot/x.json" modified="2026-12-18T10:00:00Z"/></xbel>"#, work.join("a.txt").display(), root.path().display())).unwrap();
+    let d = launch(root, config);
+    let main = work.join("src/main.rs");
+    let mut stream = ask(&d, json!({"message":"Fix the greeting","workspace":work}));
+    call(
+        &server,
+        "edit_text_file",
+        json!({"path":"src/main.rs","old_text":"\"old\"","new_text":"\"new\""}),
+    );
+    let card = approve(&d, &mut stream, "allow");
+    assert!(
+        card["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Replace this passage:\n\"old\"\nWith:\n\"new\""),
+        "{card}"
+    );
+    assert_eq!(result(&mut stream)["ok"], true);
+    call(
+        &server,
+        "copy_path",
+        json!({"source":"a.txt","destination":"a-copy.txt"}),
+    );
+    assert_eq!(result(&mut stream)["ok"], true);
+    call(
+        &server,
+        "set_permissions",
+        json!({"path":"a-copy.txt","mode":"private"}),
+    );
+    assert_eq!(
+        result(&mut stream)["text"],
+        format!(
+            "{} permissions changed from 644 to 600.",
+            work.join("a-copy.txt").display()
+        )
+    );
+    call(
+        &server,
+        "create_archive",
+        json!({"paths":["src","a.txt"],"archive":"bundle.zip"}),
+    );
+    assert_eq!(result(&mut stream)["ok"], true);
+    call(
+        &server,
+        "list_archive",
+        json!({"archive":"bundle.zip","contains":"MAIN"}),
+    );
+    assert_eq!(
+        result(&mut stream)["text"],
+        "1 entries matching 'main':\nsrc/main.rs"
+    );
+    call(
+        &server,
+        "convert_file",
+        json!({"path":"photo.png","to":"webp"}),
+    );
+    assert_eq!(
+        result(&mut stream)["text"],
+        format!(
+            "Converted photo.png to {}.",
+            work.join("photo.webp").display()
+        )
+    );
+    call(&server, "text_from_image", json!({"path":"photo.png"}));
+    assert_eq!(result(&mut stream)["text"], "HARBOUR PERMIT 0931");
+    call(
+        &server,
+        "compare",
+        json!({"first":"a.txt","second":"b.txt"}),
+    );
+    let diff = result(&mut stream)["text"].as_str().unwrap().to_owned();
+    assert!(diff.contains("-two\n+three"), "{diff}");
+    call(&server, "find_duplicates", json!({"folder":"."}));
+    let duplicates = result(&mut stream)["text"].as_str().unwrap().to_owned();
+    assert!(
+        duplicates.starts_with("2 sets of identical files") && duplicates.contains("copy.png"),
+        "{duplicates}"
+    );
+    call(&server, "search_project", json!({"text":"println"}));
+    let found = result(&mut stream);
+    assert_eq!(found["card"]["kind"], "project_matches", "{found}");
+    assert_eq!(found["card"]["matches"][0]["line"], 2);
+    call(&server, "recent_files", json!({}));
+    let recent = result(&mut stream)["text"].as_str().unwrap().to_owned();
+    assert!(
+        recent.starts_with("2026-12-17 10:00  ") && !recent.contains("happy-bot"),
+        "{recent}"
+    );
+    let (peer, _) = request(&server);
+    answer(peer, "Done.");
+    stream.last();
+    assert!(fs::read_to_string(&main).unwrap().contains("\"new\""));
+    assert!(work.join("bundle.zip").is_file() && work.join("photo.webp").is_file());
+
+    for (expected_risk, gone) in [
+        ("danger", work.join("photo.webp")),
+        ("danger", work.join("bundle.zip")),
+    ] {
+        let mut stream = ask(&d, json!({"message":"Undo"}));
+        call(&server, "undo_change", json!({}));
+        assert_eq!(approve(&d, &mut stream, "allow")["risk"], expected_risk);
+        assert_eq!(result(&mut stream)["ok"], true);
+        finish(&server, "Undone.");
+        stream.last();
+        assert!(!gone.exists());
+    }
+    let mut stream = ask(&d, json!({"message":"Undo the copy and the edit"}));
+    call(&server, "undo_change", json!({}));
+    approve(&d, &mut stream, "allow");
+    assert_eq!(result(&mut stream)["ok"], true);
+    call(&server, "undo_change", json!({}));
+    approve(&d, &mut stream, "allow");
+    assert_eq!(result(&mut stream)["ok"], true);
+    finish(&server, "Undone.");
+    stream.last();
+    assert!(!work.join("a-copy.txt").exists());
+    assert!(fs::read_to_string(&main).unwrap().contains("\"old\""));
+    assert!(
+        fs::read_to_string(d.root.path().join("trash.list"))
+            .unwrap()
+            .contains("a-copy.txt")
+    );
+}

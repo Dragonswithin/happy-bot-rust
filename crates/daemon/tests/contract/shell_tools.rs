@@ -207,3 +207,143 @@ esac"#,
     assert!(calls.lines().all(|l| l.starts_with("--user ")), "{calls}");
     assert!(calls.contains("--user restart sync.service") && !calls.contains("rm -rf"));
 }
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("/usr/bin/git")
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn repositories_processes_containers_and_the_editor() {
+    let (server, root, config) = mock();
+    for program in ["git", "ps"] {
+        std::os::unix::fs::symlink(
+            format!("/usr/bin/{program}"),
+            root.path().join("bin").join(program),
+        )
+        .unwrap();
+    }
+    let opened = root.path().join("opened");
+    utility(
+        &root,
+        "kate",
+        &format!(r#"echo "$*" > "{}""#, opened.display()),
+    );
+    utility(
+        &root,
+        "docker",
+        r#"case "$1" in ps) printf 'harbour-db\tUp 2 hours\tpostgres:16\n';; logs) echo "ready to accept connections";; esac"#,
+    );
+    let repo = root.path().join("home/repo");
+    fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    fs::write(repo.join("notes.txt"), "alpha\nbeta\n").unwrap();
+    git(&repo, &["add", "notes.txt"]);
+    git(&repo, &["commit", "-q", "-m", "Add notes"]);
+    fs::write(repo.join("notes.txt"), "alpha\ngamma\n").unwrap();
+    fs::write(repo.join("draft.md"), "new").unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut child = std::process::Command::new("/usr/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let d = launch(root, config);
+    let mut stream = ask(
+        &d,
+        json!({"message":"What changed, and stop that sleeper","workspace":repo}),
+    );
+    call(&server, "git_summary", json!({}));
+    let summary = result(&mut stream)["text"].as_str().unwrap().to_owned();
+    assert!(summary.starts_with("Branch: main\nStaged: none\nUnstaged: 1\n  modified notes.txt\nUntracked: 1\n  draft.md"), "{summary}");
+    assert!(summary.contains("Add notes"), "{summary}");
+    call(&server, "git_diff", json!({"scope":"both"}));
+    let patch = result(&mut stream)["text"].as_str().unwrap().to_owned();
+    assert!(
+        patch.contains("No staged changes to tracked files.") && patch.contains("-beta\n+gamma"),
+        "{patch}"
+    );
+    call(&server, "processes", json!({"sort":"memory","limit":3}));
+    assert_eq!(
+        result(&mut stream)["text"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .count(),
+        4
+    );
+    call(&server, "containers", json!({}));
+    assert_eq!(
+        result(&mut stream)["text"],
+        "harbour-db\tUp 2 hours\tpostgres:16"
+    );
+    call(
+        &server,
+        "containers",
+        json!({"logs_of":"harbour-db; rm -rf ~"}),
+    );
+    assert_eq!(result(&mut stream)["ok"], false);
+    call(
+        &server,
+        "network_check",
+        json!({"host":"127.0.0.1","port":port.local_addr().unwrap().port()}),
+    );
+    let net = result(&mut stream)["text"].as_str().unwrap().to_owned();
+    assert!(
+        net.starts_with("DNS: 127.0.0.1 is 127.0.0.1") && net.contains(": open ("),
+        "{net}"
+    );
+    call(
+        &server,
+        "open_in_editor",
+        json!({"path":"notes.txt","line":2}),
+    );
+    assert_eq!(
+        result(&mut stream)["text"],
+        format!("Opened {} at line 2.", repo.join("notes.txt").display())
+    );
+    call(
+        &server,
+        "stop_process",
+        json!({"process":child.id().to_string()}),
+    );
+    let card = stream.find(|e| e["type"] == "approval_required").unwrap();
+    assert_eq!(
+        (card["risk"].as_str(), card["can_remember"].as_bool()),
+        (Some("danger"), Some(false))
+    );
+    d.post("/approve", json!({"id":card["id"],"decision":"allow"}), 200);
+    assert!(
+        result(&mut stream)["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Asked to stop: sleep (")
+    );
+    let (peer, _) = request(&server);
+    answer(peer, "Done.");
+    stream.last();
+    assert!(!child.wait().unwrap().success());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !opened.exists() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        fs::read_to_string(opened).unwrap().trim(),
+        format!("--line 2 {}", repo.join("notes.txt").display())
+    );
+}
