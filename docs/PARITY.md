@@ -915,3 +915,9 @@ error, and a signal exit reports exit status -1. Mail pictures pasted into
 DOCX or ODT files and scanned PDF pages use the shared readers. Their OCR
 text is not filtered for real words, and with OCR the PDF pages are
 joined by single line breaks.
+
+The harness also draws thirteen setup pages against the settings store:
+overview, Home Assistant, office, offline library, photos, pictures, mail
+and calendar, voice typing, Read aloud, hands-free, routines, history and
+behavior. In the empty synthetic profile all thirteen match the original
+(twelve at 0.00%, history at 0.26% through dates).

@@ -63,6 +63,30 @@ Item {
             session.clearSearch();
             wait(300);
         }
+        // Each setup page that takes the settings store, at the dialog's size.
+        function test_setup() {
+            tryVerify(() => store.ready, 8000)
+            view.visible = false;
+            frame.visible = true;
+            const pages = ["SetupOverview", "HomeSetup", "OfficeSetup", "OfflineLibrarySetup", "PhotoSetup",
+                           "PictureSetup", "PimSetup", "SetupVoice", "SetupReadAloud", "HandsFreeSetup",
+                           "SetupRoutines", "SetupHistory", "SetupBehavior"];
+            for (const [index, name] of pages.entries()) {
+                const component = Qt.createComponent(Qt.resolvedUrl("../ui/" + name + ".qml"));
+                if (component.status !== Component.Ready) {
+                    console.warn("Snapshot: cannot load " + name + ": " + component.errorString());
+                    continue;
+                }
+                const item = component.createObject(frame, {page: store, width: frame.width});
+                verify(item, name);
+                wait(3000);
+                grabImage(frame).save(Snapshot.out + "/" + String(40 + index) + "-setup-" + name + ".png");
+                item.destroy();
+                wait(100);
+            }
+            frame.visible = false;
+            view.visible = true;
+        }
         // Each settings section, created alone at the dialog's page size.
         function test_settings() {
             // grabImage reads the window, so only the frame may be showing.
@@ -84,6 +108,10 @@ Item {
                 wait(100);
             }
         }
+    }
+    HappyBot.DaemonSettings {
+        id: store
+        visible: false
     }
     Rectangle {
         id: frame
