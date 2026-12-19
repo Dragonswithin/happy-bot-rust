@@ -1,10 +1,10 @@
 //! Only an explicit choice runs a probe. Save the exact tested configuration
 //! if the source and policy are still current when the response arrives.
-use super::{discovery, mcp};
+use super::{discovery, mcp, searxng};
 use crate::linux::{
     Session,
     api::{self, Fault, Input, Result},
-    managed, network, platform, preferences,
+    network, platform, preferences,
 };
 use happy_bot_core::{
     Settings, loopback,
@@ -47,19 +47,29 @@ fn built_in(id: &str, target: &str) -> Value {
 fn pick(id: &str, title: &str, detail: &str, privacy: &str) -> Value {
     json!({"id":id,"kind":id.split(':').next(),"title":title,"detail":detail,"privacy":privacy,"ready":true,"inputs":[],"problem":"","recommended":false})
 }
-fn web_service() -> Option<String> {
-    let unit = managed::unit(managed::WEB)?;
-    let command = managed::setting(&unit, "ExecStart")?;
-    let port = command
-        .split_once(" -p 127.0.0.1:")?
-        .1
-        .split_once(":8080 ")?
-        .0
-        .parse::<u16>()
-        .ok()?;
-    (port >= 1024 && command.contains("--pull=never")).then(|| format!("http://127.0.0.1:{port}"))
+/// What the SearXNG choice can offer, read before the blocking list is built.
+struct Offer {
+    installed: bool,
+    ready: bool,
+    download: &'static str,
+    contact: String,
 }
-fn choices(c: &Config, role: &str) -> Vec<Value> {
+impl Offer {
+    async fn read() -> Self {
+        let state = searxng::state();
+        Self {
+            installed: searxng::installed(),
+            ready: !searxng::describe_download().await.is_empty(),
+            download: searxng::describe_download().await,
+            contact: state["contact"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_start_matches("mailto:")
+                .to_owned(),
+        }
+    }
+}
+fn choices(c: &Config, role: &str, offer: &Offer) -> Vec<Value> {
     let offline = c.agent.local_only;
     if role == WEB && offline {
         return vec![];
@@ -125,14 +135,32 @@ fn choices(c: &Config, role: &str) -> Vec<Value> {
             ));
         }
     } else {
-        if web_service().is_some() {
-            out.push(pick(
-                "builtin:searxng",
-                "Your SearXNG, set up by Happy Bot",
-                "Reuse the local search service.",
-                "Searches go to the engines configured in your SearXNG.",
-            ));
+        // The recommended web search: a private SearXNG Happy Bot installs and updates.
+        let mut mine = pick(
+            "builtin:searxng",
+            if offer.installed {
+                "Your SearXNG, set up by Happy Bot"
+            } else {
+                "Set up SearXNG for me"
+            },
+            &format!(
+                "SearXNG asks several search engines at once (such as Google, Bing and DuckDuckGo) and merges what they find. Happy Bot runs its own private copy on this computer and keeps it updated. {}",
+                if offer.installed {
+                    "It is already installed."
+                } else {
+                    offer.download
+                }
+            ),
+            "Your web questions go from this computer straight to the search engines SearXNG asks, without your accounts or cookies. No one search company sees them all. A contact, if you add one, is sent to Wikipedia and OpenStreetMap with searches.",
+        );
+        mine["ready"] = (offer.installed || offer.ready).into();
+        mine["inputs"] = json!([{"name":"SEARXNG_CONTACT","label":"Contact (optional)","secret":false,"optional":true,
+            "value":offer.contact,"help_url":"",
+            "help":"Only needed for results from Wikipedia and OpenStreetMap: their rules ask anyone running a search service for a way to reach them. Enter an email address or web page and it is sent to them with your searches. Leave it empty to search without them; the other search engines still work."}]);
+        if !(offer.installed || offer.ready) {
+            mine["problem"] = "Needs Podman or Docker, or the uv installer. Install one from your software manager, then check again.".into();
         }
+        out.push(mine);
         let mut searx = pick(
             "suggested:searxng",
             "Your own SearXNG",
@@ -239,12 +267,8 @@ async fn proposal(server: &ToolServer, offline: bool, name: &str, job: &str) -> 
 fn suggested(id: &str, inputs: &Value) -> Result<(String, Value, Value)> {
     let field = |key: &str| inputs[key].as_str().unwrap_or_default().trim();
     let (cmd, args, tool, key, limit) = match id {
-        "suggested:searxng" | "builtin:searxng" => {
-            let address = if id.starts_with("builtin:") {
-                web_service().ok_or_else(changed)?
-            } else {
-                field("SEARXNG_URL").trim_end_matches('/').to_string()
-            };
+        "suggested:searxng" => {
+            let address = field("SEARXNG_URL").trim_end_matches('/').to_string();
             let url = network::endpoint(&address)?;
             if url.query().is_some() {
                 return Err(Fault::invalid(
@@ -252,12 +276,7 @@ fn suggested(id: &str, inputs: &Value) -> Result<(String, Value, Value)> {
                 ));
             }
             return Ok((
-                if id.starts_with("builtin:") {
-                    "searxng"
-                } else {
-                    "my_searxng"
-                }
-                .into(),
+                "my_searxng".into(),
                 built_in("web-search-serve", &address),
                 role_for("search", json!({"limit":8})),
             ));
@@ -309,6 +328,7 @@ fn suggested(id: &str, inputs: &Value) -> Result<(String, Value, Value)> {
     ))
 }
 async fn choose(
+    s: &Arc<Session>,
     c: &Config,
     role: &str,
     id: &str,
@@ -350,6 +370,17 @@ async fn choose(
         let config = proposal(&server, offline, &name, role).await?;
         entry["tools"] = json!([config["tool"]]);
         (name, entry, config)
+    } else if id == "builtin:searxng" {
+        if role != WEB {
+            return Err(Fault::invalid("Choose a listed web source for web search."));
+        }
+        let contact = inputs["SEARXNG_CONTACT"].as_str().unwrap_or_default();
+        let address = searxng::set_up(s, Some(contact)).await?;
+        (
+            "searxng".to_string(),
+            built_in("web-search-serve", &address),
+            role_for("search", json!({"limit":8})),
+        )
     } else if role == FILES {
         let &(index, name, _, _) = INDEXES
             .iter()
@@ -387,11 +418,14 @@ pub(in crate::linux) async fn route(s: Arc<Session>, r: &Input) -> Result {
     };
     let old = s.settings();
     if r.path == "/search/choices" {
-        return api::blocking(move || Ok(json!({"ok":true,"choices":choices(&old.value,role)})))
-            .await;
+        let offer = Offer::read().await;
+        return api::blocking(move || {
+            Ok(json!({"ok":true,"choices":choices(&old.value,role,&offer)}))
+        })
+        .await;
     }
     let (name, entry, mut config) =
-        choose(&old.value, role, r.arg("choice"), &r.body["inputs"]).await?;
+        choose(&s, &old.value, role, r.arg("choice"), &r.body["inputs"]).await?;
     config["server"] = json!(name);
     let update = |doc: &mut Value| {
         if let Some(entry) = &entry {

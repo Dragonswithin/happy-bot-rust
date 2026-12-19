@@ -237,6 +237,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         | ("POST", "/storage" | "/storage/check" | "/storage/cancel" | "/storage/ssds") => {
             super::storage::route(s, &r).await
         }
+        ("POST", "/searxng") => super::search::searxng::route(&s, r.arg("action")).await,
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await

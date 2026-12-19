@@ -122,6 +122,20 @@ fn run() -> client::Result<()> {
             client::Client::discover(url)?.search(&text.join(" "), 8)?
         }
         ("open", [path]) => client::Client::discover(url)?.open(path, None)?,
+        // Happy Bot's own SearXNG. Update and remove print a sentence like
+        // the reference; status prints the recorded state as JSON.
+        ("searxng", [action]) if matches!(action.as_str(), "status" | "update" | "remove") => {
+            let reply = client::Client::discover(url)?.request(
+                "POST",
+                "/searxng",
+                &serde_json::json!({"action":action}),
+            )?;
+            if action != "status" && reply["ok"] != false {
+                println!("{}", reply["message"].as_str().unwrap_or_default());
+                return Ok(());
+            }
+            reply
+        }
         _ => return Err(USAGE.into()),
     };
     println!("{}", serde_json::to_string_pretty(&result)?);
@@ -138,7 +152,7 @@ fn run() -> client::Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL";
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL | searxng status|update|remove";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {

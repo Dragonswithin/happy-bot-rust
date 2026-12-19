@@ -215,3 +215,29 @@ private modes. A Stop that arrived after the copy still restored the original.
 Real engine units, removable and network drives, out-of-space failures,
 the SSD check on several drives and the first-run wizard on a clean desktop
 remain unverified. No move ran against the live profile.
+
+## Happy Bot's own SearXNG · 18 December 2026
+
+- Web search setup again offers **Set up SearXNG for me** first, with the
+  optional contact for Wikipedia and OpenStreetMap. Choosing it installs and
+  starts the private instance, proves a test search and saves the role,
+  as in the reference `searxng_setup.py` and `search_setup.py`.
+- The container route pulls the pinned image through Podman, or Docker when
+  `docker info` works, and runs it on 127.0.0.1 only with read-only
+  settings. The Python route unpacks a pinned, checksummed source commit
+  without links or escaping paths and installs wheels into a private `uv`
+  environment.
+- The daemon checks daily and updates weekly. A new version must pass the
+  health check and a test search or the previous one is restored. Existing
+  KDE-era `state.json`, settings and units are read unchanged. A rewritten
+  unit belongs to the Rust session service.
+- `happy-bot searxng status|update|remove` matches the reference output.
+  It goes through the session daemon, which must be running.
+
+`cargo test -p happy-bot-daemon --locked searxng` covers contacts, settings,
+the unit layout and archive refusal. The contract test drives the setup
+choice, set-up with a contact, the saved role, a forced update to a new
+digest with removal of the superseded image, and removal, using fake
+`docker` and `systemctl` and a loopback stand-in. The real image pull, the
+Python route against PyPI and the live instance's first Rust-driven update
+remain unverified.

@@ -325,6 +325,7 @@ async fn serve() -> Result<()> {
         session.monitor.icon.start();
         tokio::spawn(reminders::watch(session.clone()));
         tokio::spawn(meaning::refresh(session.clone()));
+        tokio::spawn(search::searxng::update_loop(session.clone()));
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));

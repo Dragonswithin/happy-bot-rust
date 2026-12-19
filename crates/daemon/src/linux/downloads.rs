@@ -1,5 +1,7 @@
 //! Credential-free downloads of fixed public assets. The caller supplies a
 //! trusted digest and size. Never execute downloaded model or vocabulary code.
+//! `public_client` is also lent to `search::searxng` for its update check and
+//! unpinned source updates, which rely on HTTPS and a size cap instead.
 use super::{
     Session,
     api::{Fault, Result},
@@ -43,7 +45,9 @@ pub(super) async fn verified(
     Ok(bytes)
 }
 
-fn public_client(timeout: Duration) -> Result<reqwest::Client> {
+/// HTTPS-only client without proxies. Redirects may stay on the public
+/// model and source hosts only.
+pub(super) fn public_client(timeout: Duration) -> Result<reqwest::Client> {
     let redirect = reqwest::redirect::Policy::custom(|attempt| {
         let target = attempt.url();
         if attempt.previous().len() >= 6
@@ -55,6 +59,8 @@ fn public_client(timeout: Duration) -> Result<reqwest::Client> {
                     || h.ends_with(".huggingface.co")
                     || h.ends_with(".hf.co")
                     || h == "github.com"
+                    || h == "codeload.github.com"
+                    || h == "api.github.com"
                     || h.ends_with(".githubusercontent.com")
             })
         {
