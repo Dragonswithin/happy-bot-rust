@@ -271,6 +271,15 @@ async fn serve() -> Result<()> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut runtime = crate::runtime::Published::open(platform::runtime_root())?;
     let config = platform::config_root().join(Path::new("happy-bot/config.json"));
+    // Scheduled feature-store moves run before any store opens. A copy can take
+    // as long as the data needs, so this read has no time limit.
+    let pending = config.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Ok(profile) = preferences::Profile::load(&pending, &platform::home()) {
+            storage::before_start(&profile.read().value)
+        }
+    })
+    .await?;
     let settings = bounded(&SETTINGS_READS, Duration::from_secs(3), move || {
         preferences::Profile::load(&config, &platform::home())
     })

@@ -16,7 +16,7 @@ pub(super) const WEB: &str = "happy-bot-searxng.service";
 pub(super) const PICTURES: &str = "happy-bot-pictures.service";
 pub(super) static CHAT_LOCK: Mutex<()> = Mutex::const_new(());
 static WEB_LOCK: Mutex<()> = Mutex::const_new(());
-static PICTURE_LOCK: Mutex<()> = Mutex::const_new(());
+pub(super) static PICTURE_LOCK: Mutex<()> = Mutex::const_new(());
 
 pub(super) fn quoted(path: &std::path::Path, exec: bool) -> Result<String> {
     let mut encoded = path

@@ -25,7 +25,7 @@ nix = { version = "0.31", features = ["signal", "fs", "user"] }
 ureq = { workspace = true, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 chrono = { version = "0.4", features = ["serde"] }
-rustix = { version = "1", features = ["param","process"] }
+rustix = { version = "1", features = ["param","process","fs"] }
 tempfile.workspace = true
 sha2 = "0.11"
 rusqlite = { version = "0.44.0", features = ["bundled", "hooks"] }

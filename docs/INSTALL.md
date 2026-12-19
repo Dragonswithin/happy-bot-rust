@@ -85,7 +85,12 @@ scripts/install.sh --rollback
 Reopen the window and verify search after reverting. This command changes Rust releases
 only. It cannot restore a previous Python package, its scheduled jobs or its helpers.
 Keep those in a separate, private backup along with their activation state. Do not run
-both daemons against one profile. Storage migration and a general uninstaller are pending.
+both daemons against one profile. A general uninstaller is pending.
+
+Releases installed before 18 December 2026 linked the system AWS-LC library
+dynamically and stop starting after a distribution update of that library. A
+rollback to such a release fails the same way. Reinstall from a current
+checkout instead.
 
 ## Plasma pilot
 

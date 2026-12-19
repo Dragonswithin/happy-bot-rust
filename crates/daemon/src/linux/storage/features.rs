@@ -1,0 +1,478 @@
+//! Locations of the smaller feature stores, moved before the daemon starts.
+//!
+//! The kinds and their anchors (paths under the data root) belong to
+//! `platform::locations`. A moved store keeps its name: its anchor becomes a
+//! symlink to `<folder>/HappyBotData-<uid>/<kind>/<name>`, a private directory
+//! owned by the user, so saved paths and unit files keep working. Single files
+//! (SQLite databases with sidecars, JSON state) are first gathered into
+//! `.feature-files/<kind>/`, which then moves like any directory.
+//!
+//! `schedule` records a choice in `feature-locations.json` with the identity
+//! of the chosen volume. A store that does not exist yet is created at the
+//! destination at once. Existing data moves in `apply`, which the daemon runs
+//! before it opens any store, so nothing holds the files. Happy Bot's own
+//! service units for the kind are stopped for the move and started again.
+//!
+//! A move is all or nothing per kind. Each anchor is copied beside its
+//! destination with `moving::replicate`, checked for identical ownership and modes, and
+//! published with one rename or an atomic exchange. Finished anchors of the
+//! same kind move back on failure, and the reason is saved as the kind's
+//! `error` for the storage screen. `apply` never fails the daemon's start.
+//! This mirrors the reference `feature_locations.py`.
+use super::{
+    Config, Fault, Path, PathBuf, Result, Value, base, checked, drives, existing, free, fs, json,
+    moving, platform, store,
+};
+use platform::locations::{self, FILES, anchors, originals, state_file, target};
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+use std::{
+    os::unix::fs::{DirBuilderExt, MetadataExt, symlink},
+    process::Command,
+};
+
+const STAGING: &str = ".happy-bot-move-";
+
+fn fail(message: impl Into<String>) -> Fault {
+    Fault::invalid(message)
+}
+fn records() -> serde_json::Map<String, Value> {
+    match store::json(&state_file(), json!({})) {
+        Ok(Value::Object(map)) => map
+            .into_iter()
+            .filter(|(k, v)| locations::known(k) && v.is_object())
+            .collect(),
+        _ => Default::default(),
+    }
+}
+fn save(records: &serde_json::Map<String, Value>) -> Result<()> {
+    store::save(&state_file(), &Value::Object(records.clone()))
+}
+fn identity(dir: &Path) -> String {
+    drives::mount(&existing(dir).canonicalize().unwrap_or_default()).identity()
+}
+fn file_kind(kind: &str) -> bool {
+    FILES.iter().any(|(k, _)| *k == kind)
+}
+fn fresh(kind: &str, paths: &[PathBuf]) -> bool {
+    !file_kind(kind) && paths.iter().all(|p| !p.exists() && !p.is_symlink())
+}
+
+pub(super) fn describe(kind: &str) -> Result {
+    let saved = records();
+    let entry = saved.get(kind).cloned().unwrap_or_else(|| json!({}));
+    let paths = anchors(kind);
+    let files = originals(kind);
+    let dirs = if files.is_empty() {
+        &paths[..]
+    } else {
+        &paths[..paths.len() - 1]
+    };
+    let current: Vec<_> = files
+        .iter()
+        .map(|p| locations::feature_file(kind, p))
+        .collect();
+    let shown: Vec<PathBuf> = dirs
+        .iter()
+        .chain(&current)
+        .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()))
+        .collect();
+    let used = dirs.iter().chain(&current).fold(0u64, |n, p| {
+        n.saturating_add(moving::size(
+            &p.canonicalize().unwrap_or_else(|_| p.clone()),
+        ))
+    });
+    let folder = entry["folder"].as_str().unwrap_or_default();
+    let recommended: Vec<&PathBuf> = dirs.iter().chain(&files).collect();
+    Ok(
+        json!({"ok":true,"folder":folder,"default_folder":base(),"paths":shown,
+        "recommended_paths":recommended,
+        "free":free(&if folder.is_empty() {base()} else {PathBuf::from(folder)}),
+        "used_bytes":used,"on_startup":!fresh(kind,&paths),"scheduled":entry["pending"],
+        "error":entry["error"].as_str().unwrap_or_default(),"move":{"state":"idle"}}),
+    )
+}
+
+/// A private directory owned by the user, created if missing.
+fn private_child(parent: &Path, name: &str) -> Result<PathBuf> {
+    let child = parent.join(name);
+    match fs::DirBuilder::new().mode(0o700).create(&child) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err(store::storage()),
+    }
+    let meta = child.symlink_metadata().map_err(|_| store::storage())?;
+    if meta.is_symlink()
+        || !meta.is_dir()
+        || meta.uid() != platform::uid()
+        || meta.mode() & 0o077 != 0
+    {
+        return Err(fail(format!(
+            "Choose a location where {name} is a private directory owned by you."
+        )));
+    }
+    Ok(child)
+}
+fn destination_parent(folder: &str, kind: &str) -> Result<PathBuf> {
+    let parent = Path::new(folder);
+    store::mkdir(parent).map_err(|_| store::storage())?;
+    private_child(
+        &private_child(parent, &format!("HappyBotData-{}", platform::uid()))?,
+        kind,
+    )
+}
+fn initialize(kind: &str, value: &str, paths: &[PathBuf]) -> Result<bool> {
+    destination_parent(value, kind)?;
+    if paths
+        .iter()
+        .any(|p| target(value, kind, p).symlink_metadata().is_ok())
+    {
+        return Err(fail(
+            "A feature folder already exists there. Choose an empty destination.",
+        ));
+    }
+    for path in paths {
+        store::mkdir(path.parent().unwrap_or(path)).map_err(|_| store::storage())?;
+        let dest = target(value, kind, path);
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dest)
+            .map_err(|_| store::storage())?;
+        if symlink(&dest, path).is_err() {
+            let _ = fs::remove_dir(&dest);
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// `POST /storage` for a feature kind. `value` is canonical (or empty).
+pub(super) fn schedule(kind: &str, value: &str) -> Result {
+    let mut saved = records();
+    let entry = saved.entry(kind.to_owned()).or_insert_with(|| json!({}));
+    if entry["folder"].as_str().unwrap_or_default() == value {
+        if let Some(map) = entry.as_object_mut() {
+            for key in ["pending", "error", "filesystem"] {
+                map.remove(key);
+            }
+        }
+    } else {
+        let dir = if value.is_empty() {
+            base()
+        } else {
+            PathBuf::from(value)
+        };
+        entry["pending"] = value.into();
+        entry["error"] = "".into();
+        entry["filesystem"] = identity(&dir).into();
+    }
+    let first = !value.is_empty()
+        && entry.get("pending").is_some()
+        && entry["folder"].as_str().unwrap_or_default().is_empty();
+    save(&saved)?;
+    let paths = anchors(kind);
+    if first && fresh(kind, &paths) && initialize(kind, value, &paths)? {
+        saved.insert(kind.to_owned(), json!({"folder":value}));
+        save(&saved)?;
+        return Ok(
+            json!({"state":"done","message":"New files will be saved in the selected location."}),
+        );
+    }
+    Ok(json!({"state":"done","message":"Storage choice saved."}))
+}
+
+fn exchange(a: &Path, b: &Path) -> Result<()> {
+    renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)
+        .map_err(|_| fail("This system cannot swap two directories in one step, so the store was left where it is."))
+}
+fn same_owner_and_modes(source: &Path, copy: &Path) -> bool {
+    let Ok(old) = source.symlink_metadata() else {
+        return false;
+    };
+    let Ok(new) = copy.symlink_metadata() else {
+        return false;
+    };
+    if (old.uid(), old.gid(), old.mode()) != (new.uid(), new.gid(), new.mode()) {
+        return false;
+    }
+    if old.is_dir() {
+        let Ok(items) = fs::read_dir(source) else {
+            return false;
+        };
+        for item in items.flatten() {
+            if !same_owner_and_modes(&item.path(), &copy.join(item.file_name())) {
+                return false;
+            }
+        }
+    }
+    true
+}
+fn move_directory(alias: &Path, previous: &Path, dest: &Path) -> Result<()> {
+    let name = alias.file_name().unwrap_or_default().to_string_lossy();
+    if alias.is_symlink()
+        && alias.canonicalize().ok().as_deref() == Some(dest)
+        && dest.is_dir()
+        && dest != alias
+    {
+        return Ok(()); // published before an interruption
+    }
+    if dest == alias && !alias.is_symlink() {
+        return Ok(());
+    }
+    if alias.is_symlink()
+        && (alias.canonicalize().ok().as_deref() != Some(previous) || !previous.is_dir())
+    {
+        return Err(fail(format!(
+            "The original location of {name} has changed or is unavailable."
+        )));
+    }
+    if dest != alias && dest.symlink_metadata().is_ok() {
+        return Err(fail(format!(
+            "{} already exists. Choose an empty destination.",
+            dest.display()
+        )));
+    }
+    store::mkdir(alias.parent().unwrap_or(alias)).map_err(|_| store::storage())?;
+    let source = alias.canonicalize().unwrap_or_else(|_| alias.to_path_buf());
+    if drives::mount_points()
+        .iter()
+        .any(|m| m.starts_with(&source))
+    {
+        return Err(fail(
+            "Unmount the nested volume before moving this feature.",
+        ));
+    }
+    if alias.exists() && !alias.is_dir() {
+        return Err(fail(format!("{} is not a directory.", alias.display())));
+    }
+    let parent = dest.parent().ok_or_else(store::storage)?;
+    for stale in fs::read_dir(parent).into_iter().flatten().flatten() {
+        if stale.file_name().to_string_lossy().starts_with(STAGING)
+            && stale.file_type().is_ok_and(|t| t.is_dir())
+        {
+            let _ = fs::remove_dir_all(stale.path());
+        }
+    }
+    let stage = tempfile::Builder::new()
+        .prefix(STAGING)
+        .tempdir_in(parent)
+        .map_err(|_| store::storage())?;
+    let copy = stage.path().join("data");
+    if source.exists() {
+        if free(parent) < moving::size(&source).saturating_add(moving::MARGIN) {
+            return Err(fail("There is insufficient space for a complete copy."));
+        }
+        moving::replicate(&source, &copy).map_err(|e| {
+            fail(format!(
+                "{name} could not be copied completely, so it was left where it is. {}",
+                e.message
+            ))
+        })?;
+        if !same_owner_and_modes(&source, &copy) {
+            return Err(fail(
+                "This drive cannot preserve the permissions of the feature’s files.",
+            ));
+        }
+    } else {
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&copy)
+            .map_err(|_| store::storage())?;
+    }
+    if dest == alias {
+        exchange(&copy, alias)?;
+    } else {
+        moving::rename(&copy, dest)?;
+        let linked = if alias.symlink_metadata().is_err() {
+            symlink(dest, alias).map_err(|_| store::storage())
+        } else {
+            let swap = tempfile::tempdir_in(alias.parent().unwrap_or(alias))
+                .map_err(|_| store::storage())?;
+            let link = swap.path().join("old");
+            symlink(dest, &link).map_err(|_| store::storage())?;
+            exchange(&link, alias)
+        };
+        if let Err(e) = linked {
+            if alias.canonicalize().ok().as_deref() != Some(dest) {
+                let _ = fs::remove_dir_all(dest);
+            }
+            return Err(e);
+        }
+    }
+    if previous != alias && previous != dest && previous.is_dir() {
+        let _ = fs::remove_dir_all(previous);
+    }
+    Ok(())
+}
+
+fn gather_files(kind: &str) -> Result<()> {
+    if !file_kind(kind) {
+        return Ok(());
+    }
+    let anchor = base().join(".feature-files").join(kind);
+    store::mkdir(&anchor).map_err(|_| store::storage())?;
+    for original in originals(kind) {
+        let sqlite = original.extension().is_some_and(|e| e == "sqlite");
+        let suffixes: &[&str] = if sqlite {
+            &["", "-wal", "-shm", "-journal"]
+        } else {
+            &[""]
+        };
+        for suffix in suffixes {
+            let mut name = original.file_name().unwrap_or_default().to_owned();
+            name.push(suffix);
+            let src = original.with_file_name(&name);
+            let dest = anchor.join(&name);
+            if src.exists() {
+                if dest.exists() {
+                    return Err(fail(format!(
+                        "Both copies of {} exist. Resolve the conflict first.",
+                        name.to_string_lossy()
+                    )));
+                }
+                moving::rename(&src, &dest)?;
+            }
+        }
+    }
+    Ok(())
+}
+fn return_files(kind: &str) {
+    let anchor = base().join(".feature-files").join(kind);
+    for original in originals(kind) {
+        for suffix in ["", "-wal", "-journal", "-shm"] {
+            let mut name = original.file_name().unwrap_or_default().to_owned();
+            name.push(suffix);
+            let file = anchor.join(&name);
+            if file.exists() {
+                let _ = store::mkdir(original.parent().unwrap_or(&original));
+                let _ = moving::rename(&file, &original.with_file_name(&name));
+            }
+        }
+    }
+    let _ = fs::remove_dir(anchor);
+}
+
+/// Stop Happy Bot's own active units for a kind; returns those to restart.
+fn quiet(kind: &str) -> Result<Vec<String>> {
+    let units: &[&str] = match kind {
+        "web" => &["searxng"],
+        "calendar" => &["radicale"],
+        "photo_service" => &["immich"],
+        "home" => &["homeassistant"],
+        "software" => &["radicale", "searxng"],
+        _ => &[],
+    };
+    let mut stopped = vec![];
+    for name in units {
+        let unit = format!("happy-bot-{name}.service");
+        let path = crate::linux::managed::dir().join(&unit);
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let state = Command::new("systemctl")
+            .args(["--user", "is-active", &unit])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .unwrap_or_default();
+        match state.as_str() {
+            "inactive" | "failed" => continue,
+            "active" | "activating" | "reloading" => {}
+            other => {
+                return Err(fail(format!(
+                    "Could not verify that {unit} is stopped: {other}"
+                )));
+            }
+        }
+        if crate::linux::managed::setting(&text, "X-HappyBot") != Some("yes") {
+            return Err(fail(format!("{unit} is in use.")));
+        }
+        let ok = Command::new("systemctl")
+            .args(["--user", "stop", &unit])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return Err(fail(format!("Could not stop {unit}.")));
+        }
+        stopped.push(unit);
+    }
+    Ok(stopped)
+}
+fn resume(units: &[String]) {
+    for unit in units {
+        let _ = Command::new("systemctl")
+            .args(["--user", "--no-block", "start", unit])
+            .status();
+    }
+}
+
+fn apply_one(c: &Config, kind: &str, entry: &Value) -> Result<String> {
+    let pending = entry["pending"].as_str().unwrap_or_default();
+    let value = checked(c, kind, pending)?["folder"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let previous = entry["folder"].as_str().unwrap_or_default();
+    let dir = if value.is_empty() {
+        base()
+    } else {
+        PathBuf::from(&value)
+    };
+    if Some(identity(&dir).as_str()) != entry["filesystem"].as_str() {
+        return Err(fail(
+            "The selected drive is unavailable. Reconnect it or choose another location.",
+        ));
+    }
+    if !value.is_empty() {
+        destination_parent(&value, kind)?;
+    }
+    let stopped = quiet(kind)?;
+    let result = (|| {
+        gather_files(kind)?;
+        let mut done: Vec<PathBuf> = vec![];
+        for alias in anchors(kind) {
+            if let Err(e) = move_directory(
+                &alias,
+                &target(previous, kind, &alias),
+                &target(&value, kind, &alias),
+            ) {
+                for back in done.iter().rev() {
+                    let _ = move_directory(
+                        back,
+                        &target(&value, kind, back),
+                        &target(previous, kind, back),
+                    );
+                }
+                return Err(e);
+            }
+            done.push(alias);
+        }
+        if value.is_empty() && file_kind(kind) {
+            return_files(kind);
+        }
+        Ok(())
+    })();
+    resume(&stopped);
+    result.map(|()| value)
+}
+
+/// Apply every scheduled feature move. Never fails: a kind that cannot move
+/// keeps its store and records why.
+pub(super) fn apply(c: &Config) {
+    let mut saved = records();
+    if !saved.values().any(|e| e.get("pending").is_some()) {
+        return;
+    }
+    let kinds: Vec<String> = saved.keys().cloned().collect();
+    for kind in kinds {
+        let entry = saved[&kind].clone();
+        if entry.get("pending").is_none() {
+            continue;
+        }
+        match apply_one(c, &kind, &entry) {
+            Ok(folder) => {
+                saved.insert(kind, json!({"folder":folder}));
+            }
+            Err(e) => saved[&kind]["error"] = e.message.into(),
+        }
+        let _ = save(&saved);
+    }
+}

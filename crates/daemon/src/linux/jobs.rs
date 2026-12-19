@@ -16,6 +16,11 @@ struct State {
     cancel: watch::Sender<bool>,
 }
 pub(super) struct Work(Arc<State>);
+/// A non-owning view of a running job for blocking workers. Unlike `Work`,
+/// dropping it never ends the job, so it can cross into `spawn_blocking`
+/// while the owner keeps responsibility for `finish`.
+#[derive(Clone)]
+pub(super) struct Probe(Arc<State>);
 fn working(s: &State) -> bool {
     s.data.lock().unwrap()["state"] == "working"
 }
@@ -61,14 +66,37 @@ impl Jobs {
         self.status(name)
     }
 }
-impl Work {
+fn merge(s: &State, v: Value) {
+    let mut state = s.data.lock().unwrap();
+    if state["state"] == "working"
+        && let (Some(old), Value::Object(new)) = (state.as_object_mut(), v)
+    {
+        old.extend(new)
+    }
+}
+fn stopped(s: &State) -> Result<()> {
+    if *s.cancel.borrow() {
+        return Err(Fault::new(
+            "stopped",
+            "Stopped. You can try again at any time.",
+        ));
+    }
+    Ok(())
+}
+impl Probe {
     pub fn update(&self, v: Value) {
-        let mut state = self.0.data.lock().unwrap();
-        if state["state"] == "working"
-            && let (Some(old), Value::Object(new)) = (state.as_object_mut(), v)
-        {
-            old.extend(new)
-        }
+        merge(&self.0, v)
+    }
+    pub fn check(&self) -> Result<()> {
+        stopped(&self.0)
+    }
+}
+impl Work {
+    pub fn probe(&self) -> Probe {
+        Probe(self.0.clone())
+    }
+    pub fn update(&self, v: Value) {
+        merge(&self.0, v)
     }
     pub fn progress(&self, message: &str, done: u64, total: u64) -> Result<()> {
         self.check()?;
@@ -76,13 +104,7 @@ impl Work {
         Ok(())
     }
     pub fn check(&self) -> Result<()> {
-        if *self.0.cancel.borrow() {
-            return Err(Fault::new(
-                "stopped",
-                "Stopped. You can try again at any time.",
-            ));
-        }
-        Ok(())
+        stopped(&self.0)
     }
     pub async fn until_stop<T>(&self, step: impl Future<Output = Result<T>>) -> Result<T> {
         let mut rx = self.0.cancel.subscribe();

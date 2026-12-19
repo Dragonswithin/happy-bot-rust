@@ -29,6 +29,7 @@ pub fn private_roots() -> Vec<PathBuf> {
             .filter_map(|p| p.canonicalize().ok())
             .collect::<Vec<_>>(),
     );
+    roots.extend(super::locations::relocated());
     roots.sort();
     roots.dedup();
     roots

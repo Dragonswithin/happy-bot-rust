@@ -182,3 +182,36 @@ DAV fixture. Test captures and logs stay outside this checkout.
   a clean SearXNG deployment, expired account credentials, large folders and
   non-English documents. Keep plugin execution and cross-desktop behavior
   separate from transport and QML test results.
+
+## Storage locations · 18 December 2026
+
+- `GET /storage`, `POST /storage`, `/storage/check`, `/storage/cancel` and
+  `/storage/ssds` follow the reference wire shapes. The setup pages'
+  `DownloadFolder.qml` reads, checks and changes the chat model, archive and
+  picture folders, or all three at once. A refused folder now shows its
+  reason, because the reply also carries it in `error`.
+- Large downloads move in the background. A rename is used on one volume and
+  a staged copy across volumes. Happy Bot's own chat and picture units are
+  stopped, repointed and restarted. Settings, the library reader's folder and
+  its tool-server argument change only after every file has moved. Failure
+  or Stop reverses finished steps and restores unit text. Old copies are
+  deleted last.
+- Feature stores (history, search index, voices, generated pictures, service
+  data, spending) are scheduled in `feature-locations.json`. A store with no
+  data is created at the destination at once. Existing data moves before
+  the next daemon start, under trusted per-user symlinks that search and file
+  tools treat as private.
+- The SSD check lists writable non-rotating volumes and measures the median
+  of five passes of 2,048 direct 16 KiB reads in a fresh 64 MiB random file.
+
+`cargo test -p happy-bot-daemon --locked storage` covers rename, undo,
+conflicts, links, special files and unit repointing, plus route contracts for
+checks, a failed and a completed models move, library repointing and a
+feature move across a restart. `tests/assistant/tst_Storage.qml` drives the
+real control in both packages: it reads the picture folder, shows the
+private-folder refusal, moves a file and reports the result. A manual
+isolated run moved 300 MiB from tmpfs to an SSD with a matching SHA-256 and
+private modes. A Stop that arrived after the copy still restored the original.
+Real engine units, removable and network drives, out-of-space failures,
+the SSD check on several drives and the first-run wizard on a clean desktop
+remain unverified. No move ran against the live profile.

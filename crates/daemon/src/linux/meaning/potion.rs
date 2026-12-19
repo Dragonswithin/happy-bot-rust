@@ -69,7 +69,11 @@ impl Weights {
     }
     pub async fn prepare(&self, s: &Session) -> Result<()> {
         let root = self.root();
-        if root.ancestors().take(3).any(|p| p.is_symlink()) {
+        if root
+            .ancestors()
+            .take(3)
+            .any(|p| p.is_symlink() && !platform::locations::valid_link("search", p))
+        {
             return Err(store::storage());
         }
         for (file, size, digest) in self.files() {

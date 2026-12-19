@@ -9,6 +9,9 @@ runner=$(find_qt_runner)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp"/{home/Documents,config/happy-bot,cache,data,state,qml,bin}
+# A picture model that tst_Storage.qml moves to another folder.
+mkdir -p "$tmp/data/happy-bot/features/pictures/models"
+printf weights > "$tmp/data/happy-bot/features/pictures/models/model.gguf"
 cat > "$tmp/bin/wpctl" <<'FIXTURE'
 #!/bin/sh
 case "$1" in

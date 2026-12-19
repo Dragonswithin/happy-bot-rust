@@ -30,7 +30,8 @@ fn problem(_: rusqlite::Error) -> Fault {
 }
 fn safe() -> Result<PathBuf> {
     let p = path();
-    if p.parent().is_none_or(|d| d.is_symlink())
+    if p.parent()
+        .is_none_or(|d| d.is_symlink() && !platform::locations::valid_link("search", d))
         || p.is_symlink()
         || p.metadata()
             .is_ok_and(|m| !m.is_file() || m.nlink() != 1 || m.uid() != platform::uid())

@@ -49,7 +49,7 @@ pub(super) fn valid_id(s: &str) -> bool {
 }
 fn directory() -> Result<PathBuf> {
     let folder = platform::data_root().join("conversations");
-    if folder.is_symlink() {
+    if folder.is_symlink() && !platform::locations::valid_link("history", &folder) {
         return Err(store::storage());
     }
     Ok(folder)

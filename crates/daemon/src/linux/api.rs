@@ -233,6 +233,10 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         | ("POST", "/app" | "/app/show" | "/app/panel-press" | "/panel" | "/shortcuts") => {
             super::desktop::route(&s, &r).await
         }
+        ("GET", "/storage")
+        | ("POST", "/storage" | "/storage/check" | "/storage/cancel" | "/storage/ssds") => {
+            super::storage::route(s, &r).await
+        }
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
             blocking(move || super::preferences::route(&s, &r)).await

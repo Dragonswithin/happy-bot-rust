@@ -1,25 +1,23 @@
-# Happy Bot parity handoff · 12 December 2026
+# Happy Bot parity handoff · 18 December 2026
 
-Ken paused development and deployment. Resume only when he asks. Full UI and
-feature parity with Happy Bot KDE remains the goal. The Rust build is still a
-preview.
+Ken resumed the rewrite on 18 December 2026 with the goal of full UI and
+feature parity with Happy Bot KDE. The Rust build is still a preview.
 
 ## Where things stand
 
-| Location | Revision | State at pause |
-| --- | --- | --- |
-| Rust `origin/main` | `46dd43b` | Last fully checked, pushed and installed checkpoint |
-| Installed Rust release | `3b5a288d7f9ddbc0b720` | Verified after installation. Rollback release `2208d0ebf0843dda0763` |
-| Rust local `main` | `8669cec` plus this handoff | Three local implementation commits awaiting full checks, push and installation |
-| KDE reference | `b5f724f` | Clean and in sync with its remote. No rewrite edits |
-| Unfinished Storage code | `996b6c2e41cfd3767ab772d398621b679506bc95` | Local Git stash based on `8669cec`, including three new source files |
+| Location | State |
+| --- | --- |
+| Public repository | [Dragonswithin/happy-bot-rust](https://github.com/Dragonswithin/happy-bot-rust) is `origin`. The local GitLab project stays as the `gitlab` remote. Push both at checkpoints |
+| Installed Rust release | `f0a41d3cae05c21d86d4`, built from `9f4130c`. Rollback `3b5a288d7f9ddbc0b720` links the old system AWS-LC and no longer starts |
+| KDE reference | `b5f724f`, clean. No rewrite edits |
 
-The installation uses `app-io.github.dragonswithin.happybot.rust.service`.
-At the last checkpoint KRunner and the service shared a PID. The Plasma search
-field was beside the launcher at 198 × 38. Both the CLI and the UI found an
-isolated Café filename through Baloo and rejected it after removal. The previous
-KDE installation backup is still preserved. Leave the live profile and unrelated
-services alone. No new install, push or panel refresh happened during the pause.
+On 16 December 2026 a distribution update of `libcrypto-awslc` broke the
+installed daemon and client with an undefined symbol. The service restarted
+in a loop until 18 December. `.cargo/config.toml` now builds AWS-LC from source
+and the installer refuses binaries that link the system copy. After the
+reinstall, the service and KRunner shared one PID, the field sat beside
+Kickoff, and the CLI and UI pipe both found and then rejected a removed
+non-ASCII test file.
 
 ## Start the next session here
 
@@ -30,76 +28,14 @@ and [install instructions](INSTALL.md).
 
 ```sh
 git status --short --branch
-git log --oneline origin/main..HEAD
 git -C ../happy-bot-kde status --short --branch
-python3 -IB scripts/port-status.py
-git stash show --include-untracked --stat 996b6c2e41cfd3767ab772d398621b679506bc95
+python3 -IB scripts/port-status.py --brief
 ```
 
-The clean local implementation maps **94 of 179 HTTP routes, 18 of 29 CLI
-groups and 56 of 216 tool names**. This is a source scan. A registered name
-can still have incomplete behavior. Track each tested workflow separately.
-The installed checkpoint mapped 82 routes, 10 CLI groups and 55 tool names.
-
-### Local commits ready for full checkpoint testing
-
-- `b6ab0df` enables project selection in the model tool list and respects the
-  file group switch.
-- `2b7cd94` restores hardware-aware model suggestions, explicit recommendation
-  refresh, verified engine downloads, model pulls, cancellation, installed
-  inventory, digest-checked deletion, local engine settings and tuning. Opening
-  the engine settings no longer starts it. Setup uses a managed loopback
-  engine. [Ollama v0.40.21](https://github.com/ollama/ollama/releases/tag/v0.40.21)
-  package pins come from the reference. The new tar and zstd dependencies are
-  locked and documented.
-- `8669cec` adds diagnostics, model and settings CLI commands, and version 1
-  backups with credential redaction, private creation, duplicate protection and
-  rollback on failed settings validation. Transfer size is bounded at 128 MiB.
-  Conversation text itself may contain private material.
-
-Formatting, workspace Clippy with warnings denied and the debug build passed
-during this work. The focused daemon suite passed 44 tests before tuning was
-added. The latest KDE assistant smoke run passed 24 QML tests plus private DAV,
-search, connected-tool, model management and backup fixtures. The simulated
-Ollama and user manager exercised pull cancellation, offline setup, tuning and
-stale deletion. The real engine download, fresh unit provisioning, GPU
-performance, hosted billing and a complete current workspace test run remain
-unverified. Test freshly provisioned services and failure recovery before
-claiming parity. Check diagnostics again when typing, routines and the library
-are implemented. No test used the user's AI accounts.
-
-### Resume Storage without losing the partial work
-
-The worktree is intentionally left buildable. To resume the in-progress code
-on a clean tree, apply the stash by its exact ID and keep it until the new
-commit has passed tests. The stash exists only in this checkout.
-
-```sh
-git stash apply 996b6c2e41cfd3767ab772d398621b679506bc95
-git status --short --untracked-files=all
-```
-
-The 11 saved files include early code for destination validation, filesystem
-identity, SSD checks, reversible transfers and trusted data-directory links.
-This work has **not been compiled or tested**. Applying it introduces two
-missing modules. Continue in `crates/daemon/src/linux/storage/`.
-
-1. Implement `relocate.rs` for models, archives, pictures and the shared
-   download folder. Coordinate `Session.jobs`, the chat and picture locks,
-   active requests, cancellation and progress. Repoint only verified Happy Bot
-   helper paths and library reader arguments. Preserve other arguments and
-   credentials. Roll back paths, settings and helper state on failure. Exercise
-   cross-volume copy, symlinks, destination races, out-of-space and interruption.
-2. Implement `features.rs` for feature locations, including fresh folders,
-   scheduled moves, cancellation and startup before any store opens. Validate
-   volume identity and ownership. Keep private stores out of search, attachments
-   and file tools. Preserve SQLite sidecars and the accounting path. Review
-   existing data rules before enabling any migration on a real login.
-3. Wire the routes in `linux/api.rs` and startup in `linux.rs`. Check
-   `storage_routes.py`, `download_storage.py`, `feature_locations.py`,
-   `ssd_check.py` and `DownloadFolder.qml` in the reference checkout. Review
-   automatic SSD measurements in the wizard. Use disposable storage for tests.
-   Verify the status, progress, cancel and failure states in the actual wizard.
+Storage locations are implemented and tested (see [PARITY.md](PARITY.md)).
+The source scan maps **99 of 179 HTTP routes, 18 of 29 CLI groups and 56 of
+216 tool names**. Sway is not installed on the development machine, so the
+desktop smoke's Sway part cannot run there. Its 22 QML checks pass.
 
 ## Remaining product work
 

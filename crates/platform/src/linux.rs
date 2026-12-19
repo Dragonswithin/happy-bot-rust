@@ -6,6 +6,7 @@
 //! The UID-derived port is checked for overflow and a broker presence check grants no authority.
 mod discovery;
 pub mod files;
+pub mod locations;
 pub mod quick;
 use super::*;
 pub use discovery::*;
