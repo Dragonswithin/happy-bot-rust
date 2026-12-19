@@ -5,13 +5,14 @@
 //!
 //! Offered while the account is set up and Local Only allows its servers
 //! (`mail::allowed`); `draft_mail` and `send_mail` only when the account is
-//! not read-only. Reading an attachment's text is limited to text parts in
-//! this build: other files are listed with the status "not read by this
-//! build" instead of the reference's document extraction and OCR.
+//! not read-only. `read_mail` lists every file of the message with its
+//! reading status and previews the text of up to three (attachments before
+//! inline files, without OCR); with `attachment` and `offset` it reads 6000
+//! characters of one file, with OCR (`mailfiles`).
 use super::{
     super::api::{Fault, Result},
-    mail,
-    mime::Part,
+    mail, mailfiles,
+    mailfiles::label,
 };
 use happy_bot_core::schema::{Config, Mail};
 use serde_json::Value;
@@ -141,18 +142,6 @@ async fn list(m: &Mail, a: &Value) -> Result<String> {
     }
     Ok(rows.join("\n\n"))
 }
-fn label(p: &Part, i: usize) -> String {
-    let name = p.filename().unwrap_or_else(|| "unnamed file".into());
-    format!(
-        "Attachment {i}: {}",
-        name.split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(200)
-            .collect::<String>()
-    )
-}
 async fn read(m: &Mail, a: &Value) -> Result<String> {
     let uid = a["id"].as_str().unwrap_or_default();
     let message = mail::fetch(m, uid).await?;
@@ -181,49 +170,41 @@ async fn read(m: &Mail, a: &Value) -> Result<String> {
             Fault::invalid("That attachment number does not exist in this message.")
         })?;
         let source = reference(uid, &subject, &sender, &sent, true);
-        if !part.kind.starts_with("text/") {
-            return Ok(format!(
-                "{source}\n\n{} (not read by this build)",
-                label(part, index as usize)
-            ));
-        }
-        let text: Vec<char> = part.text().chars().collect();
-        let start = (offset as usize).min(text.len());
-        let end = (start + 6000).min(text.len());
-        let excerpt: String = text[start..end].iter().collect();
-        let more = if text.len() > end {
-            format!("\nHappy Bot can continue with attachment {index}, offset {end}.")
+        let index = index as usize;
+        let (status, excerpt) =
+            mailfiles::excerpt(part, index, offset as usize, 6000, true, true).await;
+        return Ok(if excerpt.is_empty() {
+            format!(
+                "{source}\n\n{} ({})",
+                label(part, index),
+                mailfiles::hint(status, index)
+            )
         } else {
-            String::new()
-        };
-        return Ok(format!(
-            "{source}\n\n{}\n{}{more}",
-            label(part, index as usize),
-            if excerpt.is_empty() {
-                "(end of attachment)"
-            } else {
-                &excerpt
-            }
-        ));
+            format!("{source}\n\n{excerpt}")
+        });
     }
     let mut inventory: Vec<String> = vec![];
     let mut previews: Vec<String> = vec![];
     let inline_count = files.iter().filter(|(_, i)| *i).count();
+    // Signature pictures keep their numbers but do not crowd a document out
+    // of the three automatic previews.
+    let mut order: Vec<usize> = (0..files.len()).collect();
+    order.sort_by_key(|i| files[*i].1);
+    order.truncate(3);
     for (i, (part, inline)) in files.iter().enumerate() {
         let n = i + 1;
-        let status = if part.kind.starts_with("text/") && previews.len() < 3 {
-            let excerpt: String = part.text().chars().take(2400).collect();
-            previews.push(format!("{}\n{}", label(part, n), excerpt));
-            "text extracted"
-        } else {
-            "not read by this build"
-        };
+        let (status, excerpt) =
+            mailfiles::excerpt(part, n, 0, 2400, false, order.contains(&i)).await;
         inventory.push(format!(
-            "{} ({}{}, {status})",
+            "{} ({}{}, {})",
             label(part, n),
             if *inline { "inline, " } else { "" },
-            part.kind
+            part.kind,
+            mailfiles::hint(status, n)
         ));
+        if !excerpt.is_empty() {
+            previews.push(excerpt);
+        }
     }
     let listing = if message.damaged() {
         [

@@ -3,7 +3,7 @@
 //! calendar, contact and mail tools.
 //!
 //! `dav` and `format` own CalDAV/CardDAV; `mail`, `imap`, `smtp`, `wire`,
-//! `mime`, `compose` and `mailtools` own mail; `radicale` owns Happy Bot's own calendar
+//! `mime`, `compose`, `mailtools` and `mailfiles` (received files' text) own mail; `radicale` owns Happy Bot's own calendar
 //! server, set up in the background as the job `radicale`. Passwords never
 //! travel back to a page: views carry `has_password`.
 mod compose;
@@ -11,6 +11,7 @@ mod dav;
 mod format;
 mod imap;
 mod mail;
+mod mailfiles;
 mod mailtools;
 mod mime;
 mod radicale;
