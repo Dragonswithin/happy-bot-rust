@@ -24,7 +24,9 @@
 //! Services are asked through `services.rs` (`http.rs` for transport,
 //! `comfy.rs`, `costs.rs`); pictures are kept by `kept.rs` and grouped by
 //! `sessions.rs`. The reviewed model list is `catalog.rs`, and the managed
-//! unit's format is `unit.rs`, which `managed::ensure` also uses.
+//! unit's format is `unit.rs`, which `managed::ensure` also uses. The weekly
+//! move to a newer pinned generator build is `updates.rs`, whose
+//! `update_loop` the daemon spawns at start.
 //!
 //! Every failure is `{"ok":false,"error","code":"invalid"}` with status 400,
 //! as in the reference. Settings writes go through `Profile::change`, which
@@ -42,6 +44,9 @@ pub(super) mod sessions;
 mod settings;
 mod setup;
 pub(super) mod unit;
+mod updates;
+
+pub(super) use updates::{JOB as UPDATE_JOB, update_loop};
 
 use super::{
     Session,

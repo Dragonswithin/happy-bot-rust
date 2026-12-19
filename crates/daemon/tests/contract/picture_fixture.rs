@@ -9,7 +9,9 @@
 //! `plasma-apply-wallpaperimage` are shell fakes in the test's `bin`, writing
 //! what they were asked into the test's home. No hosted service, real unit,
 //! clipboard or wallpaper is touched, and the picture catalog is marked fresh
-//! so nothing is fetched.
+//! before the daemon starts (unless the test's setup wrote its own), so
+//! nothing is fetched. `broken` makes the images API fail, and `launch_with`
+//! passes extra environment such as `HAPPY_BOT_PICTURE_UPDATE_DELAY`.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
@@ -30,6 +32,8 @@ pub(super) struct Fixture {
     pub(super) key: Arc<Mutex<Option<PathBuf>>>,
     /// When set, `/v1/models` answers only once this file exists.
     pub(super) up: Arc<Mutex<Option<PathBuf>>>,
+    /// When true, the images API fails, as a broken generator build would.
+    pub(super) broken: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Fixture {
     pub(super) fn start() -> Self {
@@ -118,6 +122,11 @@ impl Fixture {
                     return reply(&mut stream, 503, "text/plain", b"starting");
                 }
                 reply(&mut stream, 200, "application/json", br#"{"data":[{"id":"sd"}]}"#)
+            }
+            ("POST", "/v1/images/generations" | "/v1/images/edits")
+                if self.broken.load(std::sync::atomic::Ordering::Relaxed) =>
+            {
+                reply(&mut stream, 500, "text/plain", b"crashed")
             }
             ("POST", "/v1/images/generations" | "/v1/images/edits") => {
                 reply(&mut stream, 200, "application/json", picture.as_bytes())
@@ -232,6 +241,14 @@ esac"#,
     );
 }
 pub(super) fn launch(config: Value, setup: impl FnOnce(&Path)) -> Daemon {
+    launch_with(config, setup, &[])
+}
+/// `launch` with extra environment, such as the update loop's first delay.
+pub(super) fn launch_with(
+    config: Value,
+    setup: impl FnOnce(&Path),
+    env: &[(&str, &str)],
+) -> Daemon {
     let root = make_root();
     let home = root.path().join("home");
     fs::create_dir_all(&home).unwrap();
@@ -244,16 +261,17 @@ pub(super) fn launch(config: Value, setup: impl FnOnce(&Path)) -> Daemon {
     .unwrap();
     let mut cmd = command(root.path(), "0");
     cmd.env("HOME", &home)
-        .env("XDG_DATA_DIRS", root.path().join("share"));
-    let d = Daemon::start_command(root, cmd);
-    // Marked fresh, so GET /pictures never fetches the published list.
-    let catalog = json!({"source":"bundled","checked_at":chrono::Utc::now().timestamp()});
-    fs::write(
-        d.root.path().join("runtime/happy-bot/picture-catalog.json"),
-        catalog.to_string(),
-    )
-    .unwrap();
-    d
+        .env("XDG_DATA_DIRS", root.path().join("share"))
+        .envs(env.iter().copied());
+    let saved = root.path().join("runtime/happy-bot/picture-catalog.json");
+    if !saved.exists() {
+        // Marked fresh, so GET /pictures never fetches the published list.
+        let catalog = json!({"source":"bundled","checked_at":chrono::Utc::now().timestamp()});
+        fs::create_dir_all(saved.parent().unwrap()).unwrap();
+        fs::write(&saved, catalog.to_string()).unwrap();
+        fs::set_permissions(saved.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    Daemon::start_command(root, cmd)
 }
 pub(super) fn home(d: &Daemon) -> PathBuf {
     d.root.path().join("home")

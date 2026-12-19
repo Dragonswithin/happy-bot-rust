@@ -365,8 +365,8 @@ Deviations: the Rust unit has no `[Install]` section and starts on demand,
 like the local chat engine. Online services must resolve to public
 addresses, which are pinned, and redirects are never followed. The model
 list is not refreshed under Local Only. `set_wallpaper` refuses Happy Bot's
-private folders. The weekly generator update (`picture_updates.py`) is not
-ported, so an installed generator stays on its release.
+private folders. The weekly generator update (`picture_updates.py`) was
+ported later; see "Picture generator updates and photo details" below.
 
 `cargo test -p happy-bot-daemon --locked pictures` (and `wallpapers`) covers
 validation, unit recognition and escaping, unpacking, costs, the
@@ -383,8 +383,8 @@ drives the real setup, make and card controls in both packages. The source
 scan now maps 114 of 179 HTTP routes and 59 of 216 tool names.
 
 Real downloads, a real `sd-server`, hosted services, the clipboard and the
-desktop wallpaper were not used. Undo of a wallpaper change, the update
-loop, other desktops' wallpaper tools and Sway remain unverified.
+desktop wallpaper were not used. Undo of a wallpaper change, other
+desktops' wallpaper tools and Sway remain unverified.
 
 ## Offline library · 18 December 2026
 
@@ -662,11 +662,10 @@ and was not exercised before installation.
   `<data>/immich`) is recognized, reported, set up, updated from the CLI
   and removed as the reference does.
 - The own folder index keeps the reference SQLite schema and query
-  grammar, so a KDE-built index is searched as it is. It does not read
-  EXIF dates, cameras or GPS yet and does not download GeoNames, so new
-  rows use the file time and no place; thumbnails are the photo itself, not
-  the freedesktop cache. `PhotoSetup.qml` still describes the full
-  reference behavior.
+  grammar, so a KDE-built index is searched as it is. It now reads
+  photo dates, cameras and GPS and names places from GeoNames (see
+  "Picture generator updates and photo details" below); thumbnails are the
+  photo itself, not the freedesktop cache.
 - Office: `GET`/`POST /office` and `/office/install`, and
   `create_document`, `create_spreadsheet`, `create_presentation` and
   `open_office_file`. Suites are detected by program or Flatpak; choosing
@@ -928,3 +927,61 @@ and a picture service. Every settings and setup page matched the original
 (0.00%, history 0.26%). Home, recents, tasks and pictures differed by under
 0.5%, only in the input field's caret and focus ring. Calendar, quick
 settings and system info differed for the reasons above.
+
+## Picture generator updates and photo details · 18 December 2026
+
+- Picture generator updates (`pictures/updates.rs`, from
+  `picture_updates.py`): the daemon checks every six hours and acts at most
+  weekly (`updates.json`). When the reviewed list pins a newer
+  stable-diffusion.cpp release, an installed generator gets the new build
+  through the verified downloader. Its unit is repointed and restarted, and
+  it must make a 256-pixel test picture. Otherwise the unit goes back to the
+  old build and is restarted, and the old build is kept. After a success,
+  the old build is deleted. The model never changes. An install from before
+  `installed.json` is recorded first, without downloading. Nothing runs
+  under Local Only, without a user service manager or Happy Bot's own unit,
+  or while a picture is being made. The update runs as the `picture-update`
+  job. Picture setup, removal and the storage move refuse to start while it
+  runs, and it does not start during them. Outcomes are one line on the
+  daemon's standard error.
+- Photo details (`photos/details.rs`, `photos/boxes.rs`, from
+  `photo_details.py`): dates, GPS and cameras from EXIF in JPEG, PNG, WebP,
+  TIFF raw formats and RAF. HEIF/HEIC/AVIF, Canon CR3 and MP4/MOV/3GP are
+  also read, including Android `©xyz` and Apple QuickTime keys. Every read
+  is bounded, and a damaged file gives empty details. The new parser adds
+  no crates.
+- Place names (`photos/places.rs`, from `place_names.py`): GeoNames'
+  `cities1000.zip`, `admin1CodesASCII.txt` and `countryInfo.txt` are
+  downloaded once over HTTPS, without a proxy, under the reference size
+  limits. They are built into `features/place-names.sqlite` (0600, the
+  `photo_index` location), published only with at least 1,000 places. Under
+  Local Only, the index status carries the reference message and photos
+  are indexed without places. Photos read before the names arrived are
+  named on the next pass.
+- The index fills every reference column, so a search matches dates,
+  camera words and place words. An index this port wrote before
+  (`PRAGMA user_version` 0) is read again once. `PhotoSetup.qml`'s
+  description is now accurate.
+
+Deviations: GeoNames republishes its files daily. Like the reference, the
+download is therefore limited by size and checked for completeness instead
+of a pinned digest, unlike `downloads.rs`. Resolved addresses are not
+checked to be public as the reference's `urlopen(public=True)` does;
+HTTPS-only, no proxy and at most three redirects apply. The first update
+check of a daemon run waits ten minutes (the reference checks at once).
+`HAPPY_BOT_PICTURE_UPDATE_DELAY` shortens the wait for tests, and
+`HAPPY_BOT_GEONAMES_MIRROR` (loopback `http://` only) replaces GeoNames for
+tests. The WebP chunk walk is capped at 100,000 steps like the other walks.
+Setup's refusal during an update uses a new message.
+
+Unit tests cover every photo format from the reference builders
+(`photos/samples.rs`), damaged files, FIFOs, dates and camera names, the
+place lookup, installed-record validation and old build folders. Contract
+tests (`tests/contract/picture_updates.rs`) run an isolated daemon with a
+generator installed in the reference unit format. They cover a kept update,
+a rollback after a failed test picture and the migration of an older
+install. `tests/contract/photos.rs` serves a loopback fake GeoNames and
+indexes the reference folder, including a stale index. It covers search by
+date, place, camera, folder and kind, and Local Only. The assistant smoke
+now points place names at a closed loopback port. Real GeoNames downloads,
+a real `sd-server` update and real photos from cameras remain unverified.

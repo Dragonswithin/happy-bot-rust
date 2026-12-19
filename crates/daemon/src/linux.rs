@@ -352,6 +352,7 @@ async fn serve() -> Result<()> {
         tokio::spawn(reminders::watch(session.clone()));
         tokio::spawn(meaning::refresh(session.clone()));
         tokio::spawn(search::searxng::update_loop(session.clone()));
+        tokio::spawn(pictures::update_loop(session.clone()));
         tokio::spawn(speech::start(session.clone()));
         tokio::spawn(library::start(session.clone()));
         tokio::spawn(notices::start());

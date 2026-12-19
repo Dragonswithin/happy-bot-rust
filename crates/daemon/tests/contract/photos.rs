@@ -6,7 +6,13 @@
 //! the `x-api-key` header on every keyed request. The own Immich is covered
 //! from recognition of an existing state to removal with fake `systemctl`;
 //! no Compose program is on `PATH`, so readiness reports that.
-use super::{fakes::*, *};
+//!
+//! The own folder index reads photos built by `photo_samples` (the daemon's
+//! `photos/samples.rs`), and `HAPPY_BOT_GEONAMES_MIRROR` points the place
+//! names download at a loopback fake GeoNames, so geonames.org is never
+//! contacted.
+use super::{fakes::*, photo_samples as samples, *};
+use std::{os::unix::fs::MetadataExt, path::PathBuf};
 
 const KEY: &str = "Secret-Immich-Key";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfake";
@@ -45,7 +51,41 @@ fn fake_immich(permissions: Value) -> Server {
         }
     })
 }
+/// A fake GeoNames with the reference test's three towns among enough
+/// far-away filler rows to pass the completeness check.
+fn fake_geonames() -> Server {
+    let mut rows = vec![
+        ("Paris", 48.85341, 2.3488, "FR", "11"),
+        ("Versailles", 48.80359, 2.13424, "FR", "11"),
+        ("Monterey", 36.60024, -121.89468, "US", "CA"),
+    ];
+    for n in 0..1000 {
+        rows.push(("Filler", -80.0, f64::from(n) / 10.0 - 50.0, "AQ", "00"));
+    }
+    let cities = samples::cities(&rows);
+    Server::start(move |r| {
+        match r.path.as_str() {
+        "/countryInfo.txt" => (
+            200,
+            "text/plain",
+            b"#ISO\tISO3\tnum\tfips\tCountry\nFR\tFRA\t250\tFR\tFrance\nUS\tUSA\t840\tUS\tUnited States\n".to_vec(),
+        ),
+        "/admin1CodesASCII.txt" => (
+            200,
+            "text/plain",
+            "FR.11\tÎle-de-France\tIle-de-France\t1\nUS.CA\tCalifornia\tCalifornia\t2\n"
+                .as_bytes()
+                .to_vec(),
+        ),
+        "/cities1000.zip" => (200, "application/zip", cities.clone()),
+        _ => (404, "text/plain", vec![]),
+    }
+    })
+}
 fn launch(root: TempDir, config: Value, local: &str) -> Daemon {
+    launch_places(root, config, local, "http://127.0.0.1:9/")
+}
+fn launch_places(root: TempDir, config: Value, local: &str, places: &str) -> Daemon {
     systemctl(root.path());
     fs::write(
         root.path().join("config/happy-bot/config.json"),
@@ -53,7 +93,8 @@ fn launch(root: TempDir, config: Value, local: &str) -> Daemon {
     )
     .unwrap();
     let mut cmd = command(root.path(), "0");
-    cmd.env("HAPPY_BOT_IMMICH_ADDRESSES", local);
+    cmd.env("HAPPY_BOT_IMMICH_ADDRESSES", local)
+        .env("HAPPY_BOT_GEONAMES_MIRROR", places);
     Daemon::start_command(root, cmd)
 }
 fn saved(d: &Daemon) -> Value {
@@ -276,4 +317,179 @@ fn own_immich_is_recognized_and_removed_keeping_pictures() {
             .unwrap()
             .contains("at least 8 characters")
     );
+}
+
+/// The reference index test's folder: two EXIF photos, a video with a
+/// place, an undated scan, and files that are left out.
+fn picture_folder(root: &Path) -> PathBuf {
+    let folder = root.join("Pictures");
+    fs::create_dir_all(folder.join("2023 Paris trip")).unwrap();
+    fs::create_dir_all(folder.join(".hidden")).unwrap();
+    let canon = samples::Exif::default();
+    fs::write(
+        folder.join("2023 Paris trip/IMG_0001.jpg"),
+        samples::jpeg(&canon),
+    )
+    .unwrap();
+    let samsung = samples::Exif {
+        make: "samsung",
+        model: "Galaxy S26",
+        taken: "2026:11:13 15:29:34",
+        gps: Some((36.6002, -121.8947)),
+        ..samples::Exif::default()
+    };
+    fs::write(folder.join("IMG_0002.JPG"), samples::jpeg(&samsung)).unwrap();
+    let august = chrono::DateTime::parse_from_rfc3339("2024-08-01T12:00:00Z").unwrap();
+    fs::write(
+        folder.join("clip.mp4"),
+        samples::mp4(august.timestamp(), "+48.85+002.35/"),
+    )
+    .unwrap();
+    fs::write(folder.join("notes.txt"), "not a photo").unwrap();
+    fs::write(folder.join(".hidden/secret.jpg"), samples::jpeg(&canon)).unwrap();
+    let scan = folder.join("scan.png");
+    fs::write(&scan, b"\x89PNG\r\n\x1a\n").unwrap();
+    let may_2020 = chrono::NaiveDate::from_ymd_opt(2020, 5, 5)
+        .unwrap()
+        .and_hms_opt(12, 0, 0)
+        .unwrap()
+        .and_local_timezone(chrono::Local)
+        .unwrap();
+    let when = std::time::UNIX_EPOCH + Duration::from_secs(may_2020.timestamp() as u64);
+    fs::File::options()
+        .write(true)
+        .open(&scan)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+    folder
+}
+fn indexed(d: &Daemon) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let index = d.get("/photos")["index"].clone();
+        if index["state"] == "done" || index["state"] == "failed" {
+            return index;
+        }
+        assert!(Instant::now() < deadline, "index did not finish: {index}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+fn titles(d: &Daemon, q: &str) -> Vec<String> {
+    let hits = d.get(&format!("/photos/search?q={}", q.replace(' ', "%20")));
+    hits["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["title"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn own_index_finds_photos_by_date_place_camera_folder_and_kind() {
+    let geonames = fake_geonames();
+    let root = make_root();
+    let folder = picture_folder(root.path());
+    // An index this port wrote before reading details: same size and time,
+    // no camera. It must be read again.
+    let first = folder.join("2023 Paris trip/IMG_0001.jpg");
+    let meta = fs::metadata(&first).unwrap();
+    let stamp = meta.mtime() * 1_000_000_000 + meta.mtime_nsec();
+    let old = root.path().join("data/happy-bot/photo-index.sqlite");
+    let db = rusqlite::Connection::open(&old).unwrap();
+    db.execute_batch("CREATE TABLE photos (path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, taken TEXT, lat REAL, lon REAL, place TEXT, camera TEXT, video INTEGER, words TEXT, place_words TEXT)").unwrap();
+    db.execute(
+        "INSERT INTO photos VALUES (?1, ?2, ?3, '2001-01-01T00:00:00', NULL, NULL, '', '', 0, ' img 0001 jpg', '')",
+        rusqlite::params![first.to_str().unwrap(), meta.len() as i64, stamp],
+    )
+    .unwrap();
+    drop(db);
+    let d = launch_places(root, json!({}), "", &geonames.url);
+    d.post(
+        "/photos",
+        json!({"source":"folders","folders":[folder]}),
+        200,
+    );
+    let index = indexed(&d);
+    assert_eq!(index["state"], "done", "{index}");
+    assert_eq!(
+        index["photos"], 4,
+        "the text file and the hidden folder are left out"
+    );
+    assert_eq!(index["places"], true);
+    assert_eq!(index["message"], "");
+    assert_eq!(
+        titles(&d, "photos"),
+        ["IMG_0002.JPG", "clip.mp4", "IMG_0001.jpg", "scan.png"]
+    );
+    assert_eq!(titles(&d, "Paris 2023"), ["IMG_0001.jpg"]);
+    assert_eq!(
+        titles(&d, "paris"),
+        ["clip.mp4", "IMG_0001.jpg"],
+        "by place and by folder"
+    );
+    assert_eq!(titles(&d, "ile de france videos"), ["clip.mp4"]);
+    assert_eq!(titles(&d, "monterey"), ["IMG_0002.JPG"]);
+    assert_eq!(titles(&d, "samsung november 2026"), ["IMG_0002.JPG"]);
+    assert_eq!(titles(&d, "canon"), ["IMG_0001.jpg"]);
+    assert_eq!(
+        titles(&d, "photos from 2020"),
+        ["scan.png"],
+        "the file's own time"
+    );
+    assert_eq!(titles(&d, "trip"), ["IMG_0001.jpg"]);
+    assert!(titles(&d, "dog").is_empty());
+    let hit = d.get("/photos/search?q=monterey")["hits"][0].clone();
+    assert_eq!(hit["taken"], "2026-11-13T15:29:34");
+    assert_eq!(hit["place"], "Monterey, California, United States");
+    assert_eq!(hit["people"], json!([]));
+    assert_eq!(hit["video"], false);
+    let places = d
+        .root
+        .path()
+        .join("data/happy-bot/features/place-names.sqlite");
+    assert_eq!(
+        fs::metadata(&places).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let mut fetched = geonames.paths();
+    fetched.sort();
+    assert_eq!(
+        fetched,
+        [
+            "GET /admin1CodesASCII.txt",
+            "GET /cities1000.zip",
+            "GET /countryInfo.txt"
+        ]
+    );
+}
+
+#[test]
+fn local_only_indexes_without_place_names() {
+    let geonames = fake_geonames();
+    let root = make_root();
+    let folder = picture_folder(root.path());
+    let d = launch_places(
+        root,
+        json!({"agent":{"local_only":true}}),
+        "",
+        &geonames.url,
+    );
+    d.post(
+        "/photos",
+        json!({"source":"folders","folders":[folder]}),
+        200,
+    );
+    let index = indexed(&d);
+    assert_eq!(index["photos"], 4);
+    assert_eq!(index["places"], false);
+    assert!(
+        index["message"].as_str().unwrap().starts_with(
+            "Place names need a one-time 11 MB download from GeoNames, and Local only is on."
+        ),
+        "{index}"
+    );
+    assert!(geonames.paths().is_empty(), "nothing was downloaded");
+    assert_eq!(titles(&d, "samsung"), ["IMG_0002.JPG"]);
+    assert!(titles(&d, "monterey").is_empty());
 }

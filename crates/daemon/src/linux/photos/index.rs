@@ -1,27 +1,34 @@
 //! Happy Bot's own photo search: an index of the photos and videos in the
 //! folders the user chose, for users without Immich (reference
-//! `photo_index.py`, partly ported).
+//! `photo_index.py`).
 //!
 //! One SQLite table in `photo-index.sqlite` (the `photo_index` feature
 //! location, 0600), in the reference's exact schema, so an index built by
-//! Happy Bot KDE is searched as it is and a later full port can fill the
-//! remaining columns. This port records each file's path, size, change time,
-//! date and video flag, and the words of its folders and name. It does not
-//! read EXIF details or name places yet: `taken` is the file's modification
-//! time and `camera`, `lat`, `lon` and `place` stay empty for files it reads.
+//! Happy Bot KDE is searched as it is. Each row holds what the file says
+//! about itself (`details.rs`): when it was taken (the file's modification
+//! time when it does not say), the GPS position, the nearest town's name
+//! (`places.rs`) and the camera. Nothing looks at the pictures themselves,
+//! so a search finds photos by date, place, camera, folder and file name
+//! (`query.rs`), not by what they show. An index this port wrote before it
+//! read those details (`PRAGMA user_version` 0) has every file read again
+//! once; the version is then 1.
 //!
-//! `Indexer` owns one background thread, started on first use. A pass runs
-//! when `wake` gives the folders, and again every `RESCAN` while the daemon
-//! runs. It walks the folders (hidden entries skipped, links not followed),
-//! reads only new or changed files, and forgets files that are gone. `forget`
-//! stops a pass and deletes the index. `status` is the reference shape
-//! `{"state","photos","read","message","places"}`.
+//! `Indexer` owns one background thread at the lowest CPU priority, started
+//! on first use. A pass runs when `wake` gives the folders and whether Local
+//! Only is on, and again every `RESCAN` while the daemon runs. A pass first
+//! prepares the place names (once; a failure, or Local Only, is the status
+//! `message` and the photos are indexed without them), then walks the
+//! folders (hidden entries skipped, links not followed), reads only new or
+//! changed files, names the places of photos read before the place names
+//! arrived, and forgets files that are gone. `forget` stops a pass (and a
+//! place names download) and deletes the index. `status` is the reference
+//! shape `{"state","photos","read","message","places"}`.
 //!
 //! `search` runs read-only on the caller's thread: every date and word of
 //! the query must match, newest first. A hit's `thumbnail` is the photo's own
 //! `file://` address (the popup scales it) and "" for a video; the
 //! freedesktop thumbnail cache is not consulted yet.
-use super::query;
+use super::{details, places, query};
 use chrono::{Local, NaiveDate, TimeZone};
 use rusqlite::{Connection, OpenFlags, params_from_iter};
 use serde_json::{Value, json};
@@ -94,6 +101,8 @@ fn walk(folder: &Path, out: &mut Vec<(PathBuf, String)>, root: &Path, stop: &Ato
         }
     }
 }
+/// Index rows carry each file's own details from this version on.
+const DETAILS_VERSION: i64 = 1;
 fn connect() -> rusqlite::Result<Connection> {
     let path = database_path();
     if let Some(parent) = path.parent() {
@@ -106,6 +115,12 @@ fn connect() -> rusqlite::Result<Connection> {
     }
     for s in SCHEMA {
         db.execute(s, [])?;
+    }
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < DETAILS_VERSION {
+        // Rows written without the files' own details are read again.
+        db.execute("UPDATE photos SET stamp = -1", [])?;
+        db.execute_batch(&format!("PRAGMA user_version = {DETAILS_VERSION}"))?;
     }
     Ok(db)
 }
@@ -126,13 +141,18 @@ struct Shared {
     wake: Condvar,
     pass: Mutex<()>,
     stop: AtomicBool,
+    /// Local Only as of the last `wake`; no place names are downloaded then.
+    offline: AtomicBool,
 }
 pub(super) struct Indexer(Arc<Shared>);
 static INDEXER: OnceLock<Indexer> = OnceLock::new();
 
 pub(super) fn indexer() -> &'static Indexer {
     INDEXER.get_or_init(|| {
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Shared {
+            offline: AtomicBool::new(true),
+            ..Shared::default()
+        });
         *shared.status.lock().unwrap() =
             json!({"state":"idle","photos":count(),"read":0,"message":"","places":false});
         let worker = shared.clone();
@@ -167,8 +187,12 @@ fn run(s: &Shared) {
         }
         let _pass = s.pass.lock().unwrap();
         report(s, json!({"state":"reading","read":0,"message":""}));
+        let offline = s.offline.load(Ordering::Relaxed);
+        let note = places::prepare(offline, &s.stop, &|text| report(s, json!({"message":text})))
+            .err()
+            .unwrap_or_default();
         match index(s, &folders) {
-            Ok(Some(total)) => report(s, json!({"state":"done","photos":total})),
+            Ok(Some(total)) => report(s, json!({"state":"done","photos":total,"message":note})),
             Ok(None) => (),
             Err(e) => report(
                 s,
@@ -177,7 +201,48 @@ fn run(s: &Shared) {
         }
     }
 }
+/// One row's values after the path, size and stamp: `taken`, `lat`, `lon`,
+/// `place`, `camera`, `video`, `words` and `place_words`.
+struct Row {
+    taken: String,
+    lat: Option<f64>,
+    lon: Option<f64>,
+    place: String,
+    camera: String,
+    video: bool,
+    words: String,
+    place_words: String,
+}
+fn row(path: &Path, relative: &str, mtime: i64, places: Option<&mut places::Places>) -> Row {
+    let found = details::read(path);
+    let taken = if found.taken.is_empty() {
+        Local
+            .timestamp_opt(mtime, 0)
+            .single()
+            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string())
+            .unwrap_or_default()
+    } else {
+        found.taken
+    };
+    let place = match (places, found.lat, found.lon) {
+        (Some(p), Some(lat), Some(lon)) => p.near(lat, lon),
+        _ => String::new(),
+    };
+    let mut words = query::words_of(relative);
+    words.extend(query::words_of(&found.camera));
+    Row {
+        taken,
+        lat: found.lat,
+        lon: found.lon,
+        place_words: key(&query::words_of(&place)),
+        place,
+        camera: found.camera,
+        video: VIDEOS.contains(&extension(path).as_str()),
+        words: key(&words),
+    }
+}
 fn index(s: &Shared, folders: &[String]) -> rusqlite::Result<Option<i64>> {
+    let mut places = places::Places::open();
     let mut db = connect()?;
     let known: HashMap<String, (i64, i64)> = {
         let mut stmt = db.prepare("SELECT path, size, stamp FROM photos")?;
@@ -207,21 +272,21 @@ fn index(s: &Shared, folders: &[String]) -> rusqlite::Result<Option<i64>> {
         if known.get(&text) == Some(&(meta.size() as i64, stamp)) {
             continue;
         }
-        let taken = Local
-            .timestamp_opt(meta.mtime(), 0)
-            .single()
-            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string())
-            .unwrap_or_default();
-        let video = VIDEOS.contains(&extension(&path).as_str());
+        let r = row(&path, &relative, meta.mtime(), places.as_mut());
         tx.execute(
-            "INSERT OR REPLACE INTO photos VALUES (?1, ?2, ?3, ?4, NULL, NULL, '', '', ?5, ?6, '')",
+            "INSERT OR REPLACE INTO photos VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             rusqlite::params![
                 text,
                 meta.size() as i64,
                 stamp,
-                taken,
-                i64::from(video),
-                key(&query::words_of(&relative))
+                r.taken,
+                r.lat,
+                r.lon,
+                r.place,
+                r.camera,
+                i64::from(r.video),
+                r.words,
+                r.place_words
             ],
         )?;
         read += 1;
@@ -232,6 +297,26 @@ fn index(s: &Shared, folders: &[String]) -> rusqlite::Result<Option<i64>> {
     for gone in known.keys().filter(|p| !seen.contains(*p)) {
         tx.execute("DELETE FROM photos WHERE path = ?1", [gone])?;
     }
+    if let Some(places) = places.as_mut() {
+        // Photos read before the place names arrived.
+        let unnamed: Vec<(String, f64, f64)> = {
+            let mut stmt = tx.prepare(
+                "SELECT path, lat, lon FROM photos WHERE lat IS NOT NULL AND lon IS NOT NULL AND place = ''",
+            )?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .flatten()
+                .collect()
+        };
+        for (path, lat, lon) in unnamed {
+            let place = places.near(lat, lon);
+            if !place.is_empty() {
+                tx.execute(
+                    "UPDATE photos SET place = ?1, place_words = ?2 WHERE path = ?3",
+                    rusqlite::params![place, key(&query::words_of(&place)), path],
+                )?;
+            }
+        }
+    }
     tx.commit()?;
     report(s, json!({"read":read}));
     db.query_row("SELECT COUNT(*) FROM photos", [], |r| r.get(0))
@@ -239,10 +324,17 @@ fn index(s: &Shared, folders: &[String]) -> rusqlite::Result<Option<i64>> {
 }
 impl Indexer {
     pub fn status(&self) -> Value {
-        self.0.status.lock().unwrap().clone()
+        let mut v = self.0.status.lock().unwrap().clone();
+        v["places"] = places::ready().into();
+        v
     }
-    /// Read `folders` again soon.
-    pub fn wake(&self, folders: Vec<String>) {
+    /// Whether Local Only is on, for the next pass.
+    pub fn offline(&self, offline: bool) {
+        self.0.offline.store(offline, Ordering::Relaxed);
+    }
+    /// Read `folders` again soon; `offline` is Local Only.
+    pub fn wake(&self, folders: Vec<String>, offline: bool) {
+        self.0.offline.store(offline, Ordering::Relaxed);
         *self.0.folders.lock().unwrap() = Some(folders);
         self.0.wake.notify_one();
     }

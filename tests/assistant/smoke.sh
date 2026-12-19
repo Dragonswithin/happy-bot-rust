@@ -111,6 +111,8 @@ export XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_DIRS=/us
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 export HAPPY_BOT_CLIENT="$bin/happy-bot" PATH="$tmp/bin:$bin:$PATH"
 export HAPPY_BOT_KIWIX_BASE=http://127.0.0.1:9/zim
+# Place names for the own photo index come from a closed loopback port, never GeoNames.
+export HAPPY_BOT_GEONAMES_MIRROR=http://127.0.0.1:9/
 unset HAPPY_BOT_DAEMON_URL DBUS_SESSION_BUS_ADDRESS WAYLAND_SOCKET SWAYSOCK
 cp "$root/tests/assistant"/tst_*.qml "$tmp/qml/"
 package="$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents"

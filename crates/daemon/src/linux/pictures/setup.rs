@@ -6,7 +6,9 @@
 //! `local::readiness` offers, Local Only and the session's user service
 //! manager, then runs one background `pictures` job. The job conflicts with
 //! the `storage` move (which pauses and repoints this unit under
-//! `managed::PICTURE_LOCK`), so a move never sees a half-written unit. The
+//! `managed::PICTURE_LOCK`), so a move never sees a half-written unit, and
+//! with the weekly `picture-update` job (`updates.rs`). `write_unit`,
+//! `wait_ready` and `test_picture` are shared with that update. The
 //! worker downloads what is missing, writes `happy-bot-pictures.service`
 //! (keeping an existing unit's port), starts it, waits up to a minute for
 //! `/v1/models` to answer with the key, records `installed.json`, optionally
@@ -14,10 +16,10 @@
 //! shows "Make a picture" on the start screen. A failure leaves finished
 //! downloads for a retry and stops a unit this job started.
 //!
-//! `remove` stops and disables the unit, deletes it and, when asked, the
+//! `remove` waits for neither job to run, then stops and disables the unit, deletes it and, when asked, the
 //! downloads folder. A unit without the `X-HappyBot=yes` marker or owned by
 //! someone else is never touched.
-use super::{catalog, kept, local, show_start_button, unit};
+use super::{catalog, kept, local, show_start_button, unit, updates};
 use crate::linux::{
     Session,
     api::{Fault, Result},
@@ -30,7 +32,7 @@ use std::{fs, net::TcpListener, path::Path, sync::Arc, time::Duration};
 
 pub(super) const TEST_PROMPT: &str =
     "A friendly little robot waving hello in a sunny meadow, bright colours, simple cartoon style";
-const JOB: &str = "pictures";
+pub(super) const JOB: &str = "pictures";
 
 fn setup_error(message: impl Into<String>) -> Fault {
     Fault::invalid(message)
@@ -60,7 +62,12 @@ fn free_port() -> Result<u16> {
         .map_err(|_| Fault::failed("Could not reserve a local port."))
 }
 /// Write the unit for this build and model; true when it changed.
-async fn write_unit(location: &Path, release: &str, kind: &str, entry: &Value) -> Result<bool> {
+pub(super) async fn write_unit(
+    location: &Path,
+    release: &str,
+    kind: &str,
+    entry: &Value,
+) -> Result<bool> {
     let path = managed::dir().join(managed::PICTURES);
     let existing = managed::unit(managed::PICTURES);
     if existing.is_none() && (path.exists() || path.is_symlink()) {
@@ -95,7 +102,7 @@ async fn write_unit(location: &Path, release: &str, kind: &str, entry: &Value) -
     Ok(true)
 }
 /// The running server's address once it answers with its key.
-async fn wait_ready(location: &Path) -> Result<String> {
+pub(super) async fn wait_ready(location: &Path) -> Result<String> {
     let port = managed::unit(managed::PICTURES)
         .as_deref()
         .and_then(unit::server)
@@ -111,7 +118,7 @@ async fn wait_ready(location: &Path) -> Result<String> {
     Ok(endpoint)
 }
 /// One small picture from the running server.
-async fn test_picture(endpoint: &str, key: &str, side: u32) -> Result<Vec<u8>> {
+pub(super) async fn test_picture(endpoint: &str, key: &str, side: u32) -> Result<Vec<u8>> {
     let fail = |why: &str| {
         setup_error(format!(
             "The picture generator started but could not make a test picture: {why}"
@@ -237,6 +244,11 @@ pub(super) async fn start(s: Arc<Session>, model: String, test: bool) -> Result 
             "The picture generator is already being set up.",
         ));
     }
+    if s.jobs.busy(&[updates::JOB]) {
+        return Err(setup_error(
+            "The picture generator is being updated. Try again in a few minutes.",
+        ));
+    }
     if s.jobs.busy(&["storage"]) {
         return Err(setup_error(
             "Wait for the storage move to finish before starting this download.",
@@ -251,7 +263,7 @@ pub(super) async fn start(s: Arc<Session>, model: String, test: bool) -> Result 
         .jobs
         .start(
             JOB,
-            &["storage"],
+            &["storage", updates::JOB],
             json!({"model":model,"message":"Preparing","completed":0,"total":0}),
         )
         .map_err(|_| {
@@ -281,7 +293,7 @@ pub(super) fn status(s: &Session) -> Value {
 }
 /// Stop and delete the unit; with `downloads`, also the generator's folder.
 pub(super) async fn remove(s: &Session, downloads: bool) -> Result<()> {
-    if s.jobs.busy(&[JOB, "storage"]) {
+    if s.jobs.busy(&[JOB, "storage", updates::JOB]) {
         return Err(setup_error(
             "Wait for the current setup or move to finish first.",
         ));

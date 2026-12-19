@@ -4,7 +4,8 @@
 //!
 //! Two sources share the `photos` settings section: the user's Immich
 //! (`immich`, connected here or set up by `service`) and Happy Bot's own
-//! folder index (`index`). Routes:
+//! folder index (`index`, reading each file's own details with `details`
+//! and `boxes` and naming places with `places`). Routes:
 //! - `GET /photos`: the settings without the key (`has_key`), an Immich found
 //!   on this computer when photo search is off (`found`), the own Immich
 //!   (`immich`), whether it could run here (`readiness`), its setup job
@@ -26,9 +27,14 @@
 //! own server (photo details stay private) and only while photo search is
 //! on. Its thumbnails stay in the daemon (`RECENT`) and reach only the
 //! user's screen in the result card.
+mod boxes;
+mod details;
 mod immich;
 mod index;
+mod places;
 mod query;
+#[cfg(test)]
+mod samples;
 mod service;
 mod update;
 
@@ -52,13 +58,18 @@ static RECENT: Mutex<VecDeque<Value>> = Mutex::new(VecDeque::new());
 static PRIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Start the first pass of this daemon run over the chosen folders, like
-/// the reference does at daemon start; later passes follow `RESCAN`.
-fn prime(p: &Photos) {
-    if p.enabled
-        && p.source == "folders"
-        && !PRIMED.swap(true, std::sync::atomic::Ordering::Relaxed)
-    {
-        index::indexer().wake(p.folders.clone());
+/// the reference does at daemon start; later passes follow `RESCAN`. Also
+/// keeps the indexer's view of Local Only current, so a later pass never
+/// downloads place names after it was turned on.
+fn prime(c: &Config) {
+    let p = &c.photos;
+    if !(p.enabled && p.source == "folders") {
+        return;
+    }
+    if PRIMED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        index::indexer().offline(c.agent.local_only);
+    } else {
+        index::indexer().wake(p.folders.clone(), c.agent.local_only);
     }
 }
 
@@ -104,7 +115,7 @@ fn setup_job(s: &Session) -> Value {
 async fn status(s: &Session) -> Result {
     let settings = s.settings();
     let p = &settings.value.photos;
-    prime(p);
+    prime(&settings.value);
     let mut found = Value::Null;
     if !p.enabled
         && let Some(mut local) = immich::find_local().await
@@ -149,7 +160,11 @@ fn use_folders(s: &Session, r: &Input) -> Result<()> {
     photos["folders"] = json!(folders);
     save(s, photos)?;
     PRIMED.store(true, std::sync::atomic::Ordering::Relaxed);
-    index::indexer().wake(s.settings().value.photos.folders.clone());
+    let settings = s.settings();
+    index::indexer().wake(
+        settings.value.photos.folders.clone(),
+        settings.value.agent.local_only,
+    );
     Ok(())
 }
 async fn save_immich(s: &Session, r: &Input) -> Result<()> {
@@ -280,7 +295,7 @@ async fn search(c: &Config, text: &str, limit: usize, thumbnails: bool) -> Resul
         return Ok(vec![]);
     }
     if p.source == "folders" {
-        prime(p);
+        prime(c);
         let today = chrono::Local::now().date_naive();
         let text: String = text.chars().take(300).collect();
         return super::api::blocking(move || Ok(index::search(&text, limit, today))).await;
