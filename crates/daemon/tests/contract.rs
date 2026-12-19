@@ -1075,6 +1075,8 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
     assert_eq!(fs::read(&path).unwrap(), br#"{"history_days":0}"#);
 }
 
+#[path = "contract/speech.rs"]
+mod speech;
 #[path = "contract/storage.rs"]
 mod storage;
 #[path = "contract/turns.rs"]

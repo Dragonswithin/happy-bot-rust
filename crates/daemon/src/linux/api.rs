@@ -160,6 +160,22 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         }
         ("POST", "/sound/preview" | "/sound/play") => super::sounds::route(&s, &r).await,
         ("POST", "/ask") => return super::assistant::ask(s, r),
+        ("GET", "/speech/catalog" | "/speech/status" | "/speech/voices" | "/voice/hands-free")
+        | (
+            "POST",
+            "/speech/piper-voices"
+            | "/speech/read"
+            | "/speech/sample"
+            | "/speech/setup"
+            | "/speech/stop"
+            | "/voice/check"
+            | "/voice/find"
+            | "/voice/listen"
+            | "/voice/prepare"
+            | "/voice/stop"
+            | "/voice/hands-free"
+            | "/voice/hands-free/stop",
+        ) => return super::speech::route(s, r).await,
         ("POST", "/approve") => s.gate.resolve(&r),
         ("POST", "/attachments/preview") => super::attachments::load(&s, &r.body["paths"])
             .await

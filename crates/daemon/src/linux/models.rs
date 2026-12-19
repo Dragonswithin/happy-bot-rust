@@ -202,7 +202,7 @@ async fn probe(c: &Config, r: &Input, own: bool) -> Result {
     }
     Err(failure.unwrap_or_else(|| Fault::failed("No model service answered.")))
 }
-async fn discover(c: &Config) -> Result {
+pub(super) async fn discover(c: &Config) -> Result {
     let mut roots: BTreeSet<String> = [11434, 1234, 8080, 8000, 5001, 1337]
         .into_iter()
         .map(|p| format!("http://127.0.0.1:{p}"))

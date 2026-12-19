@@ -6,7 +6,8 @@
 //! the trimmed bearer in constant time. JSON replies have an explicit byte length and
 //! no-store caching. Axum serves independent connections while blocking discovery runs on
 //! Tokio's blocking pool. Startup errors propagate to main. On SIGTERM or Ctrl-C the server
-//! drains requests, then drops the runtime guard to remove matching files owned by this run.
+//! drains requests, stops reading aloud, listening and the wake word listener (`speech::close`),
+//! then drops the runtime guard to remove matching files owned by this run.
 mod accounting;
 mod actions;
 mod answers;
@@ -40,6 +41,7 @@ mod reminders;
 mod runner;
 mod search;
 mod sounds;
+mod speech;
 mod storage;
 mod store;
 mod system;
@@ -326,6 +328,7 @@ async fn serve() -> Result<()> {
         session.monitor.icon.start();
         tokio::spawn(reminders::watch(session.clone()));
         tokio::spawn(meaning::refresh(session.clone()));
+        tokio::spawn(speech::start(session.clone()));
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));
@@ -347,6 +350,7 @@ async fn serve() -> Result<()> {
         _=interrupt.recv()=>{}
     }
     let _ = stop.send(());
+    tokio::task::spawn_blocking(speech::close).await?;
     if let Ok(result) = timeout(Duration::from_millis(500), server).await {
         result?;
     }

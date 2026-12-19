@@ -433,7 +433,7 @@ pub(super) async fn options(s: &Session, request_refresh: bool, force: bool) -> 
    let base=memory>=rule["ram_mib"].as_f64().unwrap_or(1024.)*1048576.&&threads>=rule["threads"].as_u64().unwrap_or(4)&&space.is_none_or(|n|n>=rule["disk_mib"].as_f64().unwrap_or(300.)*1048576.);
    let extra=json!({"ok":true,"threads":threads,"available_gib":gib(memory),"disk_free_gib":space.map(gib),
      "ollama":binary,"ollama_supported":supported,"engine_download_gb":(bytes as f64/1e8).round()/10.,
-     "whisper_cli":platform::files::program("whisper-cli").is_some(),"speech_model":if base{"base"}else{"tiny"},"speech_tight":memory<GIB/2.,
+     "whisper_cli":super::super::speech::local_dictation(),"speech_model":if base{"base"}else{"tiny"},"speech_tight":memory<GIB/2.,
      "amd_engine":gpu.amd,"gpu_name":gpu.name,"gpu_count":gpu.count,"gpu_shared":gpu.shared_total,"gpu_free_gib":gib(gpu.free),"shared_budget":gpu.shared,"gpu_budget_gib":gib(gpu.available),
      "catalog_checked":state["checked_at"],"catalog_source":state["source"],"catalog_failed":state["update_failed"]==true,"catalog_due":due(&state)});
    out.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
