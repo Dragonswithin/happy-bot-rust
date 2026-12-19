@@ -1,0 +1,11 @@
+# Workspace build environment shared by every cargo invocation in this checkout.
+#
+# aws-lc-sys (the rustls crypto backend) auto-detects a system AWS-LC through
+# pkg-config and links it dynamically when one is installed. AWS-LC has no stable
+# ABI: a distribution update of libcrypto-awslc then breaks every installed
+# Happy Bot binary with "undefined symbol" at startup. Always compile the pinned
+# AWS-LC from source and link it statically. Valid values: "0" (build from
+# source, required here), "1" (require a system copy). See
+# docs/ARCHITECTURE.md#desktop-prototype-and-integration-tests.
+[env]
+AWS_LC_SYS_USE_SYSTEM = "0"

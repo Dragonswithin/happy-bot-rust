@@ -19,7 +19,8 @@ for file in "$tmp/rust/images/happy-bot.svg" "$tmp/rust/images/"{actions,robots}
 done
 printf '%s\n' '{"ui":{"floating_docked":true,"floating_x":24,"floating_y":100,"robot_style":"rivet"}}' > "$tmp/config/happy-bot/config.json"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state"
-export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+# Exercise the checkout's client, never an installed happy-bot found on PATH.
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software HAPPY_BOT_CLIENT="$bin/happy-bot"
 env -u DBUS_SESSION_BUS_ADDRESS "$kde/scripts/test_session.sh" bash -eu -o pipefail -c '
     "$1/happy-bot-daemon" --foreground --port 0 &
     daemon=$!

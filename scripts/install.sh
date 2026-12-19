@@ -94,6 +94,13 @@ else
     mkdir "$stage/app"
     cp -R "$build/desktop/." "$stage/app/"
     install -m 0755 "$build/happy-bot" "$build/happy-bot-daemon" "$stage/app/bin/"
+    # A distribution update of a dynamically linked AWS-LC breaks the binaries
+    # (no stable ABI). .cargo/config.toml forces the static source build.
+    for file in "$stage/app/bin/"{happy-bot,happy-bot-daemon}; do
+        if ldd "$file" 2>/dev/null | grep -q 'libcrypto-awslc'; then
+            fail "$file links the system AWS-LC. Rebuild from the checkout."
+        fi
+    done
     for file in App.qml HappyBot/Bridge/{qmldir,libhappybotbridge.so} Native/Theme.qml; do
         [[ -r "$stage/app/$package/contents/portable/$file" ]] || fail "Portable UI missing $file"
     done
