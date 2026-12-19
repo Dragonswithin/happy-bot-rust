@@ -7,7 +7,9 @@
 //! Flatpak is listed by `flatpak list` (bounded to `FLATPAK_SECONDS`).
 //! Nothing here changes the system; `install_command` only returns the
 //! fixed per-user command that `install` runs in a terminal the user
-//! watches. The Craft command lines are probed with `--version`.
+//! watches. The Craft command lines are probed with `--version` on every
+//! use (the reference caches them per process); `craft_commands` hands them
+//! to the office tools, which make files with them (`craft`).
 use super::super::process;
 use serde_json::{Value, json};
 use tokio::process::Command;
@@ -340,14 +342,18 @@ pub(super) async fn craft_servers(flatpaks: &[String]) -> serde_json::Map<String
     }
     found
 }
-/// Whether every Craft command line runs (Happy Bot can work inside them).
-pub(super) async fn craft_available(flatpaks: &[String]) -> bool {
+/// Every Craft command line, in `KINDS` order, when all of them run (Happy
+/// Bot can work inside the suite); none otherwise (reference `available`).
+pub(super) async fn craft_commands(flatpaks: &[String]) -> Option<[Vec<String>; 3]> {
+    let mut found = vec![];
     for app in CRAFT_APPS {
-        if cli(app, flatpaks).await.is_none() {
-            return false;
-        }
+        found.push(cli(app, flatpaks).await?);
     }
-    true
+    found.try_into().ok()
+}
+/// Whether every Craft command line runs.
+pub(super) async fn craft_available(flatpaks: &[String]) -> bool {
+    craft_commands(flatpaks).await.is_some()
 }
 /// Whether a tool server is one `craft_servers` added.
 pub(super) fn is_craft_server(name: &str, entry: &Value) -> bool {

@@ -4,6 +4,10 @@
 //! The install runs the reference terminal script through `bash`; the fake
 //! `flatpak install` only logs. Files are written into a temporary
 //! Documents folder and read back as zips; `xdg-open` is a logging fake.
+//! With the Craft suite chosen, fake `<app>-cli` programs record the
+//! arguments and inputs they receive and save a marker file, or fail, so
+//! the Craft makers and the fallback to Happy Bot's own writer are checked
+//! without running a real office suite.
 use super::{fakes::*, *};
 
 fn launch(root: TempDir, config: Value) -> Daemon {
@@ -189,4 +193,132 @@ fn file_tools_write_documents_spreadsheets_and_slides() {
         json!({"name":"open_office_file","arguments":{"path":png}}),
         200,
     );
+}
+
+/// A fake `<app>-cli`: `--version` succeeds; a run records its arguments
+/// (one per line) and the CSV or Markdown input it was given under the test
+/// root, then saves "made by <app>" where `--out`/`--save` (or `convert`'s
+/// last argument) points. `fail` makes it print to stderr and exit 3.
+fn craft_cli(root: &Path, app: &str, fail: bool) {
+    let r = root.display();
+    let run = if fail {
+        "echo 'the deck is broken' >&2\nexit 3".to_owned()
+    } else {
+        format!(
+            "out=''; prev=''\nfor a; do if [ \"$prev\" = --out ] || [ \"$prev\" = --save ]; then out=\"$a\"; fi; prev=\"$a\"; done\n[ -z \"$out\" ] && out=\"$a\"\n/usr/bin/cp \"${{out%/*}}\"/table.csv \"${{out%/*}}\"/document.md '{r}/' 2>/dev/null\nprintf 'made by {app}' > \"$out\""
+        )
+    };
+    program(
+        root,
+        &format!("{app}-cli"),
+        &format!(
+            "if [ \"$1\" = --version ]; then exit 0; fi\nprintf '%s\\n' \"$@\" > '{r}/{app}.args'\n{run}"
+        ),
+    );
+}
+
+#[test]
+fn craft_suite_makes_files_with_its_command_lines() {
+    let root = make_root();
+    let docs = root.path().join("Docs");
+    fs::create_dir(&docs).unwrap();
+    let png = root.path().join("pic.png");
+    let mut data = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    data.extend_from_slice(&[0, 0, 0, 200, 0, 0, 0, 100]);
+    fs::write(&png, &data).unwrap();
+    let d = launch(
+        root,
+        json!({"agent":{"serve_tools":true},"folders":{"Documents":docs},"office":{"suite":"craft"}}),
+    );
+    let r = d.root.path();
+    for app in ["wordcraft", "gridcraft"] {
+        craft_cli(r, app, false);
+    }
+    craft_cli(r, "deckcraft", true);
+    let args = |app: &str| fs::read_to_string(r.join(format!("{app}.args"))).unwrap();
+
+    let sheet = d.post("/tools/run", json!({"name":"create_spreadsheet","arguments":{"title":"Costs","sheet":"Bob's","rows":[["Item","Amount"],["Tent, big",120]],"chart":{"type":"column","title":"Spend"}}}), 200);
+    assert_eq!(sheet["succeeded"], true, "{sheet}");
+    let file = docs.join("Costs.xlsx");
+    assert_eq!(
+        sheet["text"],
+        format!("Created {}. Asked GridCraft to open it.", file.display())
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "made by gridcraft");
+    let lines: Vec<String> = args("gridcraft").lines().map(str::to_owned).collect();
+    assert_eq!(lines[0], "run");
+    assert!(
+        lines[2].starts_with("data.fromTextCsv={\"path\": \"/")
+            && lines[2].ends_with("/table.csv\", \"sheet\": \"Bob's\"}"),
+        "{lines:?}"
+    );
+    assert_eq!(
+        &lines[3..6],
+        ["--cmd", "home.deleteSheet={\"sheet\": \"Sheet1\"}", "--cmd"]
+    );
+    assert_eq!(
+        lines[6],
+        "insert.chart={\"range\": \"'Bob''s'!A1:B2\", \"type\": \"column\", \"title\": \"Spend\", \"at\": \"D2\"}"
+    );
+    assert_eq!(lines[7], "--out");
+    assert!(
+        lines[8].ends_with("/Costs.xlsx") && !lines[8].starts_with(docs.to_str().unwrap()),
+        "saved in the private folder first"
+    );
+    assert_eq!(
+        fs::read_to_string(r.join("table.csv")).unwrap(),
+        "Item,Amount\r\n\"Tent, big\",120\r\n"
+    );
+    let work = Path::new(&lines[8]).parent().unwrap().to_owned();
+    assert!(!work.exists(), "the private folder is removed");
+
+    let doc = d.post("/tools/run", json!({"name":"create_document","arguments":{"title":"Plan","text":"# Plan\n- pack","open":false}}), 200);
+    assert_eq!(
+        doc["text"],
+        format!("Created {}.", docs.join("Plan.docx").display())
+    );
+    let lines: Vec<String> = args("wordcraft").lines().map(str::to_owned).collect();
+    assert_eq!(lines[0], "convert");
+    assert!(
+        lines[1].ends_with("/document.md") && lines[2].ends_with("/Plan.docx"),
+        "{lines:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(r.join("document.md")).unwrap(),
+        "# Plan\n- pack"
+    );
+
+    // DeckCraft fails: Happy Bot writes the presentation itself and says so.
+    let deck = d.post("/tools/run", json!({"name":"create_presentation","arguments":{"title":"Deck","slides":[{"title":"Hi","points":["a"]},{"title":"Pic","points":["b"],"picture":png}],"open":false}}), 200);
+    let file = docs.join("Deck.pptx");
+    assert_eq!(
+        deck["text"],
+        format!(
+            "Created {}. (DeckCraft failed: the deck is broken; Happy Bot wrote the file itself.)",
+            file.display()
+        )
+    );
+    assert!(part(&file, "ppt/slides/slide2.xml").contains("Pic"));
+    let lines = args("deckcraft");
+    assert!(
+        lines.contains("slide.new={\"layout\": \"title\", \"title\": \"Hi\", \"body\": \"a\"}"),
+        "{lines}"
+    );
+    assert!(lines.contains("insert.textBox={\"rect\": [54, 126, 420, 360], \"text\": \"• b\"}"));
+    assert!(lines.contains(&format!(
+        "insert.picture={{\"path\": \"{}\", \"rect\": [500, 204, 406, 203]}}",
+        png.display()
+    )));
+    assert!(lines.contains("slide.delete={\"index\": 0}\n--save\n"));
+
+    // Without every Craft command line, Happy Bot writes files itself, quietly.
+    fs::remove_file(r.join("bin/deckcraft-cli")).unwrap();
+    fs::remove_file(r.join("gridcraft.args")).unwrap();
+    let own = d.post("/tools/run", json!({"name":"create_spreadsheet","arguments":{"title":"Own","rows":[["a"]],"open":false}}), 200);
+    assert_eq!(
+        own["text"],
+        format!("Created {}.", docs.join("Own.xlsx").display())
+    );
+    assert!(part(&docs.join("Own.xlsx"), "xl/worksheets/sheet1.xml").contains(">a<"));
+    assert!(!r.join("gridcraft.args").exists());
 }

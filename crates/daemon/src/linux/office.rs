@@ -18,10 +18,11 @@
 //! (`documents::destination`). Each new file is saved atomically and
 //! recorded for undo (`documents::commit`, kind `file_created`). The file
 //! then opens in the chosen suite or with `xdg-open`; the receipt says which
-//! was asked. Happy Bot writes the file itself for every suite. The Craft
-//! command-line makers of the reference are not ported, so with the Craft
-//! suite the file is Happy Bot's own Office Open XML, which the Craft apps
-//! open.
+//! was asked. With the Craft suite chosen and all three of its command lines
+//! running, the Craft app makes the file (`craft`); if it fails, Happy Bot
+//! writes the file itself and the receipt says so, as for every other suite
+//! (`files`, `document`, `slides`).
+mod craft;
 mod document;
 mod files;
 mod install;
@@ -265,7 +266,9 @@ fn picture_problem(path: &Path) -> Result<Option<String>> {
             .then(|| "is not a PNG, JPEG or GIF picture".into()),
     )
 }
-async fn slide_picture(c: &Config, wanted: &str) -> Result<Option<Vec<u8>>> {
+/// A slide's picture: its bytes and, when it is a file on this computer,
+/// that file (the Craft app inserts it from there).
+async fn slide_picture(c: &Config, wanted: &str) -> Result<Option<(Vec<u8>, Option<String>)>> {
     let wanted = wanted.trim();
     if wanted.is_empty() {
         return Ok(None);
@@ -281,7 +284,7 @@ async fn slide_picture(c: &Config, wanted: &str) -> Result<Option<Vec<u8>>> {
         if let Some(problem) = picture_problem(path)? {
             return Err(Fault::invalid(format!("slide picture {wanted} {problem}")));
         }
-        return read(path).map(Some);
+        return read(path).map(|d| Some((d, Some(wanted.to_owned()))));
     }
     let hit = super::photos::remembered(wanted).ok_or_else(|| {
         Fault::invalid(format!(
@@ -292,7 +295,7 @@ async fn slide_picture(c: &Config, wanted: &str) -> Result<Option<Vec<u8>>> {
     if Path::new(local).is_absolute()
         && picture_problem(Path::new(local)).is_ok_and(|p| p.is_none())
     {
-        return read(Path::new(local)).map(Some);
+        return read(Path::new(local)).map(|d| Some((d, Some(local.to_owned()))));
     }
     let title = hit["title"]
         .as_str()
@@ -309,7 +312,7 @@ async fn slide_picture(c: &Config, wanted: &str) -> Result<Option<Vec<u8>>> {
             "the photo {title} is not a PNG, JPEG or GIF picture"
         )));
     }
-    Ok(Some(data))
+    Ok(Some((data, None)))
 }
 fn save_new(tool: &str, path: &Path, bytes: &[u8]) -> Result<()> {
     let _lock = documents::EDIT.lock().map_err(|_| store::storage())?;
@@ -319,6 +322,65 @@ fn save_new(tool: &str, path: &Path, bytes: &[u8]) -> Result<()> {
         bytes,
         Some((tool, &format!("Created {}", path.display()))),
     )
+}
+/// One office tool's checked input.
+enum Made {
+    Sheet(String, Vec<Vec<files::Cell>>, Value),
+    Document(String),
+    /// The slides and each picture's original file, when it has one.
+    Deck(Vec<slides::Slide>, Vec<Option<String>>),
+}
+/// The new file's bytes and the receipt's note: made by the Craft app when
+/// the Craft suite is chosen and runs, else (or when it fails, said in the
+/// note) by Happy Bot's own writer (reference `_make`).
+async fn make(c: &Config, kind: &str, path: &Path, job: &Made) -> Result<(Vec<u8>, String)> {
+    let mut note = String::new();
+    if c.office.suite == "craft"
+        && let Some(commands) = suites::craft_commands(&suites::flatpaks().await).await
+    {
+        let index = suites::kind_index(kind).unwrap_or_default();
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let craft_job = match job {
+            Made::Sheet(sheet, rows, chart) => craft::Job::Spreadsheet {
+                sheet,
+                rows,
+                // `chart or None`: an empty object asks for no chart.
+                chart: chart.as_object().filter(|o| !o.is_empty()).map(|_| {
+                    let title = match &chart["title"] {
+                        Value::Null | Value::Bool(false) => None,
+                        Value::String(t) if t.is_empty() => None,
+                        Value::String(t) => Some(t.clone()),
+                        other => Some(other.to_string()),
+                    };
+                    (
+                        chart["type"]
+                            .as_str()
+                            .filter(|t| !t.is_empty())
+                            .unwrap_or("line"),
+                        title,
+                    )
+                }),
+            },
+            Made::Document(text) => craft::Job::Document(text),
+            Made::Deck(list, sources) => craft::Job::Presentation(list, sources),
+        };
+        match craft::make(&commands[index], &file_name, craft_job).await {
+            Ok(bytes) => return Ok((bytes, note)),
+            Err(e) => {
+                let app = suites::SUITES[0].apps[index].name;
+                note = format!(" ({app} failed: {e}; Happy Bot wrote the file itself.)");
+            }
+        }
+    }
+    let bytes = match job {
+        Made::Sheet(sheet, rows, chart) => files::xlsx(sheet, rows, chart)?,
+        Made::Document(text) => document::docx(text)?,
+        Made::Deck(list, _) => slides::pptx(list)?,
+    };
+    Ok((bytes, note))
 }
 /// Run one office tool; the receipt text.
 pub(super) async fn run(s: &Session, workspace: &str, name: &str, a: &Value) -> Result<String> {
@@ -336,7 +398,7 @@ pub(super) async fn run(s: &Session, workspace: &str, name: &str, a: &Value) -> 
         })?;
         return Ok(format!("{}:{}", path.display(), open(c, &path, kind).await));
     }
-    let (kind, extension, bytes) = match name {
+    let (kind, extension, job) = match name {
         "create_spreadsheet" => {
             let rows = files::checked_rows(&a["rows"])?;
             let chart = &a["chart"];
@@ -353,14 +415,19 @@ pub(super) async fn run(s: &Session, workspace: &str, name: &str, a: &Value) -> 
                 .as_str()
                 .or(a["title"].as_str())
                 .unwrap_or("Sheet1");
-            ("spreadsheets", ".xlsx", files::xlsx(sheet, &rows, chart)?)
+            let sheet = files::sheet_name(sheet);
+            (
+                "spreadsheets",
+                ".xlsx",
+                Made::Sheet(sheet, rows, chart.clone()),
+            )
         }
         "create_document" => {
             let text = a["text"].as_str().unwrap_or_default();
             if text.trim().is_empty() {
                 return Err(Fault::invalid("the document needs some text"));
             }
-            ("documents", ".docx", document::docx(text)?)
+            ("documents", ".docx", Made::Document(text.to_owned()))
         }
         _ => {
             let list = a["slides"]
@@ -371,7 +438,7 @@ pub(super) async fn run(s: &Session, workspace: &str, name: &str, a: &Value) -> 
                         "slides must be a list of {\"title\", \"points\": [...], \"picture\"}",
                     )
                 })?;
-            let mut made = vec![];
+            let (mut made, mut sources) = (vec![], vec![]);
             for slide in list {
                 let points = match &slide["points"] {
                     Value::Null => vec![],
@@ -381,17 +448,21 @@ pub(super) async fn run(s: &Session, workspace: &str, name: &str, a: &Value) -> 
                         .collect(),
                     _ => return Err(Fault::invalid("each slide's points must be a list of text")),
                 };
+                let picture =
+                    slide_picture(c, slide["picture"].as_str().unwrap_or_default()).await?;
+                let (picture, source) = picture.map_or((None, None), |(d, s)| (Some(d), s));
+                sources.push(source);
                 made.push(slides::Slide {
                     title: slide["title"].as_str().unwrap_or_default().into(),
                     points,
-                    picture: slide_picture(c, slide["picture"].as_str().unwrap_or_default())
-                        .await?,
+                    picture,
                 });
             }
-            ("presentations", ".pptx", slides::pptx(&made)?)
+            ("presentations", ".pptx", Made::Deck(made, sources))
         }
     };
     let path = target(c, workspace, a, extension)?;
+    let (bytes, note) = make(c, kind, &path, &job).await?;
     let (tool, file) = (name.to_owned(), path.clone());
     super::api::blocking(move || save_new(&tool, &file, &bytes)).await?;
     let opened = if a["open"] == false {
@@ -399,5 +470,5 @@ pub(super) async fn run(s: &Session, workspace: &str, name: &str, a: &Value) -> 
     } else {
         open(c, &path, kind).await
     };
-    Ok(format!("Created {}.{opened}", path.display()))
+    Ok(format!("Created {}.{note}{opened}", path.display()))
 }
