@@ -1077,6 +1077,8 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
 
 #[path = "contract/storage.rs"]
 mod storage;
+#[path = "contract/system_tools.rs"]
+mod system_tools;
 #[path = "contract/turns.rs"]
 mod turns;
 
