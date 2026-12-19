@@ -27,6 +27,30 @@ case "$1" in
 esac
 FIXTURE
 chmod +x "$tmp/bin/wpctl"
+# The clipboard and wallpaper programs tst_Pictures.qml reaches through the
+# daemon, recording instead of changing the desktop.
+cat > "$tmp/bin/wl-copy" <<'FIXTURE'
+#!/bin/sh
+cat > "$HOME/clipboard"
+FIXTURE
+cat > "$tmp/bin/plasma-apply-wallpaperimage" <<'FIXTURE'
+#!/bin/sh
+echo "$1" > "$HOME/wallpaper"
+FIXTURE
+cat > "$tmp/bin/qdbus6" <<'FIXTURE'
+#!/bin/sh
+case "$3" in
+    org.kde.PlasmaShell.evaluateScript)
+        if test -e "$HOME/wallpaper"; then
+            read -r shown < "$HOME/wallpaper"
+            printf '{"plugin":"org.kde.image","image":"%s","folders":"","interval":""}\n' "$shown"
+        else
+            echo '{}'
+        fi ;;
+    *) exit 1 ;;
+esac
+FIXTURE
+chmod +x "$tmp/bin/wl-copy" "$tmp/bin/plasma-apply-wallpaperimage" "$tmp/bin/qdbus6"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
 export XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_DIRS=/usr/share
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
@@ -45,6 +69,8 @@ cd "$tmp"
     happy-bot-daemon --foreground --port 0 & daemon=$!
     for ((i=0;i<150;i++));do [[ -s "$XDG_RUNTIME_DIR/happy-bot/daemon.json" ]] && break;sleep 0.03;done
     happy-bot status >/dev/null
+    # Mark the picture model list fresh so GET /pictures fetches nothing.
+    printf "{\"source\":\"bundled\",\"checked_at\":%s}" "$(date +%s)" > "$XDG_RUNTIME_DIR/happy-bot/picture-catalog.json"
     "$2" -import "$PWD/ui" -input "$PWD/qml"
     python3 -IB "$1/tests/assistant/accounts.py"
     python3 -IB "$1/tests/assistant/connected.py"

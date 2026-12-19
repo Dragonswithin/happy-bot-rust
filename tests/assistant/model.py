@@ -1,9 +1,12 @@
-"""Loopback-only model and search fixture for the real desktop bridge."""
+"""Loopback-only model, search and picture generator fixture for the real desktop bridge."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import time
+
+# A 1x1 PNG, base64-encoded, for the picture generator fixture.
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP438DwHwAGgAJ/EEwb4QAAAABJRU5ErkJggg=="
 
 
 class Model(BaseHTTPRequestHandler):
@@ -22,6 +25,14 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/images/generations":
+            # tst_Pictures.qml uses this fixture as the user's own picture generator.
+            data = {"data": [{"b64_json": PNG}]}
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
+            return
         if self.path == "/api/show":
             self.send_response(200)
             self.end_headers()
