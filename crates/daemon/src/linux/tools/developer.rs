@@ -2,14 +2,14 @@
 //!
 //! Port of Happy Bot KDE `tools/developer.py` (Git is in `git`, the journal
 //! and user services in `services`). Each is a bounded wrapper so a small
-//! model gets a short, readable answer: `processes` (`ps`), `stop_process` (SIGTERM to the user's own
-//! matching processes, never the daemon itself; always `danger`), `containers`
-//! (Docker or Podman), `network_check` (DNS, `ping` and a TCP connect; Local
-//! Only allows loopback hosts only) and `open_in_editor` (Okular for PDF, EPUB
-//! and DjVu at a page, else Kate at a line, else `xdg-open`, whose failure is
-//! reported instead of "Opened"). Container names and hosts are validated before
-//! any program runs. A missing program is unavailable; a program's own error is
-//! the failure.
+//! model gets a short, readable answer: `processes` (`ps`), `stop_process`
+//! (SIGTERM to the user's own matching processes, never the daemon itself;
+//! always `danger`), `containers` (Docker or Podman), `network_check` (DNS,
+//! `ping` and a TCP connect; Local Only allows loopback hosts only) and
+//! `open_in_editor` (Okular for PDF, EPUB and DjVu at a page, else Kate at a
+//! line, else `xdg-open`, whose failure is reported instead of "Opened").
+//! Container names and hosts are validated before any program runs. A missing
+//! program is unavailable; a program's own error is the failure.
 use super::{Fault, Result, Turn, Value, gate, limit, paths, required};
 use crate::linux::platform;
 use regex::Regex;

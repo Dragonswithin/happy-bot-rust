@@ -256,6 +256,9 @@ fn latest(capture: &Capture) -> String {
         .unwrap_or("")
         .to_owned()
 }
+/// Show the latest line under the step. Calls from other programs have no
+/// listener, so a closed event channel is not a failure of the command; a
+/// cancelled chat stops the command by dropping this future instead.
 pub(super) async fn progress(turn: &mut Turn, text: &str) -> Result<()> {
     let text: String = text
         .split_whitespace()
@@ -264,8 +267,10 @@ pub(super) async fn progress(turn: &mut Turn, text: &str) -> Result<()> {
         .chars()
         .take(300)
         .collect();
-    turn.emit(json!({"type":"tool_progress","id":gate::call_id(),"text":text}))
-        .await
+    let _ = turn
+        .emit(json!({"type":"tool_progress","id":gate::call_id(),"text":text}))
+        .await;
+    Ok(())
 }
 async fn run_command(turn: &mut Turn, args: &Value) -> Result<String> {
     let line = command(args)?.to_owned();
