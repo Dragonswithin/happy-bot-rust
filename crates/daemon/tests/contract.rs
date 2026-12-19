@@ -1075,6 +1075,12 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
     assert_eq!(fs::read(&path).unwrap(), br#"{"history_days":0}"#);
 }
 
+#[path = "contract/desktop.rs"]
+mod desktop;
+#[path = "contract/desktop_gui.rs"]
+mod desktop_gui;
+#[path = "contract/desktop_windows.rs"]
+mod desktop_windows;
 #[path = "contract/storage.rs"]
 mod storage;
 #[path = "contract/turns.rs"]
