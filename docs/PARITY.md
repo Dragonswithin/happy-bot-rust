@@ -781,3 +781,12 @@ identity is checked again just before the rename. Appends record a hash of
 the added bytes rather than the length alone. Hard-linked files are refused,
 as for attachments. Packing follows file links in zip archives and keeps
 them in tar archives. `pdf_pages` extracts at most 2,000 pages.
+
+After the live install the reader started but still failed: its private
+environment's interpreter lives under Happy Bot's data folder, which the tool
+sandbox hides, and the generic MCP reply limit was 1 MiB where the reference
+allows 16 MiB per reply. The sandbox now binds back, read-only, only the
+server's own feature environment and the private interpreter store when its
+program is installed there. The reply limit matches the reference. On the
+live profile, searches for "Earth", "pacman" and "git rebase" across the 21
+archives then returned the expected first titles.

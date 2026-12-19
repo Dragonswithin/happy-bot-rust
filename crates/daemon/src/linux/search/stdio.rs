@@ -6,6 +6,10 @@
 //! own offline library folder (`<data>/library`, or the legacy `wikipedia`),
 //! which holds only downloaded archives: when a server names it as an
 //! argument, it is bound back read-only so the library reader can open them.
+//! A server whose program is installed in Happy Bot's private feature runtime
+//! (`<data>/features/environments/<package>`, such as the library reader) gets
+//! that one environment and the private interpreter store (`features/python`)
+//! bound back read-only, so it can run without seeing any other private data.
 use super::{MAX_REPLY, Outcome, Problem, initialize, initialized, request, result};
 use happy_bot_core::search::Source;
 use happy_bot_platform::{self as platform, files};
@@ -30,17 +34,38 @@ const FAILED: Problem = Problem::failed(
 const INVALID: Problem =
     Problem::failed("The file index returned an invalid or oversized MCP reply.");
 
-/// The server's arguments that name Happy Bot's own archive folder.
-fn shared(args: &[String]) -> Vec<std::path::PathBuf> {
+/// Private folders bound back read-only for one server: archive folders it
+/// names as arguments, and its own feature environment with the interpreter
+/// store when its program was installed there.
+fn shared(command: &str, args: &[String]) -> Vec<std::path::PathBuf> {
+    let data = platform::data_root();
     let own: Vec<_> = ["library", "wikipedia"]
         .iter()
-        .filter_map(|name| platform::data_root().join(name).canonicalize().ok())
+        .filter_map(|name| data.join(name).canonicalize().ok())
         .collect();
-    args.iter()
+    let mut found: Vec<_> = args
+        .iter()
         .filter(|arg| arg.starts_with('/'))
         .filter_map(|arg| Path::new(arg).canonicalize().ok())
         .filter(|dir| dir.is_dir() && own.contains(dir))
-        .collect()
+        .collect();
+    let runtime = data.join("features/environments");
+    if let (Ok(environments), Some(name)) = (
+        runtime.canonicalize(),
+        Path::new(command)
+            .strip_prefix(&runtime)
+            .ok()
+            .and_then(|rest| rest.components().next()),
+    ) && let Ok(environment) = environments.join(name).canonicalize()
+        && environment.starts_with(&environments)
+        && environment.is_dir()
+    {
+        found.push(environment);
+        if let Ok(python) = data.join("features/python").canonicalize() {
+            found.push(python)
+        }
+    }
+    found
 }
 fn sandbox(local_only: bool, shared: &[std::path::PathBuf]) -> Outcome<Command> {
     let executable = ["/usr/bin/bwrap", "/bin/bwrap"]
@@ -166,8 +191,9 @@ async fn response(from: &mut BufReader<ChildStdout>, id: u32) -> Outcome<Value> 
 pub(super) async fn call(source: &Source<'_>, params: Value) -> Outcome<Value> {
     let local_only = source.local_only;
     let args = source.server.args.clone();
+    let program = source.server.command.clone();
     let mut command = super::bounded(&super::READS, super::LIMIT, move || {
-        sandbox(local_only, &shared(&args))
+        sandbox(local_only, &shared(&program, &args))
     })
     .await
     .map_err(|_| super::TIMEOUT)??;

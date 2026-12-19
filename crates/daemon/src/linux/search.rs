@@ -17,7 +17,9 @@ use std::{process::Stdio, sync::Arc, time::Duration};
 use tokio::{io::AsyncReadExt, process::Command, sync::Semaphore, time::timeout};
 
 const PROTOCOL: &str = "2025-06-18";
-const MAX_REPLY: usize = 1024 * 1024;
+/// One MCP reply, as the reference `mcp_client.MAX_RESPONSE_BYTES`: a
+/// full-text search across many offline archives easily exceeds 1 MiB.
+const MAX_REPLY: usize = 16 * 1024 * 1024;
 const TIMEOUT: Problem = Problem::new("timeout", "The file index took too long to respond.");
 const LIMIT: Duration = Duration::from_secs(5);
 static SEARCHES: Semaphore = Semaphore::const_new(4);
