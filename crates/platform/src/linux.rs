@@ -6,7 +6,9 @@
 //! The UID-derived port is checked for overflow and a broker presence check grants no authority.
 //! `applications` reads the desktop-entry catalogue the assistant's application tools use;
 //! `quick` reads the narrower launcher catalogue for search.
+//! `devices` parses device utility output for the daemon's system tools without running them.
 pub mod applications;
+pub mod devices;
 mod discovery;
 pub mod files;
 pub mod locations;

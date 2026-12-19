@@ -495,3 +495,41 @@ restart, dpkg and rpm hosts, the live Nominatim, router and Open-Meteo, and
 PDF pages. The fixture origin `HAPPY_BOT_TEST_PUBLIC_ORIGIN` exists only in
 debug builds. HTML entity decoding covers numeric and common named
 references, not the full HTML5 table.
+
+## Device and desktop settings tools · 18 December 2026
+
+- The new `system_tools` owner ports 37 tool operations from the KDE
+  reference: sound devices, per-app volume and the microphone, media
+  players, music playlists and `download_media`, Wi-Fi and VPN, Bluetooth,
+  displays, themes and the accent colour, mice, touchpads and key repeat,
+  KDE settings (`find_desktop_setting`, `change_desktop_setting`,
+  `write_kde_setting`, `open_settings_page`), the clipboard and its history,
+  printers, removable drives, temperatures and `dbus_call`. Schemas, risk
+  and result text follow the reference. `dbus_call` keeps the two known
+  calls at change and asks for danger approval otherwise. A
+  `write_kde_setting` aimed at a system path is danger and refused.
+- Every change reads its result back and fails when the state differs,
+  including where the reference trusted the exit code: Wi-Fi, VPN,
+  Bluetooth, default device, app volume, displays, themes, accent colour,
+  input devices, key repeat, KDE settings, clipboard, printers and drives.
+  Undo covers KDE settings, the clipboard, the default device, display
+  modes, themes and created playlists and downloads up to 16 MiB.
+- Utility output parsers for nmcli, lsblk, bluetoothctl and lpstat live in
+  `happy_bot_platform::devices`. Only USB and card-reader media count as
+  removable, and a disk with any partition mounted outside the media
+  folders is refused.
+
+`cargo test --workspace --locked` passes, including 16 new unit tests and
+five process tests in `tests/contract/system_tools.rs`. Each process test
+drives real assistant turns with a scripted model and fake utilities that
+record their calls and state. They cover approval and denial, danger risk,
+readback failures (an unchanged Wi-Fi network), undo, the switched-off
+group and services that are unavailable independently. A private
+`dbus-daemon` serves mock MPRIS, Klipper and KWin objects for the seek,
+input device, key repeat and clipboard history checks. The assistant smoke
+(27 QML checks, KDE and portable) and the Plasma smoke (16 checks) pass.
+Sway was not run. No tool was run against the live desktop, so real
+hardware readback, Plasma's own theme and accent programs, udisks with
+polkit, CUPS, yt-dlp progress and the wl-copy fallback in a real Wayland
+session remain unverified. Download progress lines are not yet streamed
+to the chat.

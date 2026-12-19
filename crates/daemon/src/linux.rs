@@ -47,6 +47,7 @@ mod speech;
 mod storage;
 mod store;
 mod system;
+mod system_tools;
 mod tasks;
 mod tools;
 mod undo;

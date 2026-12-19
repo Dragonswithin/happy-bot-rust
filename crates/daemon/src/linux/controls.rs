@@ -1,5 +1,7 @@
 //! Direct Quick Settings, typed commands and approved model actions share
-//! a typed implementation and the same per-group switches.
+//! a typed implementation and the same per-group switches. `undo_change`
+//! reverses its own kinds and hands device and settings kinds to
+//! `system_tools::reverse`; `danger` also applies that owner's rules.
 mod change;
 mod commands;
 mod state;
@@ -55,6 +57,7 @@ pub(super) fn danger(name: &str, args: &Value) -> bool {
             args["action"].as_str(),
             Some("logout" | "restart" | "shutdown")
         )
+        || super::system_tools::danger(name, args)
 }
 async fn media(a: &Value) -> Result<String> {
     let method = match a["action"].as_str() {
@@ -121,6 +124,16 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
         Some("color_scheme") => "set_color_scheme",
         Some("power_profile") => "set_power_profile",
         Some("night_light") => "set_night_light",
+        Some(kind) if let Some(tool) = super::system_tools::owner(kind) => {
+            if !tools::enabled(&s.settings().value, tool) {
+                return Err(Fault::denied("The tool for this change is switched off."));
+            }
+            let report = super::system_tools::reverse(kind, &entry["data"])
+                .await
+                .ok_or_else(|| Fault::invalid("That change cannot be undone here."))??;
+            undo::mark(&entry["id"])?;
+            return Ok(report);
+        }
         _ => return Err(Fault::invalid("That change cannot be undone here.")),
     };
     if !tools::enabled(&s.settings().value, name) {

@@ -1093,6 +1093,8 @@ mod searxng;
 mod speech;
 #[path = "contract/storage.rs"]
 mod storage;
+#[path = "contract/system_tools.rs"]
+mod system_tools;
 #[path = "contract/turns.rs"]
 mod turns;
 #[path = "contract/wallpapers.rs"]

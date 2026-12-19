@@ -69,6 +69,14 @@ fn cores() -> usize {
         .count()
         .max(1)
 }
+/// The latest sensor sample with the user's thresholds, or null before the first.
+pub(super) fn health(s: &Session) -> serde_json::Value {
+    s.monitor
+        .samples
+        .lock()
+        .map(|h| h.health.clone())
+        .unwrap_or_default()
+}
 pub(super) async fn route(s: Arc<Session>, r: Input) -> Result {
     match r.path.as_str() {
         "/system/overview" => readings::overview(s).await,
