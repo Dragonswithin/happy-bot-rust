@@ -4,7 +4,8 @@
 //! `large_downloads` (all three, clearing per-category choices). It plans every
 //! move from the current settings, refuses overlapping destinations, and runs
 //! one `storage` job, which conflicts with local engine setup, tuning, model
-//! deletion and engine changes. A models move also waits for active chat turns
+//! deletion, engine changes and offline library downloads (the `library`
+//! job, which in turn refuses to start during a move). A models move also waits for active chat turns
 //! because the engine must stop.
 //!
 //! The worker holds the chat and picture helper locks, stops whichever of
@@ -237,7 +238,7 @@ pub(super) fn start(s: Arc<Session>, kind: String, value: String) -> Result {
         .jobs
         .start(
             "storage",
-            &["starter", "tune", "delete-model", "engine"],
+            &["starter", "tune", "delete-model", "engine", "library"],
             json!({"kind":kind,"folder":value,"done_bytes":0,"total_bytes":total,"message":""}),
         )
         .map_err(|_| {
