@@ -1,13 +1,28 @@
 //! The advertised schema and the dispatcher share an allowlist. A model
 //! cannot re-enable a disabled group by guessing an operation's name.
+//! Risk comes from each catalog entry, raised per call before approval by
+//! `controls::danger` and the desktop owners' `desktop::classify`.
 mod basics;
 mod connected;
+// Desktop tools: windows, workspaces, panels, widgets, GUI, screen, browser, notifications.
+mod browser;
+mod desktop;
+mod gui;
+mod notifications;
+mod panels;
+mod screen;
+mod weather;
+mod widgets;
+mod window_scripts;
+mod windows;
+mod workspace;
 use super::{
     api::{Fault, Result},
     assistant::{Next, Turn},
     attachments, context, permissions, search,
 };
 pub(super) use connected::Connected;
+pub(super) use desktop::undo as undo_desktop;
 use happy_bot_core::{
     schema::{Config, Model},
     search::Source,
@@ -71,6 +86,7 @@ pub(super) fn registry(
             "recall" if context::allows_context(c, m) => (),
             "recall" => continue,
             n if basics::NAMES.contains(&n) => (),
+            n if desktop::offered(n) => (),
             _ => continue,
         }
         items.push(json!({"name":alias,"description":description,"parameters":args}));
@@ -245,6 +261,7 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
             Ok(turn.connected.run(&turn.session, name, args).await?.into())
         }
         n if n.contains("__") => Ok(turn.connected.run(&turn.session, n, args).await?.into()),
+        n if desktop::owns(n) => Ok(desktop::run(&turn.session, n, args).await?.into()),
         _ => basics::run(turn, name, args).await,
     }
 }
@@ -309,13 +326,22 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         let info = &CATALOG[catalog_name(name)];
         let spec = specs.iter().find(|s| s["name"] == name);
         let connected = turn.connected.risk(name, args);
+        let desktop_risk = desktop::classify(name, args).await;
         let risk = if let Some((risk, _)) = connected {
+            risk
+        } else if let Some(risk) = desktop_risk {
             risk
         } else if super::controls::danger(name, args)
             || entry.as_ref().is_some_and(|e| {
                 matches!(
                     e["kind"].as_str(),
-                    Some("file_created" | "file_replaced" | "copied" | "file_appended")
+                    Some(
+                        "file_created"
+                            | "file_replaced"
+                            | "copied"
+                            | "file_appended"
+                            | "widget_added"
+                    )
                 )
             })
         {
@@ -378,6 +404,16 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
             if !enabled(current, catalog_name(name)) {
                 return Err(Fault::denied("This tool has been switched off."));
             }
+            // Only a type_text call approved as danger may type into a web page field.
+            let marked;
+            let args = if name == "type_text" && desktop_risk == Some("danger") {
+                let mut copy = args.clone();
+                copy[gui::WEB_APPROVED] = true.into();
+                marked = copy;
+                &marked
+            } else {
+                args
+            };
             let answer = invoke(turn, name, args).await?;
             if search::private(&answer.text, current, &turn.session.token, false) {
                 return Err(Fault::new("private", "The result contains protected data."));
@@ -475,7 +511,9 @@ pub(super) async fn serve(
             "Remove protected data before calling a tool.",
         ));
     }
-    let risk = if super::controls::danger(name, &args) {
+    let risk = if let Some(risk) = desktop::classify(name, &args).await {
+        risk
+    } else if super::controls::danger(name, &args) {
         "danger"
     } else {
         CATALOG[catalog_name(name)]["risk"]

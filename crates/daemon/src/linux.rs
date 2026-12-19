@@ -12,6 +12,7 @@ mod actions;
 mod answers;
 mod api;
 mod assistant;
+mod atspi;
 mod attachments;
 mod browsers;
 mod bus;
@@ -26,10 +27,14 @@ mod downloads;
 mod engine;
 mod history;
 mod jobs;
+// Shared with the desktop-context work; not every helper has a caller here yet.
+#[allow(dead_code)]
+mod kwin;
 mod managed;
 mod meaning;
 mod models;
 mod network;
+mod notices;
 mod permissions;
 mod pim;
 mod preferences;
@@ -44,6 +49,8 @@ mod store;
 mod system;
 mod tasks;
 mod tools;
+#[allow(dead_code)]
+mod typing;
 mod undo;
 mod web;
 use axum::{
@@ -325,6 +332,7 @@ async fn serve() -> Result<()> {
         session.monitor.icon.start();
         tokio::spawn(reminders::watch(session.clone()));
         tokio::spawn(meaning::refresh(session.clone()));
+        tokio::spawn(notices::start());
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));
