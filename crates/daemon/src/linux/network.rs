@@ -118,3 +118,59 @@ pub(super) async fn read(mut response: reqwest::Response, limit: usize) -> Resul
     }
     Ok(out)
 }
+fn private_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(a) => {
+            a.is_private()
+                || a.is_loopback()
+                || a.is_link_local()
+                || (a.octets()[0] == 100 && (64..128).contains(&a.octets()[1]))
+        }
+        std::net::IpAddr::V6(a) => {
+            a.is_loopback() || a.is_unique_local() || a.is_unicast_link_local()
+        }
+    }
+}
+/// Whether `url` is plain `http` to a host on the internet, where the
+/// credential would travel readable (reference `plain_internet_address`).
+/// Private ranges, the shared 100.64.0.0/10 range (Tailscale), home-network
+/// suffixes and names resolving only to such addresses are not; a name that
+/// cannot be resolved counts as internet.
+pub(super) async fn plain_internet(url: &str) -> bool {
+    let Ok(url) = Url::parse(url) else {
+        return false;
+    };
+    if url.scheme() != "http" {
+        return false;
+    }
+    let host = match url.host() {
+        Some(url::Host::Ipv4(a)) => return !private_ip(a.into()),
+        Some(url::Host::Ipv6(a)) => return !private_ip(a.into()),
+        Some(url::Host::Domain(d)) => d.to_ascii_lowercase(),
+        None => return false,
+    };
+    const SUFFIXES: [&str; 7] = [
+        ".local",
+        ".lan",
+        ".home",
+        ".home.arpa",
+        ".internal",
+        ".localdomain",
+        ".ts.net",
+    ];
+    if !host.contains('.') || SUFFIXES.iter().any(|s| host.ends_with(s)) {
+        return false;
+    }
+    let found = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::net::lookup_host((host.as_str(), 80)),
+    )
+    .await;
+    match found {
+        Ok(Ok(addresses)) => {
+            let all: Vec<_> = addresses.map(|a| a.ip()).collect();
+            all.is_empty() || !all.into_iter().all(private_ip)
+        }
+        _ => true,
+    }
+}

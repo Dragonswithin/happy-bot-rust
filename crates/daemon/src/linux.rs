@@ -25,6 +25,7 @@ mod documents;
 mod downloads;
 mod engine;
 mod history;
+mod home;
 mod jobs;
 mod managed;
 mod meaning;
@@ -45,6 +46,7 @@ mod system;
 mod tasks;
 mod tools;
 mod undo;
+mod units;
 mod web;
 use axum::{
     Router,

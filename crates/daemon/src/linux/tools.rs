@@ -47,6 +47,7 @@ pub(super) fn registry(
                 if !c.semantic_search.folders.is_empty()
                     && !c.agent.disabled_tool_groups.iter().any(|g| g == "files") => {}
             n if super::pim::offered(c, n) => (),
+            n if super::home::offered(c, n) => (),
             n if super::controls::NAMES.contains(&n)
                 || super::reminders::NAMES.contains(&n)
                 || super::tasks::NAMES.contains(&n) => {}
@@ -183,6 +184,11 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
                     .into(),
             )
         }
+        n if super::home::NAMES.contains(&n) => {
+            Ok(super::home::run(&turn.session.settings().value, n, args)
+                .await?
+                .into())
+        }
         n if super::pim::NAMES.contains(&n) => {
             Ok(super::pim::run(&turn.session.settings().value, n, args)
                 .await?
@@ -281,6 +287,11 @@ fn summary(name: &str, args: &Value) -> String {
         .trim()
         .into()
 }
+/// Service-dependent approval: some `change` calls need approval each time
+/// depending on what they touch (security devices, uploaded attachments).
+async fn escalated(c: &Config, name: &str, args: &Value) -> bool {
+    super::home::danger(c, name, args).await
+}
 pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) -> Result<Next> {
     let mut next = Next::Continue;
     let mut denied = false;
@@ -312,6 +323,7 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         let risk = if let Some((risk, _)) = connected {
             risk
         } else if super::controls::danger(name, args)
+            || escalated(config, name, args).await
             || entry.as_ref().is_some_and(|e| {
                 matches!(
                     e["kind"].as_str(),
@@ -475,7 +487,7 @@ pub(super) async fn serve(
             "Remove protected data before calling a tool.",
         ));
     }
-    let risk = if super::controls::danger(name, &args) {
+    let risk = if super::controls::danger(name, &args) || escalated(config, name, &args).await {
         "danger"
     } else {
         CATALOG[catalog_name(name)]["risk"]
