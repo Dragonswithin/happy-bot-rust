@@ -1177,3 +1177,27 @@ the port had rewritten most model- and user-visible behavior. Now ported:
 One addition remains deliberately: when a chat that began on a private model
 falls back to a hosted one, Rust asks before sending (`switch_to_hosted_model`).
 The reference sends without asking.
+
+### Connected apps as the model sees them · 19 December 2026
+
+`tools::connected` now follows `mcp_bridge`:
+
+- Bridged tools carry the "Preferred tool …" prefix of their file or web
+  search role, fall back to the tool name for an empty description, are cut
+  at 1,000 characters, and fall back to an empty object schema.
+- `list_app_tools` is offered whenever any connection exists. That includes
+  the built-in accounts whose tools the chat offers (mail, calendar,
+  contacts, Home Assistant, photos, image generation), not only on-demand
+  servers.
+- `list_app_tools` and `use_app_tool` have the reference descriptions and
+  schemas. The 600-character list of on-demand apps, the connections
+  listing, the per-app listing (in the reference key order, with the
+  over-long fallback) and search matching all follow the reference.
+- `use_app_tool` no longer needs a listing first, and its errors use the
+  reference wording.
+- Tool lists are cached per server configuration, as the reference keeps
+  one session per server.
+
+With this, `GET /context/usage` on the Native profile equals the
+reference's for both a local and a hosted model. The only remaining
+difference is the length of the test's own home paths.

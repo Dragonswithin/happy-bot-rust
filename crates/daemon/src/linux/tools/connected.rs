@@ -1,20 +1,43 @@
-//! Keep model-visible names separate from the server and original tool names.
-//! A settings change invalidates the binding before a pending call can run.
-use super::{Fault, Result, Value, json, validate};
+//! Tools of connected apps for a chat (`mcp_bridge.mcp_tools` and
+//! `on_demand_tools`). Each enabled server's tools are bridged under
+//! `server__tool` names, described with their role and bounded; an
+//! on-demand server is reached through `use_app_tool`. `list_app_tools`
+//! lists every connection: servers, on-demand servers and the built-in
+//! accounts whose tools the chat offers (`listing::NATIVE`). Tool lists are
+//! cached per server configuration, as the reference keeps one session per
+//! server. Model-visible names stay separate from the server and original
+//! tool names, and a settings change invalidates the binding before a
+//! pending call can run.
+mod listing;
+
+use super::{Fault, Result, Value, json};
 use crate::linux::{
     Session,
     search::{self, mcp},
 };
-use happy_bot_core::{Settings, loopback, schema::Config};
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use happy_bot_core::{
+    Settings, loopback,
+    schema::{Config, ToolServer},
+};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Arc, LazyLock, Mutex},
+};
 
 #[derive(Default)]
 pub(in crate::linux) struct Connected {
     snapshot: Option<Arc<Settings>>,
+    /// Model name -> (server, tool) of each bridged tool.
     tools: BTreeMap<String, (String, String)>,
     specs: Vec<Value>,
-    apps: Vec<String>,
-    listed: BTreeMap<(String, String), Value>,
+    /// The bridged tool names of each directly listed server.
+    direct: BTreeMap<String, Vec<String>>,
+    /// `(server, description)` of each on-demand server, sorted.
+    on_demand: Vec<(String, String)>,
+    /// Built-in accounts whose tools the chat offers, with those specs.
+    accounts: Vec<(&'static str, &'static str, Vec<Value>)>,
+    dry: bool,
     pub warnings: Vec<String>,
 }
 fn allowed(c: &Config, server: &str, tool: &str) -> bool {
@@ -55,37 +78,52 @@ fn dangerous(args: &Value) -> bool {
         _ => false,
     }
 }
+/// The tool's schema when it describes an object, else an empty one.
 fn schema(tool: &Value) -> Value {
-    if tool["inputSchema"].is_object() {
+    if tool["inputSchema"].is_object() && tool["inputSchema"]["type"] == "object" {
         tool["inputSchema"].clone()
     } else {
-        json!({"type":"object","properties":{}})
+        json!({"type":"object","properties":{},"required":[]})
     }
 }
 fn unavailable() -> Fault {
     Fault::denied("The connected tool or its settings have changed. Please try again.")
 }
+/// The text a call returned (`mcp_bridge._make_handler`).
 fn text(result: Value) -> Result<String> {
-    if result["isError"] == true {
-        return Err(Fault::failed(
-            "The connected application reported an error.",
-        ));
-    }
     let body = result["content"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|c| c["text"].as_str())
+        .filter(|c| c["type"] == "text" || c["type"].is_null())
+        .map(|c| c["text"].as_str().unwrap_or_default())
         .collect::<Vec<_>>()
         .join("\n");
-    let text = if !body.is_empty() {
-        body
-    } else if !result["structuredContent"].is_null() {
-        result["structuredContent"].to_string()
+    let text = if body.trim().is_empty() && !result["structuredContent"].is_null() {
+        crate::linux::context::python_json(&result["structuredContent"])
     } else {
-        "The tool returned no text.".to_string()
+        body
     };
-    Ok(text.chars().take(32768).collect())
+    if result["isError"] == true {
+        return Err(Fault::failed(if text.is_empty() {
+            "the tool reported an error".to_owned()
+        } else {
+            text
+        }));
+    }
+    Ok(text)
+}
+/// The servers' tool lists, by the server's settings (`McpSession.list_tools`).
+static LISTS: LazyLock<Mutex<BTreeMap<String, Vec<Value>>>> = LazyLock::new(Default::default);
+/// `server`'s tools, read once per configuration.
+async fn tools_of(entry: &ToolServer, offline: bool) -> Result<Vec<Value>> {
+    let key = format!("{offline}:{}", json!(entry));
+    if let Some(found) = LISTS.lock().unwrap().get(&key) {
+        return Ok(found.clone());
+    }
+    let found = mcp::list(entry, offline).await?;
+    LISTS.lock().unwrap().insert(key, found.clone());
+    Ok(found)
 }
 impl Connected {
     pub async fn load(s: &Session, dry: bool) -> Self {
@@ -93,6 +131,7 @@ impl Connected {
         let c = &snapshot.value;
         let mut out = Self {
             snapshot: Some(snapshot.clone()),
+            dry,
             ..Default::default()
         };
         let mut jobs = vec![];
@@ -112,11 +151,17 @@ impl Connected {
                 continue;
             }
             if entry.on_demand {
-                out.apps.push(server.clone());
+                out.on_demand
+                    .push((server.clone(), entry.description.clone()));
                 continue;
             }
-            jobs.push(async move { (server, mcp::list(entry, c.agent.local_only).await) });
+            jobs.push(async move { (server, tools_of(entry, c.agent.local_only).await) });
         }
+        let roles = c
+            .roles
+            .iter()
+            .map(|(role, r)| ((r.server.as_str(), r.tool.as_str()), role.as_str()))
+            .collect::<BTreeMap<_, _>>();
         let mut jobs = jobs.into_iter();
         while jobs.len() > 0 {
             for (server, response) in futures_util::future::join_all(jobs.by_ref().take(4)).await {
@@ -125,6 +170,7 @@ impl Connected {
                         .push(format!("Could not list tools from {server}."));
                     continue;
                 };
+                let names = out.direct.entry(server.clone()).or_default();
                 for tool in tools {
                     let name = tool["name"].as_str().unwrap_or_default();
                     if !allowed(c, server, name)
@@ -142,53 +188,144 @@ impl Connected {
                             .push(format!("Skipped duplicate tool {model_name}."));
                         continue;
                     }
-                    let description = tool["description"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .chars()
-                        .take(1200)
-                        .collect::<String>();
+                    let own = tool["description"].as_str().unwrap_or_default().trim();
+                    let mut description = if own.is_empty() { name } else { own }.to_owned();
+                    match roles.get(&(server.as_str(), name)) {
+                        Some(&"file_search") => description.insert_str(
+                            0,
+                            "Preferred tool for finding the user's local files and documents. ",
+                        ),
+                        Some(&"web_search") => description
+                            .insert_str(0, "Preferred tool for current information from the web. "),
+                        _ => {}
+                    }
+                    let description = description.chars().take(1000).collect::<String>();
                     out.specs.push(json!({"name":model_name,"description":description,"parameters":schema(&tool)}));
+                    names.push(model_name.clone());
                     out.tools
                         .insert(model_name, (server.clone(), name.to_string()));
                 }
             }
         }
-        if !out.apps.is_empty() {
-            let summary = out
-                .apps
-                .iter()
-                .map(|server| {
-                    format!(
-                        "{server}: {}",
-                        c.tool_servers[server]
-                            .description
-                            .chars()
-                            .take(200)
-                            .collect::<String>()
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            for name in ["list_app_tools", "use_app_tool"] {
-                let mut params = super::CATALOG[name]["parameters"].clone();
-                params["properties"]["app"]["enum"] = json!(out.apps);
-                params["properties"]["app"]["description"] = json!("Connected app id");
-                let description = if name == "list_app_tools" {
-                    format!(
-                        "Discover connected operations. Omit app to list connections. Available apps: {summary}"
-                    )
-                } else {
-                    "Run a connected tool previously discovered with list_app_tools.".into()
-                };
-                out.specs
-                    .push(json!({"name":name,"description":description,"parameters":params}));
-            }
-        }
         out
     }
-    pub fn extend(&self, specs: &mut Vec<Value>) {
+    /// Add the bridged tools and, when any connection exists, the discovery
+    /// tools to a request's `specs` (the built-in tools it offers).
+    pub fn extend(&mut self, specs: &mut Vec<Value>) {
+        self.accounts = listing::NATIVE
+            .iter()
+            .filter_map(|(app, label, names)| {
+                let members = specs
+                    .iter()
+                    .filter(|s| names.iter().any(|n| s["name"] == *n))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                (!members.is_empty()).then_some((*app, *label, members))
+            })
+            .collect();
         specs.extend(self.specs.iter().cloned());
+        if self.direct.is_empty() && self.on_demand.is_empty() && self.accounts.is_empty() {
+            return;
+        }
+        let servers = if self.dry {
+            vec![]
+        } else {
+            self.on_demand.iter().map(|(s, _)| s.clone()).collect()
+        };
+        specs.extend(listing::specs(&servers, &listing::named(&self.on_demand)));
+    }
+    /// `list_app_tools`: the connections, or one app's operations.
+    async fn list(&self, s: &Session, c: &Config, app: &str, search: &str) -> Result<String> {
+        let label = |app: &str| self.accounts.iter().find(|(a, _, _)| *a == app);
+        if app.is_empty() {
+            let mut apps = self
+                .direct
+                .keys()
+                .map(String::as_str)
+                .chain(self.on_demand.iter().map(|(s, _)| s.as_str()))
+                .chain(self.accounts.iter().map(|(a, _, _)| *a))
+                .collect::<Vec<_>>();
+            apps.sort();
+            apps.dedup();
+            let mut rows = vec![];
+            for name in apps {
+                let (description, tools) = if let Some((_, label, members)) = label(name) {
+                    (*label, members.clone())
+                } else {
+                    let tools = self
+                        .specs
+                        .iter()
+                        .filter(|v| {
+                            self.direct
+                                .get(name)
+                                .is_some_and(|d| d.iter().any(|n| v["name"] == *n))
+                        })
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    (c.tool_servers[name].description.as_str(), tools)
+                };
+                let words = tools
+                    .iter()
+                    .map(|t| {
+                        format!(
+                            "{} {}",
+                            t["name"].as_str().unwrap_or_default(),
+                            t["description"].as_str().unwrap_or_default()
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let mut fields = vec![name, description];
+                fields.extend(words.iter().map(String::as_str));
+                if !listing::matches(search, &fields) {
+                    continue;
+                }
+                rows.push((name, description, tools));
+            }
+            let rows = rows
+                .iter()
+                .map(|(name, description, tools)| listing::Connection {
+                    app: name,
+                    description,
+                    account: label(name)
+                        .map(|_| tools.iter().filter_map(|t| t["name"].as_str()).collect()),
+                    on_demand: self.on_demand.iter().any(|(s, _)| s == name),
+                    tool_count: tools.len(),
+                })
+                .collect::<Vec<_>>();
+            return Ok(listing::connections(&rows, search));
+        }
+        let as_listed = |v: &Value| json!({"name":v["name"],"description":v["description"],"inputSchema":v["parameters"]});
+        let (found, on_demand) = if let Some((_, _, members)) = label(app) {
+            (members.iter().map(as_listed).collect(), false)
+        } else if let Some(names) = self.direct.get(app) {
+            let found = self
+                .specs
+                .iter()
+                .filter(|v| names.iter().any(|n| v["name"] == *n))
+                .map(as_listed)
+                .collect();
+            (found, false)
+        } else if self.on_demand.iter().any(|(s, _)| s == app) {
+            (self.listed(s, c, app).await?, true)
+        } else {
+            return Err(Fault::invalid(format!(
+                "No app '{app}'. Call list_app_tools with no arguments to see the available connections."
+            )));
+        };
+        Ok(listing::operations(app, on_demand, &found, search))
+    }
+    /// An on-demand server's permitted tools.
+    async fn listed(&self, s: &Session, c: &Config, server: &str) -> Result<Vec<Value>> {
+        Ok(tools_of(&c.tool_servers[server], c.agent.local_only)
+            .await?
+            .into_iter()
+            .filter(|tool| {
+                tool["name"]
+                    .as_str()
+                    .is_some_and(|name| allowed(c, server, name))
+                    && !search::private(&tool.to_string(), c, &s.token, false)
+            })
+            .collect())
     }
     fn binding<'a>(&'a self, name: &str, args: &'a Value) -> Option<(&'a str, &'a str)> {
         if name == "use_app_tool" {
@@ -212,62 +349,65 @@ impl Connected {
     pub async fn run(&mut self, s: &Session, name: &str, args: &Value) -> Result<String> {
         let snapshot = self
             .snapshot
-            .as_ref()
+            .clone()
             .filter(|v| Arc::ptr_eq(v, &s.settings()))
             .ok_or_else(unavailable)?;
         let c = &snapshot.value;
         if name == "list_app_tools" {
             let app = args["app"].as_str().unwrap_or_default();
-            let filter = args["search"].as_str().unwrap_or_default().to_lowercase();
-            let matches =
-                |v: &Value| filter.is_empty() || v.to_string().to_lowercase().contains(&filter);
-            if app.is_empty() {
-                let apps = self
-                    .apps
-                    .iter()
-                    .map(|n| json!({"app":n,"description":c.tool_servers[n].description}))
-                    .filter(matches)
-                    .collect::<Vec<_>>();
-                return Ok(json!(apps).to_string());
-            }
-            if !self.apps.iter().any(|n| n == app) {
-                return Err(unavailable());
-            }
-            let mut results = vec![];
-            for tool in mcp::list(&c.tool_servers[app], c.agent.local_only).await? {
-                let Some(raw) = tool["name"].as_str() else {
-                    continue;
-                };
-                if allowed(c, app, raw)
-                    && matches(&tool)
-                    && !search::private(&tool.to_string(), c, &s.token, false)
-                {
-                    self.listed
-                        .insert((app.to_string(), raw.to_string()), schema(&tool));
-                    results.push(tool);
-                }
-            }
-            return Ok(json!(results).to_string());
-        }
-        let (server, tool) = self.binding(name, args).ok_or_else(unavailable)?;
-        if !allowed(c, server, tool) {
-            return Err(unavailable());
+            let search = args["search"].as_str().unwrap_or_default().trim();
+            return self.list(s, c, app, search).await;
         }
         let mut inner = args.clone();
-        if name == "use_app_tool" {
-            let schema = self
-                .listed
-                .get(&(server.to_string(), tool.to_string()))
-                .ok_or_else(|| Fault::invalid("List the app's tools first."))?;
-            inner = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            validate(&inner, schema)?;
+        let (server, tool) = if name == "use_app_tool" {
+            let server = args["app"].as_str().unwrap_or_default();
+            if !self.on_demand.iter().any(|(s, _)| s == server) {
+                let apps = self
+                    .on_demand
+                    .iter()
+                    .map(|(s, _)| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(Fault::invalid(format!(
+                    "no app '{server}'; the apps are: {apps}"
+                )));
+            }
+            let tool = args["tool"].as_str().unwrap_or_default();
+            inner = match args.get("arguments") {
+                None | Some(Value::Null) => json!({}),
+                Some(v) if v.is_object() => v.clone(),
+                Some(_) => {
+                    return Err(Fault::invalid(
+                        "arguments must be an object of the tool's arguments",
+                    ));
+                }
+            };
+            if !self
+                .listed(s, c, server)
+                .await?
+                .iter()
+                .any(|t| t["name"] == tool)
+            {
+                return Err(Fault::invalid(format!(
+                    "{server} has no tool '{tool}'; list_app_tools shows its tools"
+                )));
+            }
+            (server.to_owned(), tool.to_owned())
+        } else {
+            let (server, tool) = self.binding(name, args).ok_or_else(unavailable)?;
+            (server.to_owned(), tool.to_owned())
+        };
+        if !allowed(c, &server, &tool) {
+            return Err(unavailable());
         }
-        let entry = &c.tool_servers[server];
+        let entry = &c.tool_servers[&server];
         let params = json!({"name":tool,"arguments":inner});
         if search::private_arguments(&params, &|v| {
             search::private(v, c, &s.token, !c.agent.local_only)
         }) {
-            return Err(Fault::denied("Remove private data before using this tool."));
+            return Err(Fault::denied(
+                "The tool arguments contain private Happy Bot data.",
+            ));
         }
         text(mcp::invoke(entry, c.agent.local_only, params).await?)
     }

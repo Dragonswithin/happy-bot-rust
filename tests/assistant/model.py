@@ -51,7 +51,8 @@ class Model(BaseHTTPRequestHandler):
             self.send_error(503)
             return
         users = [m["content"] for m in body["messages"] if m["role"] == "user"]
-        request = users[-1]
+        # The daemon ends each user message with when it was sent; match on the request itself.
+        request = users[-1].split("\n\n[Local date and time of this request: ")[0]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
