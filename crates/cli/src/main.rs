@@ -53,6 +53,19 @@ fn ui_request(url: Option<&str>) -> client::Result<serde_json::Value> {
     }
 }
 
+/// `happy-bot library update`, run monthly by the offline library timer. The
+/// work needs no running daemon, so this executes the daemon binary installed
+/// beside this one in its `library-update` mode, which prints the result.
+#[cfg(target_os = "linux")]
+fn library_update() -> client::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let daemon = std::env::current_exe()?.with_file_name("happy-bot-daemon");
+    Err(std::process::Command::new(daemon)
+        .arg("library-update")
+        .exec()
+        .into())
+}
+
 #[cfg(target_os = "linux")]
 fn run() -> client::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -79,6 +92,7 @@ fn run() -> client::Result<()> {
         ("mcp-serve" | "file-index-serve" | "web-search-serve", args) => {
             return mcp::serve(url, command, args);
         }
+        ("library", [action]) if action == "update" => return library_update(),
         ("tools" | "role", args) => mcp::configure(&client::Client::discover(url)?, command, args)?,
         ("endpoint", []) => {
             println!("{}", client::Client::discover(url)?.endpoint());
@@ -138,7 +152,7 @@ fn run() -> client::Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL";
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | library update | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {
