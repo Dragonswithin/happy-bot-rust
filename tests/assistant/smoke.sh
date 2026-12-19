@@ -27,6 +27,22 @@ case "$1" in
 esac
 FIXTURE
 chmod +x "$tmp/bin/wpctl"
+# Speech fakes shadow every real recorder, player and engine, so tst_Speech.qml
+# never opens the microphone, plays sound or starts Speech Dispatcher.
+python3 -IB -c 'import struct,sys; s=[10]*8000+[4000 if i%20<10 else -4000 for i in range(12800)]+[10]*32000; open(sys.argv[1],"wb").write(struct.pack("<%dh"%len(s),*s))' "$tmp/mic.raw"
+mkdir -p "$tmp/data/happy-bot/voices/en_US-fixture-medium"
+printf model > "$tmp/data/happy-bot/voices/en_US-fixture-medium/en_US-fixture-medium.onnx"
+printf '{"num_speakers": 1}' > "$tmp/data/happy-bot/voices/en_US-fixture-medium/en_US-fixture-medium.onnx.json"
+for fake in pw-record parecord arecord pw-play paplay aplay piper whisper-cli speech-dispatcher; do
+    case "$fake" in
+        pw-record) body="exec cat '$tmp/mic.raw'" ;;
+        pw-play) body="sleep 1" ;;
+        piper) body='cat >/dev/null; while [ $# -gt 0 ]; do [ "$1" = --output_file ] && out=$2; shift; done; printf RIFF0000WAVE > "$out"; head -c 5000 /dev/zero >> "$out"' ;;
+        *) body="exit 1" ;;
+    esac
+    printf '#!/bin/sh\n%s\n' "$body" > "$tmp/bin/$fake"
+    chmod +x "$tmp/bin/$fake"
+done
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
 export XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_DIRS=/usr/share
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software

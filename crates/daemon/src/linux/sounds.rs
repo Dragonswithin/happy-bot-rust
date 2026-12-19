@@ -1,4 +1,8 @@
 //! Play only the installed cue named by the active mascot settings.
+//!
+//! `AUDIO` serializes cues and previews with voice recording: the listener
+//! holds it while it records (`speech::listen`), so `/sound/play` stays quiet
+//! and a preview reports busy meanwhile.
 use super::{
     Session,
     api::{self, Fault, Input, Result},
@@ -60,6 +64,13 @@ fn choice<'a>(ui: &'a Ui, event: &str) -> Option<&'a str> {
         return None;
     }
     sound.theme.as_deref()
+}
+/// Play the chosen cue for a caller that already holds `AUDIO`, such as the
+/// voice listener's "ready" tone, which must finish before recording starts.
+pub(super) async fn cue_held(ui: &Ui, event: &str) {
+    if let Some(theme) = choice(ui, event) {
+        play(theme, event).await;
+    }
 }
 pub(super) async fn cue(ui: &Ui, event: &str) {
     if let Some(theme) = choice(ui, event) {

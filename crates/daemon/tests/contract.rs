@@ -1077,6 +1077,8 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
 
 #[path = "contract/searxng.rs"]
 mod searxng;
+#[path = "contract/speech.rs"]
+mod speech;
 #[path = "contract/storage.rs"]
 mod storage;
 #[path = "contract/turns.rs"]

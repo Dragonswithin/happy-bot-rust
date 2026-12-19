@@ -278,3 +278,60 @@ The harness now also draws the eleven settings sections. After matching
 Panel, Notifications and Sounds were within 0.4% of the original. The rest
 differed by under 2.3%, except Chat models, which still showed live free
 memory. Setup wizard and conversation pages are not yet in the harness.
+
+## Voice typing, Read aloud and hands-free · 18 December 2026
+
+- All 16 reference routes are served: `/voice/listen`, `/voice/stop`,
+  `/voice/check`, `/voice/find`, `/voice/prepare`, `/speech/read`,
+  `/speech/status`, `/speech/stop`, `/speech/voices`, `/speech/catalog`,
+  `/speech/sample`, `/speech/piper-voices`, `/speech/setup` and
+  `GET`/`POST /voice/hands-free` with `/voice/hands-free/stop`. Replies,
+  messages, error codes and statuses follow `speech_routes.py` and
+  `hands_free_routes.py`: 409 `busy`, 400 `not_set_up`, 403 `local_only`,
+  422 `no_speech`, 503 `no_microphone` and 502 for a failing service.
+- Voice typing records with `pw-record`, `parecord` or `arecord`, stops on
+  the reference's loudness and pause rules, normalizes speech and sends it
+  from memory to the configured transcription service, `whisper-cli` or the
+  private pywhispercpp engine. The live D-Bus input listens on
+  `org.kde.assistant.stt`. Local Only refuses an online service before
+  recording. Recording holds the shared audio lock, the icon shows the
+  microphone cue only once audio arrives, and Escape discards.
+- Read aloud rewrites Markdown as the reference's `spoken_text` does and
+  speaks with Piper (with the chosen speaker of a voice pack) or Speech
+  Dispatcher. Stop ends only the current job. The Piper catalog, samples,
+  voice downloads (MD5 from the catalog) and one-step setup refuse to
+  download while Local Only is on. Voices stay in `voices/`, Whisper models
+  in `features/whisper` and the wake model in `features/wake`.
+- The new `packages` owner ports `feature_runtime.py`: the pinned uv wheel,
+  the same package allowlist and private environments under
+  `features/environments`, so environments installed by the Python app are
+  reused. Hands-free installs Vosk and its pinned model, keeps the wake
+  listener running exactly while the setting is on, and asks the daemon's
+  own `/ask`, declining approvals. The wake and Whisper workers are the
+  reference scripts, run with `python -I -c`.
+- Deviations: Speech Dispatcher is reached over its SSIP socket rather than
+  Python bindings, so a missing install reads "Install Speech Dispatcher to
+  use this voice." Every engine runs in its own process group and is ended
+  on stop and at daemon shutdown. `/setup/options` now reports the private
+  dictation engine as installed, as the reference does. Hands-free follows
+  settings saves in every daemon, including isolated test daemons, which
+  only ever see fake programs.
+
+`cargo test -p happy-bot-daemon --locked speech` runs 20 unit tests,
+including the reference's `spoken_text` cases, RFC 1321 vectors, catalog
+choices, SSIP against a scripted socket and wake re-arming, and 6 process
+tests. These use fake recorders, players, Piper, whisper-cli and Vosk with
+loopback transcription, model and catalog fixtures (`HAPPY_BOT_PIPER_MIRROR`
+accepts only a loopback `http` origin). They cover listening, silence, a
+missing device, busy and discard, unsaved checks with key binding, on-device
+dictation, find, Read aloud with speaker and stop, catalog, download digest
+failure, samples, setup, every Local Only refusal and a full hands-free
+wake, question, answer and stop. `tests/assistant/tst_Speech.qml` drives
+HandsFreeSetup, SetupReadAloud, ReadAloudButton preview and stop, and the
+AssistantSession microphone in both packages. The smoke shadows every real
+recorder, player and Speech Dispatcher. Real microphones and speakers, a
+real Speech Dispatcher, uv and package installation, real Piper and Vosk
+downloads, a live `org.kde.assistant.stt` service and hands-free on a real
+desktop remain unverified. A first `/speech/setup` that takes longer than
+the client's 330-second request limit would be reported as failed by the
+UI even though it finishes in the daemon.

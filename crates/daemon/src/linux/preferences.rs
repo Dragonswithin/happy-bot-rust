@@ -1,5 +1,6 @@
 //! Commit complete, validated snapshots. Incoming nulls are placeholders from
 //! the redacted UI, never permission to move a secret to a different service.
+//! After a save, hands-free is told to follow `voice.hands_free` (`speech::settings_saved`).
 use super::{
     Session,
     api::{Fault, Input, Result},
@@ -296,6 +297,7 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
         session.archive.retention(saved.value.history_days)?;
     }
     session.monitor.nudges.notify_one();
+    super::speech::settings_saved();
     Ok(if r.path == "/ui" {
         json!({"ok":true,"ui":saved.value.ui})
     } else {

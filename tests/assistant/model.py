@@ -1,4 +1,4 @@
-"""Loopback-only model and search fixture for the real desktop bridge."""
+"""Loopback-only model, speech-to-text and search fixture for the real desktop bridge."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -21,7 +21,15 @@ class Model(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(value).encode())
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/v1/audio/transcriptions":
+            assert b'filename="speech.wav"' in raw and b"RIFF" in raw
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"text": " Hello from the microphone "}')
+            return
+        body = json.loads(raw)
         if self.path == "/api/show":
             self.send_response(200)
             self.end_headers()
