@@ -43,7 +43,8 @@ def stdio():
     if query == "stall":
         time.sleep(15)
     if query == "oversize":
-        frame(2, {"content": [{"type": "text", "text": "x" * 1_048_576}]})
+        # One byte past the 16 MiB reply limit shared with the reference.
+        frame(2, {"content": [{"type": "text", "text": "x" * 16_777_216}]})
         return
     if query == "error":
         frame(2, {"isError": True, "content": [{"type": "text", "text": SECRET}]})
