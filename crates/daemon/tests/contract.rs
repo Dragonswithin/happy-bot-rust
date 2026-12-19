@@ -1101,6 +1101,8 @@ mod mail;
 mod office;
 #[path = "contract/phone_tools.rs"]
 mod phone_tools;
+#[path = "../src/linux/photos/samples.rs"]
+mod photo_samples;
 #[path = "contract/photos.rs"]
 mod photos;
 #[path = "contract/picture_fixture.rs"]
