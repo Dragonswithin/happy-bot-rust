@@ -1,10 +1,12 @@
 # Happy Bot rewrite roadmap
 
-**The configured assistant is in development.** The [Plasma pilot](INSTALL.md) now
-includes the shared KDE conversation and settings UI. Explicit Ask streams answers,
-processes supported tool calls and records conversations unless retention is disabled
-or the turn is ephemeral. A hosted fallback after a failed local request needs consent.
-See [the assistant checkpoint](PARITY.md) for evidence, limitations and test commands.
+**Feature parity with Happy Bot KDE is ported; release verification is not done.**
+Every reference HTTP route, CLI group and tool has a Rust implementation, and Ken
+runs the Rust build as his live Happy Bot. The shared screens match the original in the
+visual harness, and the model request, tool offering and connected apps match it on a
+copy of a live profile. Much of the behavior is still proven only against fakes and
+containers. [PARITY.md](PARITY.md) records the evidence and the agreed differences, and
+[HANDOFF.md](HANDOFF.md) lists what still needs real hardware, accounts or desktops.
 
 This plan follows [the six stages in the architecture](ARCHITECTURE.md#port-order) and the
 [KDE product decisions](https://github.com/Dragonswithin/happy-bot-kde/blob/82f87f383e1e76928f44fd1be10903361851c947/docs/ROADMAP.md#decisions).
@@ -44,10 +46,10 @@ without KDE libraries. Record any differences and missing controls before callin
 |---|---|---|
 | 1. Session and settings | Read path verified on synthetic profiles | Reliable private discovery and compatible read-only adoption of existing configuration |
 | 2. Instant search and open | Working development build | File opens from a real input field without starting an assistant turn |
-| 3. Configured assistant | Explicit Ask, Stop, tools and archives under test | A configured model and tools stream, cancel, ask, remember and respect privacy and cost limits |
-| 4. Desktop actions | System, desktop and organizer actions under test | Authorized changes independently verified in throwaway desktops |
-| 5. Features and shared application | Shared KDE screens, partial backend support | One complete setup, app and Plasma experience with optional integrations |
-| 6. Distribution and migration | User-local preview and one installed Plasma pilot | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
+| 3. Configured assistant | Ported from the reference request, chain and tool loop; live with a hosted model | A configured model and tools stream, cancel, ask, remember and respect privacy and cost limits |
+| 4. Desktop actions | All tools ported; checked against fakes and mock services | Authorized changes independently verified in throwaway desktops |
+| 5. Features and shared application | Every screen and feature ported and matched in the visual harness; real accounts and other desktops unverified | One complete setup, app and Plasma experience with optional integrations |
+| 6. Distribution and migration | User-local installer with rollback, live on Ken's Plasma desktop; next stage | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
 
 ### Stage 1. Session and settings
 
@@ -150,6 +152,13 @@ rollback, interruption and a disconnected service. Check display and Wi-Fi actio
 hardware with an independent recovery path. Keep unsafe or unsupported cases marked explicitly.
 
 ### Stage 5. Complete the user experience
+
+Status, 19 December 2026: each open item below has a Rust implementation that matches
+the original in the visual, wire and side-by-side checks. The items stay open until
+they pass on real accounts and desktops, as [How to call a stage complete](#how-to-call-a-stage-complete)
+requires. Ken skipped the real mail, Home Assistant and non-Plasma desktop checks on
+19 December; GNOME, COSMIC, Hyprland and Sway were run in containers
+([Wayland plan](WAYLAND.md)).
 
 - [x] Read the saved Home grid, tile placement and greeting. Open the finder from Home in
   the shared window and from the Plasma logo. Preserve a working Back button. Preview the

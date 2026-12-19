@@ -1,4 +1,4 @@
-# Happy Bot parity handoff · 18 December 2026
+# Happy Bot parity handoff · 19 December 2026
 
 Ken resumed the rewrite on 18 December 2026 with the goal of full UI and
 feature parity with Happy Bot KDE. The Rust build is still a preview.
@@ -8,7 +8,7 @@ feature parity with Happy Bot KDE. The Rust build is still a preview.
 | Location | State |
 | --- | --- |
 | Public repository | [Dragonswithin/happy-bot-rust](https://github.com/Dragonswithin/happy-bot-rust) is `origin`. The local GitLab project stays as the `gitlab` remote. Push both at checkpoints |
-| Installed Rust release | `fbafa1488cbffbdb64e5`, built from `293b621`. Rollback `aaa2952e6d76f958c468` is the previous working checkpoint |
+| Installed Rust release | `4fb58f0935377eff229e`, built from `a1d9b39`. Rollback `b16f3e0c2452ae2dbaa4` is the previous working checkpoint |
 | KDE reference | `b5f724f`, clean. No rewrite edits |
 
 On 16 December 2026 a distribution update of `libcrypto-awslc` broke the
@@ -26,10 +26,21 @@ for live values: clock, System info readings, free memory and temporary
 paths. Those runs led to porting the model request, the model chain, the
 tool loop and the connected-app bridge from the reference, since the port had
 rewritten them (see [PARITY.md](PARITY.md), 19 December). Release
-`9a0590b300c1041651c3` is installed, with `b03243bbae3760a74186` kept for
-rollback. The app (tray icon and floating Happy Bot) starts at login and
+`4fb58f0935377eff229e` is installed (see the table above). The app (tray icon and floating Happy Bot) starts at login and
 after each install. On a private copy of the live settings, both daemons
-offer the same 215 tools, and calendar, office and Immich reads match. Next come the real-hardware and real-account checks below.
+offer the same 215 tools in the same order, lend the same 167, and calendar,
+office and Immich reads match. Mail (against a TLS IMAP fake) and Home
+Assistant (against a fake server) answer character for character as the
+original does. Speakers, a Bluetooth headset microphone and the open sound
+were checked on the live desktop. A cue now plays after half a second of
+silence when the output is asleep, an agreed difference. Ken chose R10: Enter
+with no match does not contact a model.
+
+GNOME (mutter), COSMIC, Hyprland and Sway run the search window in containers
+(`tests/desktop/compositors.sh`). Ken skipped real accounts and real logins on
+those desktops on 19 December. The roadmap's next stage is Stage 6,
+distribution: a versioned release artifact and one install, upgrade and
+uninstall flow.
 
 ## Start the next session here
 
@@ -46,7 +57,9 @@ python3 -IB scripts/port-status.py --brief
 
 On 18 December 2026 eleven parallel ports and a gap-closing wave brought the
 source scan to **179 of 179 HTTP routes, 29 of 29 CLI groups and 216 of 216
-tool names**. [PARITY.md](PARITY.md) records what each part implements and
+tool names**. The scan now reports 214 of 216 names because
+`search_files` and `search_web` are offered as the original's bridged names
+(`<server>__find_files`, `<server>__search`). [PARITY.md](PARITY.md) records what each part implements and
 which tests exercise it. Most new behavior was verified only against fakes,
 mock D-Bus services and loopback fixtures in private homes.
 
@@ -71,9 +84,9 @@ both daemons.
 
 ## Unverified on real hardware and accounts
 
-- Mail with a real provider, now encrypted with TLS or STARTTLS.
-- Real microphones, speakers, Speech Dispatcher, Piper, whisper.cpp and
-  hands-free on a live desktop.
+- Mail with a real provider (only a TLS IMAP fake so far).
+- Speech Dispatcher and hands-free on a live desktop. Speakers, a Bluetooth
+  headset microphone, Piper and whisper.cpp passed on 19 December.
 - Window, panel, widget, GUI automation, browser and notification tools
   against a live KWin, Plasma shell, AT-SPI tree and portals.
 - Device and settings tools (audio, network, Bluetooth, displays, printers,
@@ -81,8 +94,9 @@ both daemons.
 - Immich, Home Assistant and Radicale set up from scratch; Craft office apps;
   the picture generator and SearXNG updating for real (the SearXNG weekly
   update for the live instance is due).
-- Package actions on apt, dnf and zypper systems; GNOME, COSMIC and
-  Hyprland sessions.
+- Package actions on apt, dnf and zypper systems. Real GNOME, COSMIC,
+  Hyprland and Sway logins: panels, launchers and global shortcuts (the search
+  window passed in containers).
 
 ## Remaining product work
 
