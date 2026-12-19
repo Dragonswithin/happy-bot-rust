@@ -1052,3 +1052,28 @@ The populated profile now brings one saved, pinned conversation
 (0.04%, the caret). `profiles/native.json` repeats the populated run in
 Native mode. Every page matched the original under the same thresholds and
 with the same explained differences as in mascot mode.
+
+## Settings and wire parity · 18 December 2026
+
+With the populated visual profile, and separately with a private copy of the
+live profile, both daemons reported identical effective settings: all 155 and
+all 323 scalar values matched.
+
+`tests/wire/compare.sh ../happy-bot-kde` starts both daemons from the same
+profile in a private namespace and compares status and JSON shape for every
+GET route. The first run found four gaps, now fixed:
+
+- `/models/local-engine/tune` lacked the reference's `tuning` and `summary`.
+- `/models/local-engine` lacked `tuning`, and its `tuning_summary` used Rust
+  wording. Both now use the reference text and Python's rounding.
+- `/models/local-engine` answered a missing engine with 409 instead of the
+  reference's 400 `invalid`.
+- `/models/thinking` without a known model returned defaults instead of 404.
+
+Now 51 of 62 routes match exactly. In the other 11 the Rust reply only adds
+fields: `ok`, `services`, `settings_source`, `type`, process `started` for
+PID-reuse protection, `cpu.sensor`, export metadata and the setup options'
+`everyday` list. The exception is `/calendar/events`, where the reference
+answers 500 without a calendar. No route lacks a field the reference sends.
+POST routes and streamed events are covered by the contract and QML tests,
+not by this comparison.

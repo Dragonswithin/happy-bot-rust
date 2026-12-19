@@ -444,6 +444,10 @@ pub(super) async fn route(s: &std::sync::Arc<Session>, r: &Input) -> Result {
         "/models/discover" => discover(c).await,
         "/models/own-server" => probe(c, r, true).await,
         "/models/use" => add(s, r, None).await,
+        // The reference names no default model here: 404 without a known name.
+        "/models/thinking" if !c.models.contains_key(r.arg("name")) => {
+            Err(Fault::missing("There is no such model."))
+        }
         _ => {
             let name = if r.arg("name").is_empty() {
                 c.ranked().first().copied().unwrap_or_default()

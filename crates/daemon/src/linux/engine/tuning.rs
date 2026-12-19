@@ -242,35 +242,149 @@ async fn draft(s: &Session, job: &Work, addr: &str, model: &str) -> Result {
     Ok(json!({"length":length,"previous":old,"results":rates}))
 }
 
-fn message(v: &Value) -> String {
-    let Some(threads) = v["threads"].as_u64() else {
-        return String::new();
-    };
-    let mut text = if threads > 0 {
-        let driver = if v["backend"] == "vulkan" {
-            "Vulkan"
-        } else {
-            "its default graphics driver"
-        };
-        format!(
-            "The engine uses {driver} with {threads} of {} CPU threads.",
-            v["cpu_threads"]
-        )
+/// Python's `round`: halves go to the even neighbour.
+fn round_even(x: f64) -> i64 {
+    let r = x.round();
+    if (x - x.trunc()).abs() == 0.5 && (r as i64) % 2 != 0 {
+        (r - x.signum()) as i64
     } else {
-        "The engine kept its original settings.".to_owned()
-    };
-    if let Some(n) = v["draft"]["length"].as_u64() {
-        text.push_str(&if n == 0 {
-            " Drafting is off.".into()
-        } else {
-            format!(" The model drafts {n} tokens ahead.")
-        });
+        r as i64
     }
-    text
+}
+/// Python's `{:g}`: six significant digits without trailing zeros.
+fn general(x: f64) -> String {
+    if x == 0.0 || !x.is_finite() {
+        return if x == 0.0 { "0".into() } else { x.to_string() };
+    }
+    let exp = x.abs().log10().floor() as i32;
+    if !(-4..6).contains(&exp) {
+        let text = format!("{:.5e}", x);
+        let (mantissa, power) = text.split_once('e').unwrap_or((&text, "0"));
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        let power: i32 = power.parse().unwrap_or(0);
+        return format!(
+            "{mantissa}e{}{:02}",
+            if power < 0 { '-' } else { '+' },
+            power.abs()
+        );
+    }
+    let decimals = (5 - exp).max(0) as usize;
+    let text = format!("{:.*}", decimals, x);
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').into()
+    } else {
+        text
+    }
+}
+/// The engine sentence of the reference `engine_tuning._engine_summary`.
+fn engine_summary(v: &Value) -> String {
+    let results: Vec<&Value> = v["results"].as_array().into_iter().flatten().collect();
+    let backend = v["backend"].as_str().unwrap_or_default();
+    let item_backend = |item: &Value| item["backend"].as_str().unwrap_or_default().to_owned();
+    let chosen = results
+        .iter()
+        .position(|item| item["threads"] == v["threads"] && item_backend(item) == backend);
+    let own: Vec<usize> = (0..results.len())
+        .filter(|&i| item_backend(results[i]).is_empty())
+        .collect();
+    let own = if own.is_empty() {
+        (0..results.len()).collect()
+    } else {
+        own
+    };
+    // Python's max keeps the first of equal maxima.
+    let untuned = own
+        .iter()
+        .copied()
+        .fold(None::<usize>, |best, i| match best {
+            Some(b) if results[b]["threads"].as_f64() >= results[i]["threads"].as_f64() => Some(b),
+            _ => Some(i),
+        });
+    let driver = if backend == "vulkan" {
+        "Vulkan"
+    } else {
+        "the graphics driver it came with"
+    };
+    let text = format!(
+        "The engine runs on {driver} with {} of this computer's {} CPU threads",
+        v["threads"], v["cpu_threads"]
+    );
+    if let (Some(c), Some(u)) = (chosen, untuned)
+        && c != u
+        && let (Some(mine), Some(base)) = (
+            results[c]["cpu_percent"].as_f64(),
+            results[u]["cpu_percent"].as_f64(),
+        )
+        && base != 0.0
+    {
+        let saved = round_even(100.0 * (1.0 - mine / base));
+        if saved > 0 {
+            return format!("{text}: about as fast as before tuning, with {saved}% less CPU.");
+        }
+    }
+    format!("{text}, the best it measured.")
+}
+/// The drafting sentence of the reference `draft_tuning.summary`.
+fn draft_summary(d: &Value) -> String {
+    let rate = |length: &Value| {
+        d["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|item| &item["length"] == length)
+            .and_then(|item| item["write_per_second"].as_f64())
+    };
+    let length = d["length"].as_u64().unwrap_or_default();
+    let chosen = rate(&d["length"]).unwrap_or_default();
+    let mut text = if length == 0 {
+        "Drafting ahead is off, the fastest here".to_owned()
+    } else {
+        format!(
+            "It drafts {length} token{} ahead ({} tokens a second)",
+            if length > 1 { "s" } else { "" },
+            general(chosen)
+        )
+    };
+    if let Some(previous) = d["previous"].as_u64()
+        && previous != length
+        && let Some(before) = rate(&d["previous"]).filter(|r| *r != 0.0)
+    {
+        let faster = round_even(100.0 * (chosen / before - 1.0));
+        if faster > 0 {
+            text.push_str(&format!(
+                ", {faster}% faster than the model's own setting of {previous}"
+            ));
+        }
+    }
+    text + "."
+}
+/// What the last tuning chose, worded as the reference `engine_tuning.summary`.
+pub(super) fn describe(v: &Value) -> String {
+    let mut parts = vec![];
+    if v["results"].as_array().is_some_and(|r| !r.is_empty()) {
+        parts.push(engine_summary(v));
+    }
+    if v["draft"].is_object() && v["draft"]["length"].is_u64() {
+        parts.push(draft_summary(&v["draft"]));
+    }
+    if parts.is_empty() {
+        "This computer has too few CPU threads to tune.".into()
+    } else {
+        parts.join(" ")
+    }
+}
+/// The last tuning record (`tuning.json` beside the engine), or null.
+pub(super) fn record(s: &Session) -> Value {
+    let path = installed::root(&s.settings().value).join("tuning.json");
+    store::json(&path, Value::Null).unwrap_or_default()
 }
 pub(super) fn summary(s: &Session) -> String {
-    let path = installed::root(&s.settings().value).join("tuning.json");
-    message(&store::json(&path, Value::Null).unwrap_or_default())
+    let found = record(s);
+    if found.is_object() {
+        describe(&found)
+    } else {
+        String::new()
+    }
 }
 fn config(unit: &str, old: &str, backend: &str, threads: u64) -> Result<String> {
     let mut opts = options(&format!("{unit}\n{old}"));
@@ -349,7 +463,7 @@ async fn run(s: &Session, job: &Work) -> Result {
     changed=false;
     found["draft"]=draft(s,job,&addr,model).await?;
     store::save(&path,&found)?;
-    Ok(json!({"ok":true,"message":message(&found)}))
+    Ok(json!({"ok":true,"message":describe(&found)}))
  }.await;
     if changed && result.is_err() {
         set(&addr, &old).await.map_err(|_| {
@@ -378,7 +492,16 @@ pub(in crate::linux) fn route(s: Arc<Session>, r: &Input) -> Result {
     if r.method == "POST" {
         start(s)
     } else {
-        Ok(s.jobs.status("tune"))
+        // The reference adds the last tuning and its sentence to the progress.
+        let mut status = s.jobs.status("tune");
+        let found = record(&s);
+        status["summary"] = if found.is_object() {
+            describe(&found).into()
+        } else {
+            "".into()
+        };
+        status["tuning"] = found;
+        Ok(status)
     }
 }
 #[cfg(test)]
@@ -393,6 +516,30 @@ mod tests {
             current(&json!({"parameters":"temperature 0.7\ndraft_num_predict 3"})),
             Some(3)
         )
+    }
+    #[test]
+    fn summaries_match_the_reference_wording() {
+        let found = json!({"threads":4,"cpu_threads":16,"backend":"vulkan","results":[
+            {"backend":"","threads":16,"cpu_percent":80.0},{"backend":"vulkan","threads":4,"cpu_percent":30.0}],
+            "draft":{"length":3,"previous":2,"results":[{"length":2,"write_per_second":10.0},{"length":3,"write_per_second":12.5}]}});
+        assert_eq!(
+            describe(&found),
+            "The engine runs on Vulkan with 4 of this computer's 16 CPU threads: about as fast as before tuning, with 62% less CPU. It drafts 3 tokens ahead (12.5 tokens a second), 25% faster than the model's own setting of 2."
+        );
+        let plain = json!({"threads":16,"cpu_threads":32,"backend":"","results":[{"backend":"","threads":16,"cpu_percent":null}],"draft":null});
+        assert_eq!(
+            describe(&plain),
+            "The engine runs on the graphics driver it came with with 16 of this computer's 32 CPU threads, the best it measured."
+        );
+        assert_eq!(
+            describe(&json!({"results":[]})),
+            "This computer has too few CPU threads to tune."
+        );
+        assert_eq!(round_even(62.5), 62);
+        assert_eq!(round_even(63.5), 64);
+        assert_eq!(general(39.57), "39.57");
+        assert_eq!(general(12.0), "12");
+        assert_eq!(general(1234567.0), "1.23457e+06");
     }
     #[test]
     fn engine_edits_keep_tuning() {

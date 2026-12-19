@@ -20,11 +20,9 @@ fn settings_path() -> PathBuf {
     managed::dir().join(format!("{CHAT}.d/90-happy-bot-rust.conf"))
 }
 fn owned() -> Result<(String, String)> {
+    // The reference answers every engine error with 400 `invalid`.
     managed::chat().ok_or_else(|| {
-        Fault::new(
-            "not_configured",
-            "Only Happy Bot’s own local chat engine has engine settings.",
-        )
+        Fault::invalid("Only Happy Bot’s own local chat engine has engine settings.")
     })
 }
 fn overrides() -> Result<String> {
@@ -296,6 +294,7 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
         ("GET", "/models/local-engine") => {
             let mut value = details(&s.settings().value, r.arg("name")).await?;
             value["tune"] = s.jobs.status("tune");
+            value["tuning"] = tuning::record(s);
             value["tuning_summary"] = tuning::summary(s).into();
             Ok(value)
         }
