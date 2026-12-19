@@ -1,4 +1,6 @@
 //! Single-use approval handles, revocation on cancellation, and an action journal.
+//! The approval card's detail is the call's arguments, preceded by the reason a
+//! per-call assessment gave (`tools::gate`), such as a complete rename preview.
 use super::{
     api::{self, Fault, Input, Result},
     assistant::Turn,
@@ -102,6 +104,17 @@ pub(super) async fn check(
     summary: &str,
     force: bool,
 ) -> Result<()> {
+    check_with(turn, call, risk, summary, None, force).await
+}
+/// `check` with the assessed reason shown above the arguments.
+pub(super) async fn check_with(
+    turn: &mut Turn,
+    call: &Value,
+    risk: &str,
+    summary: &str,
+    reason: Option<&str>,
+    force: bool,
+) -> Result<()> {
     let config = &turn.session.settings().value;
     let tool = call["name"]
         .as_str()
@@ -120,7 +133,10 @@ pub(super) async fn check(
         .insert(id.clone(), tx);
     let _handle = Handle(gate.clone(), id.clone());
     let rememberable = !danger && !force;
-    let detail = serde_json::to_string_pretty(&call["arguments"]).unwrap_or_default();
+    let mut detail = serde_json::to_string_pretty(&call["arguments"]).unwrap_or_default();
+    if let Some(reason) = reason.filter(|r| !r.is_empty()) {
+        detail = format!("{reason}\n\n{detail}");
+    }
     turn.emit(json!({"type":"approval_required","id":id,"call_id":call["id"],"tool":tool,"risk":risk,"summary":summary,"detail":detail,"can_remember":rememberable})).await?;
     let (decision, remember) = match tokio::time::timeout(Duration::from_secs(300), rx).await {
         Ok(Ok((true, remember))) => ("allow", remember),

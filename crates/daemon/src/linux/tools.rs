@@ -1,7 +1,33 @@
 //! The advertised schema and the dispatcher share an allowlist. A model
 //! cannot re-enable a disabled group by guessing an operation's name.
+//! File, archive, trash and shell operations are judged per call by `gate`
+//! (risk, precheck, approval wording) before the permission gate asks.
+mod archives;
 mod basics;
 mod connected;
+mod conversions;
+mod developer;
+mod files;
+pub(super) mod gate;
+mod git;
+mod inspect;
+mod listing;
+mod moves;
+mod observe;
+mod outputs;
+mod paths;
+mod renames;
+pub(super) mod reversal;
+mod sandbox;
+mod services;
+mod shell;
+mod shell_reads;
+mod shell_risk;
+mod shell_rules;
+mod shell_words;
+mod terminal;
+mod transfer;
+mod trash;
 use super::{
     api::{Fault, Result},
     assistant::{Next, Turn},
@@ -70,7 +96,7 @@ pub(super) fn registry(
             "research_web" if Source::web(c).is_ok() => (),
             "recall" if context::allows_context(c, m) => (),
             "recall" => continue,
-            n if basics::NAMES.contains(&n) => (),
+            n if basics::NAMES.contains(&n) || gate::owns(n) => (),
             _ => continue,
         }
         items.push(json!({"name":alias,"description":description,"parameters":args}));
@@ -245,6 +271,7 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
             Ok(turn.connected.run(&turn.session, name, args).await?.into())
         }
         n if n.contains("__") => Ok(turn.connected.run(&turn.session, n, args).await?.into()),
+        n if gate::owns(n) => gate::run(turn, n, args).await,
         _ => basics::run(turn, name, args).await,
     }
 }
@@ -309,13 +336,27 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         let info = &CATALOG[catalog_name(name)];
         let spec = specs.iter().find(|s| s["name"] == name);
         let connected = turn.connected.risk(name, args);
+        let moves = turn
+            .completed
+            .iter()
+            .filter(|k| k.starts_with("move_path:"))
+            .count();
+        let assessed = gate::assess(&turn.chat.workspace, name, args, moves);
         let risk = if let Some((risk, _)) = connected {
             risk
+        } else if let Some(judged) = &assessed {
+            judged.risk
         } else if super::controls::danger(name, args)
             || entry.as_ref().is_some_and(|e| {
                 matches!(
                     e["kind"].as_str(),
-                    Some("file_created" | "file_replaced" | "copied" | "file_appended")
+                    Some(
+                        "file_created"
+                            | "file_replaced"
+                            | "copied"
+                            | "file_appended"
+                            | "output_created"
+                    )
                 )
             })
         {
@@ -330,6 +371,8 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
             "Protected data".into()
         } else if let Some(undo) = entry.as_ref() {
             format!("Undo {}", undo["summary"].as_str().unwrap_or("change"))
+        } else if let Some(judged) = &assessed {
+            judged.summary.clone()
         } else {
             summary(name, args)
         };
@@ -364,12 +407,16 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
                 return Err(Fault::invalid("Call this tool on its own."));
             }
             validate(args, &spec["parameters"])?;
+            if let Some(problem) = assessed.as_ref().and_then(|a| a.problem.clone()) {
+                return Err(problem);
+            }
             let force = match name {
                 "search_files" => Source::files(config)?.server.approve_each_call,
                 "search_web" | "research_web" => Source::web(config)?.server.approve_each_call,
                 _ => connected.is_some_and(|(_, force)| force),
             };
-            if let Err(e) = permissions::check(turn, call, risk, &label, force).await {
+            let reason = assessed.as_ref().map(|a| a.reason.as_str());
+            if let Err(e) = permissions::check_with(turn, call, risk, &label, reason, force).await {
                 denied = e.code == "denied";
                 return Err(e);
             }
@@ -378,7 +425,11 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
             if !enabled(current, catalog_name(name)) {
                 return Err(Fault::denied("This tool has been switched off."));
             }
-            let answer = invoke(turn, name, args).await?;
+            let scope = assessed
+                .as_ref()
+                .map(|a| a.call(call_id))
+                .unwrap_or_default();
+            let answer = gate::scope(scope, invoke(turn, name, args)).await?;
             if search::private(&answer.text, current, &turn.session.token, false) {
                 return Err(Fault::new("private", "The result contains protected data."));
             }
@@ -475,7 +526,13 @@ pub(super) async fn serve(
             "Remove protected data before calling a tool.",
         ));
     }
-    let risk = if super::controls::danger(name, &args) {
+    let assessed = gate::assess("", name, &args, 0);
+    if let Some(problem) = assessed.as_ref().and_then(|a| a.problem.clone()) {
+        return Ok(json!({"ok":true,"succeeded":false,"text":problem.message}));
+    }
+    let risk = if let Some(judged) = &assessed {
+        judged.risk
+    } else if super::controls::danger(name, &args) {
         "danger"
     } else {
         CATALOG[catalog_name(name)]["risk"]
@@ -496,7 +553,8 @@ pub(super) async fn serve(
     }
     permissions::audit(&call, risk, "ran for another program")?;
     let mut turn = Turn::external(session)?;
-    let result = invoke(&mut turn, name, &args).await;
+    let scope = assessed.map(|a| a.call(&Value::Null)).unwrap_or_default();
+    let result = gate::scope(scope, invoke(&mut turn, name, &args)).await;
     let (ok, text) = match result {
         Ok(answer) => (true, answer.text),
         Err(e) => (false, e.message),
