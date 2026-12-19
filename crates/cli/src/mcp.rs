@@ -1,6 +1,6 @@
 //! The three stdio entry points share one bounded JSON-RPC framing loop.
 use crate::client::{Client, Result};
-use happy_bot_core::search::{Backend, MAX_HITS};
+use happy_bot_core::search::{Backend, served};
 use happy_bot_platform::files;
 use serde_json::{Value, json};
 use std::{
@@ -66,7 +66,7 @@ fn index(backend: Backend, query: &str, limit: usize) -> Result<Value> {
     Ok(json!(
         files::hits(candidates, limit)
             .into_iter()
-            .map(|hit| json!({"name":hit.title,"path":hit.location}))
+            .map(|hit| served::file_row(&hit.location))
             .collect::<Vec<_>>()
     ))
 }
@@ -96,11 +96,21 @@ fn web(base: &Url, query: &str, limit: usize) -> Result<Value> {
             .limit(4 * MAX_FRAME)
             .read_to_vec()?,
     )?;
-    let hits=value["results"].as_array().ok_or("No search results received.")?.iter().filter_map(|hit|{
-        let link=hit["url"].as_str()?;
-        happy_bot_core::site_identity(link)?;
-        Some(json!({"title":hit["title"].as_str().unwrap_or(link),"url":link,"snippet":hit["content"].as_str().unwrap_or_default().chars().take(600).collect::<String>()}))
-    }).take(limit).collect::<Vec<_>>();
+    let hits = value["results"]
+        .as_array()
+        .ok_or("No search results received.")?
+        .iter()
+        .filter_map(|hit| {
+            let link = hit["url"].as_str()?;
+            happy_bot_core::site_identity(link)?;
+            Some(served::web_row(
+                hit["title"].as_str().unwrap_or_default(),
+                link,
+                hit["content"].as_str().unwrap_or_default(),
+            ))
+        })
+        .take(limit)
+        .collect::<Vec<_>>();
     Ok(json!(hits))
 }
 
@@ -126,32 +136,29 @@ fn request(server: &Server<'_>, method: &str, p: &Value) -> Result<Value> {
             json!({"content":[{"type":"text","text":out["text"]}],"isError":out["succeeded"]!=true}),
         );
     }
-    let (name, description) = match server {
-        Server::Files(_) => ("find_files", "Find local files by name."),
-        Server::Web(_) => ("search", "Search the web using SearXNG."),
+    let kind = match server {
+        Server::Files(_) => served::Kind::Files,
+        Server::Web(_) => served::Kind::Web,
         _ => unreachable!(),
     };
+    let name = kind.tool_name();
     if method == "tools/list" {
-        return Ok(
-            json!({"tools":[{"name":name,"description":description,"inputSchema":{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":MAX_HITS}},"required":["query"]}}]}),
-        );
+        return Ok(json!({"tools":[kind.tool()]}));
     }
     let args = &p["arguments"];
     let query = happy_bot_core::search::query(args["query"].as_str().unwrap_or_default());
     if p["name"] != name || query.is_empty() || query.chars().any(char::is_control) {
         return Err("Choose a supported tool and a single-line search query.".into());
     }
-    let limit = args["limit"]
-        .as_i64()
-        .unwrap_or(8)
-        .clamp(1, MAX_HITS as i64) as usize;
+    let limit = kind.limit(args);
     let rows = match server {
         Server::Files(backend) => index(*backend, &query, limit)?,
         Server::Web(url) => web(url, &query, limit)?,
         _ => unreachable!(),
     };
-    let payload = json!({"results":rows});
-    Ok(json!({"content":[{"type":"text","text":payload.to_string()}],"structuredContent":payload}))
+    let rows = rows.as_array().cloned().unwrap_or_default();
+    let text = served::results_text(kind, &rows);
+    Ok(json!({"content":[{"type":"text","text":text}],"structuredContent":{"results":rows}}))
 }
 fn reply(server: &Server<'_>, line: &[u8]) -> Option<Value> {
     let Ok(message) = serde_json::from_slice::<Value>(line) else {

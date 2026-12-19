@@ -247,7 +247,7 @@ remain unverified.
 `happy-bot eval [--model NAME]` sends the reference's eight everyday requests
 as ephemeral dry runs and prints pass or FAIL, seconds, the tools used and
 the problem for each, then the tally. It exits with failure when any request
-fails. The configured file search role counts as `search_files`. A unit test
+fails. The configured file search role counts under its bridged `<server>__<tool>` name. A unit test
 checks the judging rules. `tests/assistant/smoke.sh` runs it against the
 scripted model and checks the tally line. Results with real models depend on
 which tools are implemented and were not measured.
@@ -1207,3 +1207,29 @@ private session. The original offers `recent_notifications` and
 `open_notification` once its watcher is exported on the session bus; the port
 waited for Plasma's notification server to accept it. Readiness now follows
 the reference, and Home matches pixel for pixel.
+
+### The live profile compared · 19 December 2026
+
+Both daemons read a private copy of the live settings, and calls that only
+read were compared. Calendar, office suites and Immich photo search
+matched. The comparison turned up three differences, now fixed:
+
+- **Server tool lists:** `/tools/servers` hid every tool outside a server's
+  allowlist, so settings could not offer the library reader's other five
+  tools. `mcp::list` now returns them all, as the reference does. The
+  allowlist applies where tools are offered to a model.
+- **Search tools:** Happy Bot's own search servers (`happy-bot
+  file-index-serve`, `web-search-serve`) reached models as Rust-only
+  `search_files` and `search_web`. They are now bridged as
+  `<server>__find_files` and `<server>__search`, as the reference does, with
+  its role prefixes. They are answered inside the daemon, and the tool text,
+  limits and result text are shared with the CLI servers
+  (`core::search::served`). The web search role's results carry the
+  reference's `web_sources` card, which the panel draws and the port never
+  sent.
+- **The library reader's `zim_query`:** it was dropped because its
+  description contains a short number that is also a tool server environment
+  value. The reference never drops a tool for its description, so neither
+  does the port now.
+
+On the live profile both daemons now offer the same 215 tools.

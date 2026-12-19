@@ -145,9 +145,11 @@ impl Connected {
             if Path::new(&entry.command)
                 .file_name()
                 .is_some_and(|n| n == "happy-bot")
+                && mcp::internal(entry).is_none()
             {
-                // Built-in roles are served directly. Never recursively call
-                // this session's own exported tool catalog.
+                // Never recursively call this session's own exported tool
+                // catalog (`happy-bot mcp-serve`). Its search servers are
+                // bridged and answered in the daemon (`search::served`).
                 continue;
             }
             if entry.on_demand {
@@ -173,9 +175,10 @@ impl Connected {
                 let names = out.direct.entry(server.clone()).or_default();
                 for tool in tools {
                     let name = tool["name"].as_str().unwrap_or_default();
-                    if !allowed(c, server, name)
-                        || search::private(&tool.to_string(), c, &s.token, false)
-                    {
+                    // As the reference, a tool is never dropped for what its
+                    // description says; stored values are hidden in what a
+                    // model reads (`context::prepare`) and refused in calls.
+                    if !allowed(c, server, name) {
                         continue;
                     }
                     let model_name = alias(server, name);
@@ -235,7 +238,7 @@ impl Connected {
         specs.extend(listing::specs(&servers, &listing::named(&self.on_demand)));
     }
     /// `list_app_tools`: the connections, or one app's operations.
-    async fn list(&self, s: &Session, c: &Config, app: &str, search: &str) -> Result<String> {
+    async fn list(&self, c: &Config, app: &str, search: &str) -> Result<String> {
         let label = |app: &str| self.accounts.iter().find(|(a, _, _)| *a == app);
         if app.is_empty() {
             let mut apps = self
@@ -306,7 +309,7 @@ impl Connected {
                 .collect();
             (found, false)
         } else if self.on_demand.iter().any(|(s, _)| s == app) {
-            (self.listed(s, c, app).await?, true)
+            (self.listed(c, app).await?, true)
         } else {
             return Err(Fault::invalid(format!(
                 "No app '{app}'. Call list_app_tools with no arguments to see the available connections."
@@ -315,7 +318,7 @@ impl Connected {
         Ok(listing::operations(app, on_demand, &found, search))
     }
     /// An on-demand server's permitted tools.
-    async fn listed(&self, s: &Session, c: &Config, server: &str) -> Result<Vec<Value>> {
+    async fn listed(&self, c: &Config, server: &str) -> Result<Vec<Value>> {
         Ok(tools_of(&c.tool_servers[server], c.agent.local_only)
             .await?
             .into_iter()
@@ -323,7 +326,6 @@ impl Connected {
                 tool["name"]
                     .as_str()
                     .is_some_and(|name| allowed(c, server, name))
-                    && !search::private(&tool.to_string(), c, &s.token, false)
             })
             .collect())
     }
@@ -334,6 +336,14 @@ impl Connected {
         self.tools
             .get(name)
             .map(|(server, tool)| (server.as_str(), tool.as_str()))
+    }
+    /// The sources card for a call to the web search role's tool.
+    pub fn card(&self, name: &str, text: &str) -> Option<Value> {
+        let (server, tool) = self.tools.get(name)?;
+        let role = self.snapshot.as_ref()?.value.roles.get("web_search")?;
+        (role.server == *server && role.tool == *tool)
+            .then(|| search::served::web_card(text))
+            .flatten()
     }
     pub fn risk(&self, name: &str, args: &Value) -> Option<(&'static str, bool)> {
         let (server, _) = self.binding(name, args)?;
@@ -356,7 +366,7 @@ impl Connected {
         if name == "list_app_tools" {
             let app = args["app"].as_str().unwrap_or_default();
             let search = args["search"].as_str().unwrap_or_default().trim();
-            return self.list(s, c, app, search).await;
+            return self.list(c, app, search).await;
         }
         let mut inner = args.clone();
         let (server, tool) = if name == "use_app_tool" {
@@ -383,7 +393,7 @@ impl Connected {
                 }
             };
             if !self
-                .listed(s, c, server)
+                .listed(c, server)
                 .await?
                 .iter()
                 .any(|t| t["name"] == tool)
@@ -401,6 +411,9 @@ impl Connected {
             return Err(unavailable());
         }
         let entry = &c.tool_servers[&server];
+        if let Some(kind) = mcp::internal(entry) {
+            return search::served::run(s, entry, kind, &inner).await;
+        }
         let params = json!({"name":tool,"arguments":inner});
         if search::private_arguments(&params, &|v| {
             search::private(v, c, &s.token, !c.agent.local_only)

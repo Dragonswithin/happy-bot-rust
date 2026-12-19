@@ -111,7 +111,6 @@ pub(super) fn registry(
         }
         let mut args = info["parameters"].clone();
         let mut description = info["description"].as_str().unwrap_or_default().to_owned();
-        let mut alias = name.as_str();
         match name.as_str() {
             "calculate" | "select_workspace" => (),
             "search_documents"
@@ -139,14 +138,6 @@ pub(super) fn registry(
                     delegate_choices(c, &sorted)
                 );
             }
-            "index__search" if Source::files(c).is_ok() => {
-                alias = "search_files";
-                args = search_args();
-            }
-            "web__search" if Source::web(c).is_ok() => {
-                alias = "search_web";
-                args = search_args();
-            }
             "research_web" if Source::web(c).is_ok() => (),
             "make_picture" if super::pictures::offered(c) => {
                 description = super::pictures::description(c);
@@ -170,7 +161,7 @@ pub(super) fn registry(
             n if desktop::offered(n) => (),
             _ => continue,
         }
-        items.push(json!({"name":alias,"description":description,"parameters":args}));
+        items.push(json!({"name":name,"description":description,"parameters":args}));
     }
     items
 }
@@ -204,16 +195,6 @@ fn delegate_choices(c: &Config, names: &[String]) -> String {
         })
         .collect::<Vec<_>>();
     format!("[{}]", rows.join(", "))
-}
-fn search_args() -> Value {
-    json!({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"]})
-}
-fn catalog_name(name: &str) -> &str {
-    match name {
-        "search_files" => "index__search",
-        "search_web" => "web__search",
-        n => n,
-    }
 }
 pub(super) fn workspace(raw: &str) -> Result<String> {
     let path = attachments::checked_path(raw)?;

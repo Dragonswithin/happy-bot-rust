@@ -9,21 +9,20 @@ use crate::linux::{
 use happy_bot_core::{
     loopback,
     schema::{Role, ToolServer},
+    search::served,
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::Path, time::Duration};
 use tokio::{sync::Semaphore, time::timeout};
 static CALLS: Semaphore = Semaphore::const_new(6);
 
-fn internal(server: &ToolServer) -> Option<(&'static str, &'static str)> {
+/// Which of Happy Bot's own search servers `server` runs, if any; the daemon
+/// answers those itself (`search::served`).
+pub(in crate::linux) fn internal(server: &ToolServer) -> Option<served::Kind> {
     if !server.url.is_empty() || Path::new(&server.command).file_name()? != "happy-bot" {
         return None;
     }
-    match server.args.first()?.as_str() {
-        "file-index-serve" => Some(("find_files", "Search local files by name.")),
-        "web-search-serve" => Some(("search", "Search the web for links.")),
-        _ => None,
-    }
+    served::Kind::of(server.args.first()?)
 }
 pub(in crate::linux) async fn invoke(
     server: &ToolServer,
@@ -83,14 +82,15 @@ pub(in crate::linux) async fn invoke_within(
         .map_err(|_| Fault::failed("Tool server timed out."))?
         .map_err(Into::into)
 }
+/// Every tool the server offers, as the reference's `list_tools`: the
+/// server's `tools` allowlist is applied where tools are offered to a model
+/// (`tools::Connected`), not here, so settings can show the rest.
 pub(in crate::linux) async fn list(server: &ToolServer, offline: bool) -> Result<Vec<Value>> {
     if !server.enabled {
         return Err(Fault::denied("This server is disabled."));
     }
-    let tools = if let Some((name, description)) = internal(server) {
-        vec![
-            json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}},"required":["query"]}}),
-        ]
+    let tools = if let Some(kind) = internal(server) {
+        vec![kind.tool()]
     } else {
         let mut reply = invoke(server, offline, Value::Null).await?;
         reply["tools"]
@@ -107,10 +107,6 @@ pub(in crate::linux) async fn list(server: &ToolServer, offline: bool) -> Result
                     && n.len() <= 128
                     && !n.chars().any(char::is_control)
                     && seen.insert(n.to_string())
-                    && server
-                        .tools
-                        .as_ref()
-                        .is_none_or(|names| names.iter().any(|name| n == name))
             })
         })
         .take(256)

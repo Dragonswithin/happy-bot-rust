@@ -1,6 +1,7 @@
 //! Instant-search policy, protocol types and input normalization. Inspecting a
 //! role is pure. Only an explicit search can contact a configured server.
 mod candidates;
+pub mod served;
 use crate::{
     models::loopback,
     schema::{Config, Role, ToolServer},

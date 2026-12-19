@@ -5,9 +5,9 @@
 //! use (any one of them) and, optionally, a digit the answer must contain.
 //! Requests go to the session daemon as ephemeral dry runs, so only look-up
 //! tools are offered and nothing on the computer changes. The configured
-//! file search role is advertised as `search_files`, which stands in for the
-//! reference's bridged `<server>__<tool>` name. Output lines and the exit
-//! status match the reference: failure when any scenario fails.
+//! file search role counts under its bridged `<server>__<tool>` name, as the
+//! daemon offers it (`tools::Connected`). Output lines and the exit status
+//! match the reference: failure when any scenario fails.
 use super::client::{Client, Result};
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -18,6 +18,20 @@ struct Scenario {
     digit: bool,
 }
 const FILE_SEARCH: &str = "__file_search__";
+/// A server tool's model-visible name (`mcp_bridge.bridged_name`).
+fn bridged(server: &str, tool: &str) -> String {
+    format!("{server}__{tool}")
+        .chars()
+        .take(64)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
 const SCENARIOS: &[Scenario] = &[
     Scenario {
         request: "What time is it?",
@@ -102,11 +116,16 @@ pub fn run(client: &Client, args: &[String]) -> Result<bool> {
         _ => return Err("usage: happy-bot eval [--model NAME]".into()),
     };
     let settings = client.request("GET", "/settings", &Value::Null)?;
-    let file_search = if settings["settings"]["roles"]["file_search"].is_object() {
-        "search_files"
+    let role = &settings["settings"]["roles"]["file_search"];
+    let file_search = if role.is_object() {
+        bridged(
+            role["server"].as_str().unwrap_or_default(),
+            role["tool"].as_str().unwrap_or_default(),
+        )
     } else {
-        ""
+        String::new()
     };
+    let file_search = file_search.as_str();
     let mut passed = 0;
     for s in SCENARIOS {
         let started = Instant::now();
@@ -186,9 +205,9 @@ mod tests {
         assert_eq!(named["problem"], "did not use find_files or list_directory");
         let searched = judge(
             files,
-            "search_files",
+            "files__find_files",
             &[
-                json!({"type":"tool_call","name":"search_files"}),
+                json!({"type":"tool_call","name":"files__find_files"}),
                 json!({"type":"text_delta","text":"Found it."}),
             ],
             0.,

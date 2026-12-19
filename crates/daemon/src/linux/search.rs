@@ -4,6 +4,7 @@ pub(super) mod discovery;
 mod http;
 pub(super) mod mcp;
 pub(super) mod searxng;
+pub(super) mod served;
 pub(super) mod setup;
 mod stdio;
 use super::{Session, bounded};

@@ -99,26 +99,6 @@ pub(super) async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<
             })
         }
         "ask_user" | "suggest_next" => basics::choices(name, args),
-        "search_files" => Ok(json!(
-            search::files(
-                turn.session.clone(),
-                required(args, "query")?.into(),
-                limit(args, "limit", 10, 20)
-            )
-            .await?
-        )
-        .to_string()
-        .into()),
-        "search_web" => Ok(json!(
-            search::web(
-                &turn.session,
-                required(args, "query")?,
-                limit(args, "limit", 8, 20)
-            )
-            .await?
-        )
-        .to_string()
-        .into()),
         "research_web" => {
             let query = required(args, "query")?;
             let mut results = Vec::new();
@@ -193,7 +173,14 @@ pub(super) async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<
         "list_app_tools" | "use_app_tool" => {
             Ok(turn.connected.run(&turn.session, name, args).await?.into())
         }
-        n if n.contains("__") => Ok(turn.connected.run(&turn.session, n, args).await?.into()),
+        n if n.contains("__") => {
+            let text = turn.connected.run(&turn.session, n, args).await?;
+            Ok(Answer {
+                card: turn.connected.card(n, &text),
+                text,
+                ..Default::default()
+            })
+        }
         n if desktop::owns(n) => Ok(desktop::run(&turn.session, n, args).await?.into()),
         n if gate::owns(n) => gate::run(turn, n, args).await,
         _ => basics::run(turn, name, args).await,

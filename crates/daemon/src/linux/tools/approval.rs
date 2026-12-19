@@ -111,7 +111,7 @@ pub(in crate::linux) async fn dispatch(
         let arguments_error = call["arguments_error"].as_str().unwrap_or_default();
         let settings = turn.session.settings();
         let config = &settings.value;
-        let info = &CATALOG[catalog_name(name)];
+        let info = &CATALOG[name];
         let spec = specs.iter().find(|s| s["name"] == name);
         let connected = turn.connected.risk(name, args);
         let desktop_risk = desktop::classify(name, args).await;
@@ -204,7 +204,7 @@ pub(in crate::linux) async fn dispatch(
             )))
         } else {
             async {
-                if !enabled(config, catalog_name(name)) {
+                if !enabled(config, name) {
                     return Err(Fault::invalid("That tool is unavailable."));
                 }
                 if private {
@@ -218,8 +218,7 @@ pub(in crate::linux) async fn dispatch(
                     return Err(problem);
                 }
                 let force = match name {
-                    "search_files" => Source::files(config)?.server.approve_each_call,
-                    "search_web" | "research_web" => Source::web(config)?.server.approve_each_call,
+                    "research_web" => Source::web(config)?.server.approve_each_call,
                     _ => connected.is_some_and(|(_, force)| force),
                 };
                 let reason = assessed.as_ref().map(|a| a.reason.as_str());
@@ -234,7 +233,7 @@ pub(in crate::linux) async fn dispatch(
                 }
                 ran = true;
                 let current = &turn.session.settings().value;
-                if !enabled(current, catalog_name(name)) {
+                if !enabled(current, name) {
                     return Err(Fault::denied("This tool has been switched off."));
                 }
                 // Only a type_text call approved as danger may type into a web page field.
@@ -432,13 +431,10 @@ pub(in crate::linux) async fn serve(
     } else if super::super::controls::danger(name, &args) || escalated(config, name, &args).await {
         "danger"
     } else {
-        CATALOG[catalog_name(name)]["risk"]
-            .as_str()
-            .unwrap_or("danger")
+        CATALOG[name]["risk"].as_str().unwrap_or("danger")
     };
     let force = match name {
-        "search_files" => Source::files(config)?.server.approve_each_call,
-        "search_web" | "research_web" => Source::web(config)?.server.approve_each_call,
+        "research_web" => Source::web(config)?.server.approve_each_call,
         _ => false,
     };
     let call = json!({"name":name,"arguments":args});
