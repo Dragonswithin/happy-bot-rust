@@ -143,7 +143,8 @@ Item {
 
         Flickable {
 
-            acceptedButtons: Qt.NoButton
+            // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+            Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
             id: filesFlick
 
             contentWidth: width

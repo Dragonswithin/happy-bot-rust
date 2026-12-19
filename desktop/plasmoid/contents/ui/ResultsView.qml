@@ -1186,7 +1186,8 @@ AssistantSurface {
 
                 Flickable {
                     id: tasksFlick
-                    acceptedButtons: Qt.NoButton
+                    // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+                    Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
                     contentWidth: width
                     contentHeight: tasksPage.implicitHeight + view.inset * 2
                     flickableDirection: Flickable.VerticalFlick
@@ -1232,7 +1233,8 @@ AssistantSurface {
                 QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
 
                 Flickable {
-                    acceptedButtons: Qt.NoButton
+                    // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+                    Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
                     contentWidth: width
                     contentHeight: picturesPage.implicitHeight + view.inset * 2
                     flickableDirection: Flickable.VerticalFlick
@@ -1265,7 +1267,8 @@ AssistantSurface {
                 Flickable {
                     id: systemFlick
 
-                    acceptedButtons: Qt.NoButton
+                    // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+                    Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
                     contentWidth: width
                     contentHeight: systemInfo.implicitHeight + view.inset * 2
                     flickableDirection: Flickable.VerticalFlick
@@ -1299,7 +1302,8 @@ AssistantSurface {
                 QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
 
                 Flickable {
-                    acceptedButtons: Qt.NoButton
+                    // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+                    Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
                     contentWidth: width
                     contentHeight: calendarPage.implicitHeight + view.inset * 2
                     flickableDirection: Flickable.VerticalFlick
@@ -1330,7 +1334,8 @@ AssistantSurface {
                 QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
 
                 Flickable {
-                    acceptedButtons: Qt.NoButton
+                    // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+                    Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
                     contentWidth: width
                     contentHeight: quickSettingsPage.implicitHeight + view.inset * 2
                     flickableDirection: Flickable.VerticalFlick
@@ -1359,7 +1364,8 @@ AssistantSurface {
 
                 Flickable {
 
-                    acceptedButtons: Qt.NoButton
+                    // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+                    Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
                     id: articleFlick
                     contentWidth: width
                     // The page view scrolls itself and fills the body; the text view scrolls here.
@@ -1404,7 +1410,8 @@ AssistantSurface {
 
                 Flickable {
 
-                    acceptedButtons: Qt.NoButton
+                    // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+                    Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
                     contentWidth: width
                     contentHeight: fixCard.naturalHeight + view.inset * 2
                     flickableDirection: Flickable.VerticalFlick
@@ -1434,7 +1441,8 @@ AssistantSurface {
 
                 Flickable {
 
-                    acceptedButtons: Qt.NoButton
+                    // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+                    Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
                     id: transcript
 
                     contentWidth: width
@@ -1556,7 +1564,8 @@ AssistantSurface {
                 visible: view.welcomeVisible && !view.firstRunWizardOpen
 
                 contentItem: Flickable {
-                    acceptedButtons: Qt.NoButton
+                    // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+                    Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
                     id: welcomeArea
                     contentWidth: width
                     contentHeight: welcome.implicitHeight + Kirigami.Units.smallSpacing + view.inset

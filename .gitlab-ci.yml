@@ -41,4 +41,5 @@ windows-compile:
   stage: check
   script:
     - rustup target add x86_64-pc-windows-gnu
+    - apt-get update && apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
     - cargo check --workspace --locked --target x86_64-pc-windows-gnu

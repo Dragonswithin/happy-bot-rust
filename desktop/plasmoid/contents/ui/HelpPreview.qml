@@ -60,7 +60,8 @@ ColumnLayout {
                                                    : toolsArea.contentHeight
         QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
         Flickable {
-            acceptedButtons: Qt.NoButton
+            // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
+            Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
             id: toolsArea
             contentWidth: width
             contentHeight: controls.implicitHeight + 2 * Kirigami.Units.smallSpacing
