@@ -921,3 +921,10 @@ overview, Home Assistant, office, offline library, photos, pictures, mail
 and calendar, voice typing, Read aloud, hands-free, routines, history and
 behavior. In the empty synthetic profile all thirteen match the original
 (twelve at 0.00%, history at 0.26% through dates).
+
+`PROFILE=tests/visual/profiles/populated.json` repeats the comparison with
+two configured models, remembered facts, a routine, two world clocks, voice
+and a picture service. Every settings and setup page matched the original
+(0.00%, history 0.26%). Home, recents, tasks and pictures differed by under
+0.5%, only in the input field's caret and focus ring. Calendar, quick
+settings and system info differed for the reasons above.

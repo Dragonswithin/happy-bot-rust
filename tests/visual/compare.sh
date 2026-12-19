@@ -3,12 +3,13 @@
 # rewrite, from identical synthetic profiles, and compare them pixel by pixel.
 #
 #   tests/visual/compare.sh [KDE_CHECKOUT] [OUT_DIR]
+#   PROFILE=tests/visual/profiles/populated.json tests/visual/compare.sh ...
 #
 # Side "kde" runs the reference package's QML with its own client against
 # the reference Python daemon (PYTHONPATH=KDE_CHECKOUT/src). Side "rust" runs
 # the staged Rust package against the Rust daemon. Each side gets a private
 # HOME, XDG directories and session bus (the reference test_session.sh), and
-# a copy of the same config.json. Pages are drawn offscreen with the software
+# a copy of the same config.json: PROFILE, by default profiles/empty.json. Pages are drawn offscreen with the software
 # renderer at a fixed size, inside a private user and network namespace. compare.py reports the share of changed pixels
 # per page and writes overlays to OUT_DIR/diff. OUT_DIR defaults to a new
 # folder under /var/tmp, outside the repository, and is kept for review.
@@ -26,12 +27,8 @@ bin=$(cd "${CARGO_TARGET_DIR:-$root/target}/debug" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$out"/{kde,rust}
-cat > "$tmp/config.json" <<'JSON'
-{"version":2,"ui":{"robot_style":"rivet","robot_mascot":true,"start_greeting":true,
- "start_screen":["files","web","calculate","help","calendar","quick","tasks","system","pictures"],
- "clock_zones":["Europe/Berlin"]},
- "history_days":30}
-JSON
+profile=${PROFILE:-$root/tests/visual/profiles/empty.json}
+cp "$profile" "$tmp/config.json"
 side() {
     local name=$1 ui=$2 images=$3 start=$4
     local home="$tmp/$name"

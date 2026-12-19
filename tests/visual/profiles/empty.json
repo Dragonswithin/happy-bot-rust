@@ -1,0 +1,4 @@
+{"version":2,"ui":{"robot_style":"rivet","robot_mascot":true,"start_greeting":true,
+ "start_screen":["files","web","calculate","help","calendar","quick","tasks","system","pictures"],
+ "clock_zones":["Europe/Berlin"]},
+ "history_days":30}
