@@ -219,8 +219,8 @@ async fn app_volume(args: &Value) -> Result<String> {
         return Err(Fault::invalid("'application' is required."));
     }
     let mute = &args["mute"];
-    let percent = super::number(args, "percent", 0., 150.)?;
-    if percent.is_none() && mute.is_null() {
+    let wanted_percent = super::number(args, "percent", 0., 150.)?;
+    if wanted_percent.is_none() && mute.is_null() {
         return Err(Fault::invalid(
             "Give 'percent' (0 to 150), 'mute', or both.",
         ));
@@ -240,7 +240,7 @@ async fn app_volume(args: &Value) -> Result<String> {
             "No application named '{wanted}' is playing sound right now."
         )));
     }
-    let level = percent.map(|p| p.trunc() as i64);
+    let level = wanted_percent.map(|p| p.trunc() as i64);
     for s in &streams {
         let index = s["index"].to_string();
         if let Some(p) = level {
@@ -270,7 +270,7 @@ async fn app_volume(args: &Value) -> Result<String> {
             return Err(Fault::failed(format!(
                 "{} reads {}{} after the change.",
                 app(now),
-                super::audio::percent(now),
+                percent(now),
                 if now["mute"] == true { ", muted" } else { "" }
             )));
         }
