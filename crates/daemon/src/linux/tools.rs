@@ -74,6 +74,11 @@ pub(super) fn registry(
                 if !c.semantic_search.folders.is_empty()
                     && !c.agent.disabled_tool_groups.iter().any(|g| g == "files") => {}
             n if super::pim::offered(c, n) => (),
+            n if super::home::offered(c, n) => (),
+            n if super::office::NAMES.contains(&n) => (),
+            n if super::photos::offered(c, m, n) => {
+                super::photos::describe(c, &mut description, &mut args)
+            }
             n if super::controls::NAMES.contains(&n)
                 || super::reminders::NAMES.contains(&n)
                 || super::tasks::NAMES.contains(&n) => {}
@@ -232,6 +237,32 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
                     .into(),
             )
         }
+        n if super::photos::NAMES.contains(&n) => {
+            let (text, card) = super::photos::run(&turn.session.settings().value, args).await?;
+            Ok(Answer {
+                text,
+                card,
+                ..Default::default()
+            })
+        }
+        n if super::pim::MAIL.contains(&n) => {
+            Ok(
+                super::pim::mail_tool(&turn.session.settings().value, n, args)
+                    .await?
+                    .into(),
+            )
+        }
+        n if super::office::NAMES.contains(&n) => {
+            let workspace = turn.chat.workspace.clone();
+            Ok(super::office::run(&turn.session, &workspace, n, args)
+                .await?
+                .into())
+        }
+        n if super::home::NAMES.contains(&n) => {
+            Ok(super::home::run(&turn.session.settings().value, n, args)
+                .await?
+                .into())
+        }
         n if super::pim::NAMES.contains(&n) => {
             Ok(super::pim::run(&turn.session.settings().value, n, args)
                 .await?
@@ -382,6 +413,11 @@ fn summary(name: &str, args: &Value) -> String {
         .trim()
         .into()
 }
+/// Service-dependent approval: some `change` calls need approval each time
+/// depending on what they touch (security devices, uploaded attachments).
+async fn escalated(c: &Config, name: &str, args: &Value) -> bool {
+    super::pim::danger(name, args) || super::home::danger(c, name, args).await
+}
 pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) -> Result<Next> {
     let mut next = Next::Continue;
     let mut denied = false;
@@ -416,6 +452,7 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         } else if let Some(risk) = desktop_risk {
             risk
         } else if super::controls::danger(name, args)
+            || escalated(config, name, args).await
             || entry.as_ref().is_some_and(|e| {
                 matches!(
                     e["kind"].as_str(),
@@ -601,7 +638,7 @@ pub(super) async fn serve(
     }
     let risk = if let Some(risk) = desktop::classify(name, &args).await {
         risk
-    } else if super::controls::danger(name, &args) {
+    } else if super::controls::danger(name, &args) || escalated(config, name, &args).await {
         "danger"
     } else {
         CATALOG[catalog_name(name)]["risk"]

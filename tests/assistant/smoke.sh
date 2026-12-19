@@ -72,6 +72,17 @@ case "$3" in
 esac
 FIXTURE
 chmod +x "$tmp/bin/wl-copy" "$tmp/bin/plasma-apply-wallpaperimage" "$tmp/bin/qdbus6"
+# tst_Services.qml: no container engine or real Immich is ever probed, one
+# office suite is a program and one a Flatpak, and one photo is indexed.
+for engine in podman docker podman-compose docker-compose; do
+    printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/$engine"
+done
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/libreoffice"
+printf '#!/bin/sh\ntest "$1" = list && echo org.onlyoffice.desktopeditors\nexit 0\n' > "$tmp/bin/flatpak"
+chmod +x "$tmp/bin"/{podman,docker,podman-compose,docker-compose,libreoffice,flatpak}
+mkdir -p "$tmp/home/Pictures/Trip"
+printf jpeg > "$tmp/home/Pictures/Trip/IMG_0001.jpg"
+export HAPPY_BOT_IMMICH_ADDRESSES=
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data"
 export XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_DIRS=/usr/share
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software

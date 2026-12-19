@@ -27,6 +27,7 @@ mod documents;
 mod downloads;
 mod engine;
 mod history;
+mod home;
 mod jobs;
 mod library;
 // Shared with the desktop-context work; not every helper has a caller here yet.
@@ -37,8 +38,10 @@ mod meaning;
 mod models;
 mod network;
 mod notices;
+mod office;
 mod packages;
 mod permissions;
+mod photos;
 mod pictures;
 mod pim;
 mod preferences;
@@ -58,6 +61,7 @@ mod tools;
 #[allow(dead_code)]
 mod typing;
 mod undo;
+mod units;
 mod wallpapers;
 mod web;
 use axum::{

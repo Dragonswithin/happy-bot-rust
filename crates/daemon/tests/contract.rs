@@ -1083,16 +1083,28 @@ mod desktop;
 mod desktop_gui;
 #[path = "contract/desktop_windows.rs"]
 mod desktop_windows;
+#[path = "contract/fakes.rs"]
+mod fakes;
+#[path = "contract/home.rs"]
+mod home;
 #[path = "contract/kiwix_fixture.rs"]
 mod kiwix_fixture;
 #[path = "contract/library.rs"]
 mod library;
+#[path = "contract/mail.rs"]
+mod mail;
+#[path = "contract/office.rs"]
+mod office;
 #[path = "contract/phone_tools.rs"]
 mod phone_tools;
+#[path = "contract/photos.rs"]
+mod photos;
 #[path = "contract/picture_fixture.rs"]
 mod picture_fixture;
 #[path = "contract/pictures.rs"]
 mod pictures;
+#[path = "contract/radicale.rs"]
+mod radicale;
 #[path = "contract/searxng.rs"]
 mod searxng;
 #[path = "contract/speech.rs"]
