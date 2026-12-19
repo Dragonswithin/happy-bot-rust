@@ -215,3 +215,80 @@ private modes. A Stop that arrived after the copy still restored the original.
 Real engine units, removable and network drives, out-of-space failures,
 the SSD check on several drives and the first-run wizard on a clean desktop
 remain unverified. No move ran against the live profile.
+
+## Photos, office, home automation, mail and Radicale · 18 December 2026
+
+- Photos: `GET /photos`, `/photos/immich`, `/photos/search`; `POST /photos`,
+  `/photos/check`, `/photos/immich`, `/photos/immich/remove` and the
+  `search_photos` tool. The Immich key is sent only as `x-api-key` to its
+  own origin and never returned; a null key reuses the saved one for the
+  same address; named people narrow Smart Search; thumbnails are fetched by
+  the daemon as `data:` URLs. The user's Immich stays reachable under Local
+  Only, another remote address is declined there. `search_photos` is
+  offered only to models on this computer or the user's own server. Happy
+  Bot's own Immich (compose project, marked unit, `immich-state.json`,
+  `<data>/immich`) is recognized, reported, set up, updated from the CLI
+  and removed as the reference does.
+- The own folder index keeps the reference SQLite schema and query
+  grammar, so a KDE-built index is searched as it is. It does not read
+  EXIF dates, cameras or GPS yet and does not download GeoNames, so new
+  rows use the file time and no place; thumbnails are the photo itself, not
+  the freedesktop cache. `PhotoSetup.qml` still describes the full
+  reference behavior.
+- Office: `GET`/`POST /office` and `/office/install`, and
+  `create_document`, `create_spreadsheet`, `create_presentation` and
+  `open_office_file`. Suites are detected by program or Flatpak; choosing
+  Craft adds its apps' MCP servers and another choice removes only those.
+  Installs run Happy Bot's fixed per-user command in a terminal under
+  `script`. Files are the reference's Office Open XML (charts, Markdown,
+  slides with pictures or a photo just found), never replace a file, refuse
+  private folders and are recorded for undo. The Craft command-line makers
+  are not ported: Happy Bot writes the file itself for every suite.
+- Home Assistant: `GET /home`, `POST /home`, `/home/remove`, `/home/setup`,
+  `/home/own/remove`, and `home_devices`, `home_state`, `home_control`.
+  The token is never returned; plain http to the internet is refused; the
+  optional `home-assistant` MCP entry is added or removed only when it is
+  Happy Bot's. `home_control` asks every time for locks, alarm panels,
+  garage doors, gates and doors or more than ten devices (a new
+  service-dependent escalation hook in the dispatcher). The own Home
+  Assistant follows the reference: loopback-only configuration confirmed
+  over the websocket API, onboarding, a long-lived token, removal that
+  keeps the home.
+- Mail: `POST /pim/mail`, `/pim/mail/check`, `/pim/mail/guess` and
+  `list_mail`, `read_mail`, `draft_mail`, `send_mail`. `send_mail` is
+  `danger`; `draft_mail` with attachments asks first; attachments must be
+  regular files outside private folders. **Blocked:** the build has no
+  direct TLS stream dependency, so every real account is refused before
+  any connection with a plain message. The IMAP, SMTP and MIME code runs
+  only against loopback fakes (`HAPPY_BOT_MAIL_PLAINTEXT_LOOPBACK=1`).
+  Enabling it needs `tokio-rustls` (already in `Cargo.lock`) as a direct
+  dependency. Attachment text is read for text parts only; the reference's
+  document extraction and OCR are not ported. Unlike the reference, mail
+  follows the Rust calendar's Local Only rule: only servers on this
+  computer.
+- Radicale: `POST /pim/radicale/setup`, `/share`, `/remove`. Installs into
+  the private Python environment (`packages.rs`, shared with the speech
+  port), writes the reference config, htpasswd and marked unit, shares
+  over HTTPS with a self-signed certificate Happy Bot trusts exactly, and
+  keeps the calendars on removal. `GET /pim` now reports the server's
+  device addresses and setup job.
+- CLI: `happy-bot homeassistant|immich status|update|remove
+  [--delete-data]` and `happy-bot radicale status|remove`, through
+  `POST /services/<name>`. New units carry `X-HappyBotRust=yes` and follow
+  the Rust session unit; units written by Happy Bot KDE are adopted as
+  they are.
+
+`cargo test -p happy-bot-daemon --locked` covers these with unit tests
+(Home Assistant matching and the websocket onboarding against a scripted
+fake, query grammar, Office Open XML parts, MIME parsing and composing,
+Radicale and compose configuration) and contract tests in
+`tests/contract/{home,photos,office,mail,radicale}.rs` against loopback
+fake Home Assistant, Immich, IMAP and SMTP servers and fake `systemctl`,
+`flatpak`, terminal and office programs, including the CLI commands.
+`tests/assistant/tst_Services.qml` drives the real setup pages in both
+packages. Not verified: any real Immich, Home Assistant, Radicale or mail
+server, container pulls and first starts, the own Immich and Home
+Assistant setup end to end, Radicale installation and sharing with real
+`uv` and `openssl`, the office install in a real terminal, opening files
+in real suites, sending mail through a chat approval, and Sway. No check
+touched the live profile or services.
