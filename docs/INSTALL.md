@@ -1,10 +1,11 @@
 # Install and update the Rust preview
 
-The preview supports **search, open and configured chat** in a Wayland login. A saved
-change or an assistant turn can now write to the active profile. Back it up separately
+The preview implements every route, command and assistant tool of Happy Bot KDE
+in a Wayland login (see [PARITY.md](PARITY.md) for what was tested and how). A saved
+change or an assistant turn can write to the active profile. Back it up separately
 before switching builds. Rolling back an application does not undo profile writes.
-System info and sensor monitoring run during a Wayland login. Desktop automation,
-scheduled work and voice remain in progress.
+Many desktop, device, voice and service features were verified only against test
+fakes; check them on your own desktop before relying on them.
 There is no automatic conversion of a KDE installation. The installer refuses
 to replace other clients, the KDE session unit or an unrecognized Rust service.
 

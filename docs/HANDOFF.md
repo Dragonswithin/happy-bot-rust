@@ -8,7 +8,7 @@ feature parity with Happy Bot KDE. The Rust build is still a preview.
 | Location | State |
 | --- | --- |
 | Public repository | [Dragonswithin/happy-bot-rust](https://github.com/Dragonswithin/happy-bot-rust) is `origin`. The local GitLab project stays as the `gitlab` remote. Push both at checkpoints |
-| Installed Rust release | `f0a41d3cae05c21d86d4`, built from `9f4130c`. Rollback `3b5a288d7f9ddbc0b720` links the old system AWS-LC and no longer starts |
+| Installed Rust release | `aaa2952e6d76f958c468`, built from `f7ec5df`. Rollback `8fb318958b1f4d7df44a` is the previous working checkpoint |
 | KDE reference | `b5f724f`, clean. No rewrite edits |
 
 On 16 December 2026 a distribution update of `libcrypto-awslc` broke the
@@ -32,26 +32,56 @@ git -C ../happy-bot-kde status --short --branch
 python3 -IB scripts/port-status.py --brief
 ```
 
-Storage locations are implemented and tested (see [PARITY.md](PARITY.md)).
-The source scan maps **99 of 179 HTTP routes, 18 of 29 CLI groups and 56 of
-216 tool names**. Sway is not installed on the development machine, so the
-desktop smoke's Sway part cannot run there. Its 22 QML checks pass.
+On 18 December 2026 eleven parallel ports and a gap-closing wave brought the
+source scan to **179 of 179 HTTP routes, 29 of 29 CLI groups and 216 of 216
+tool names**. [PARITY.md](PARITY.md) records what each part implements and
+which tests exercise it. Most new behavior was verified only against fakes,
+mock D-Bus services and loopback fixtures in private homes.
+
+The visual harness (`tests/visual/compare.sh`, with an empty and a populated
+profile) draws the shared pages with the original package and Python daemon
+and with the Rust package and daemon. Home, recents, tasks, pictures, all
+eleven settings sections and thirteen setup pages match the original. The
+only differences are live readings and the caret. Calendar differs only because
+the reference daemon shows an internal error without a calendar. Quick
+settings differs because the reference daemon finds no controls without
+PyGObject on this machine.
+
+On the live profile the installer moved the offline library reader off `uvx`
+into Happy Bot's private feature runtime. That was the only settings change.
+Library search, file search, KRunner and the panel field were checked after
+each install. Sway is not installed on the development machine, so the
+desktop smoke's Sway part cannot run there. Its QML checks pass.
+
+## Unverified on real hardware and accounts
+
+- Mail with a real provider, now encrypted with TLS or STARTTLS.
+- Real microphones, speakers, Speech Dispatcher, Piper, whisper.cpp and
+  hands-free on a live desktop.
+- Window, panel, widget, GUI automation, browser and notification tools
+  against a live KWin, Plasma shell, AT-SPI tree and portals.
+- Device and settings tools (audio, network, Bluetooth, displays, printers,
+  drives) changing the real desktop.
+- Immich, Home Assistant and Radicale set up from scratch; Craft office apps;
+  the picture generator and SearXNG updating for real (the SearXNG weekly
+  update for the live instance is due).
+- Package actions on apt, dnf and zypper systems; GNOME, COSMIC and
+  Hyprland sessions.
 
 ## Remaining product work
 
 - Keep the native Wayland constraint. Prioritize Plasma and GNOME, use Sway
   to expose KDE assumptions, then test COSMIC and Hyprland. Check panel
   integration, shortcuts, focus and window controls separately. Do not add X11.
-- Match each KDE screen in the same synthetic state. Preserve shared search,
+- Match each KDE screen in the same synthetic state. Extend the visual
+  harness to the conversation view, the floating shortcut and nested dialogs,
+  and run it with a non-default mascot and Native. Preserve shared search,
   Native mode, mascot accents, keyboard behavior, focus, contrast and nested
-  forms. Current Plasma comparisons and Sway tests cover only part of the
-  desktop matrix.
-- Major gaps include selection and Fix, desktop context, screenshots and
-  typing consent, voice input and read-aloud, offline library, pictures and
-  photos, routines, mail and local service setup, office, home automation and
-  many desktop and file tools. Use the inventory and the source scan for the
-  complete list. Keep tool permissions, Local Only and explicit confirmation
-  in both chat and external tool access.
+  forms on every desktop in the matrix.
+- Every reference feature now has a Rust implementation. Exercise each one
+  on a real desktop and real accounts (see "Unverified" above) and record
+  the result in PARITY.md before calling it done. Keep tool permissions,
+  Local Only and explicit confirmation in both chat and external tool access.
 - Preserve the existing model, web tool and index choices. Retain the
   model-specific thermal safeguards for Ryzen AI Max. Include sustained-load
   and sensor regression tests when changing monitoring.

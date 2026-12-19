@@ -29,7 +29,9 @@ optional software. A dispatch case alone does not establish parity.
 
 At the December search and tool checkpoint, the script found 82 of 179 HTTP
 method and path combinations, 10 of 29 top-level CLI commands and 55 of 216 tool
-names. [Checkpoint notes](PARITY.md) record the exercised behavior.
+names. On 18 December 2026 it found all 179 routes, 29 commands and 216 tool
+names. [Checkpoint notes](PARITY.md) record the exercised behavior and what
+was verified only against fakes.
 
 ## HTTP contract
 
