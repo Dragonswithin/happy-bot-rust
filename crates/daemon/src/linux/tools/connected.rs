@@ -31,7 +31,8 @@ fn allowed(c: &Config, server: &str, tool: &str) -> bool {
                         .is_some_and(|r| r.server == server && r.tool == tool)))
     })
 }
-fn alias(server: &str, tool: &str) -> String {
+/// The model-visible name of `tool` on `server` (`mcp_bridge.bridged_name`).
+pub(in crate::linux) fn alias(server: &str, tool: &str) -> String {
     format!("{server}__{tool}")
         .chars()
         .take(64)

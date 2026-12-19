@@ -74,7 +74,7 @@ use super::{
     attachments, context, permissions, search,
 };
 pub(super) use approval::{dispatch, serve};
-pub(super) use connected::Connected;
+pub(super) use connected::{Connected, alias as bridged_name};
 pub(super) use desktop::undo as undo_desktop;
 pub(super) use gui::window_controls;
 use happy_bot_core::{
@@ -152,6 +152,9 @@ pub(super) fn registry(
             "set_wallpaper" | "wallpaper_choices" => (),
             "recall" if context::allows_context(c, m) => (),
             "recall" => continue,
+            // What these read inside applications stays with models the
+            // context policy lets see it (`ask_stream._model_registry`).
+            "ui_snapshot" | "ui_get_text" if !context::shows_private_results(c, m) => continue,
             n if basics::NAMES.contains(&n) || gate::owns(n) => (),
             n if apps::NAMES.contains(&n)
                 || defaults::NAMES.contains(&n)

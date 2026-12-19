@@ -9,7 +9,7 @@ use super::{
     context,
     history::Chat,
     provider::{self, Usage},
-    search, tools,
+    tools,
 };
 use axum::{body::Body, http::Response};
 use happy_bot_core::schema::{Config, Model};
@@ -22,6 +22,10 @@ use std::{
 };
 use tokio::sync::mpsc;
 
+/// A request is cut to this many characters (`ask_stream.MAX_MESSAGE_CHARS`).
+const MAX_MESSAGE_CHARS: usize = 20000;
+/// Put before a dry run's request; only look-up tools are offered.
+const DRY_RUN_PREFIX: &str = "Dry run: do not change anything (only look-up tools are available). Look up what you need, then list exactly the steps you would take for this request, one per line:\n";
 type Events = mpsc::Sender<Value>;
 async fn send(tx: &Events, event: &Value) -> Result<()> {
     tx.send(event.clone())
@@ -38,6 +42,12 @@ pub(super) struct Turn {
     tx: Events,
     pub(super) dry: bool,
     buttons: bool,
+    /// A Help chat: the model walks the user through it.
+    walkthrough: bool,
+    /// The answering model may hand the request on (`delegate_to_model`).
+    router: bool,
+    /// The model that delegated this request to the answering one.
+    delegated_from: Option<String>,
     files: Files,
     model: String,
     pub connected: tools::Connected,
@@ -83,6 +93,9 @@ impl Turn {
             tx,
             dry: false,
             buttons: false,
+            walkthrough: false,
+            router: false,
+            delegated_from: None,
             files: Files::default(),
             model,
             connected: Default::default(),
@@ -141,13 +154,21 @@ impl Turn {
             ));
         }
         eligible(&name, &c.models[&name], c, !self.files.images.is_empty())?;
+        let more = context::Additions {
+            walkthrough: self.walkthrough,
+            router: self.router,
+            handoff: self
+                .delegated_from
+                .as_deref()
+                .map(|from| (name.as_str(), from)),
+        };
         let (messages, mut meter) = context::prepare(
             &self.session,
             Some(&self.chat),
             m,
             specs,
             &self.files,
-            self.dry,
+            &more,
         )?;
         meter["model"] = name.clone().into();
         self.emit(meter).await?;
@@ -200,6 +221,7 @@ impl Turn {
             let m = &config.models[&name];
             let router = m.chat_router && self.chat.model.is_empty() && !chain.is_empty();
             let candidates = if router { &chain[..] } else { &[] };
+            self.router = router;
             let mut specs = tools::registry(config, m, self.buttons, self.dry, candidates);
             self.connected.extend(&mut specs);
             if attempts == 0 {
@@ -240,6 +262,7 @@ impl Turn {
                                 "timeout" | "unavailable" | "provider" | "failed" | "budget"
                             ) =>
                     {
+                        self.delegated_from = None;
                         break format!("{name} did not answer. {}", e.message);
                     }
                     Err(e) => return Err(e),
@@ -252,11 +275,13 @@ impl Turn {
                     Next::Finish(stop) => return Ok(self.done(stop)),
                     Next::Delegate(target) => {
                         chain.sort_by_key(|n| n != &target);
+                        self.delegated_from = Some(name.clone());
                         break format!("{name} delegated this request.");
                     }
                     Next::Continue => (),
                 }
                 if m.hand_over_long && step >= 4 && !chain.is_empty() && !router {
+                    self.delegated_from = None;
                     break format!("{name} handed this request on after {step} steps.");
                 }
             };
@@ -295,17 +320,22 @@ fn available(c: &Config, chosen: &str, vision: bool) -> Result<(Vec<String>, Vec
 }
 async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     let started = Instant::now();
-    let message = r.arg("message").trim().to_owned();
-    if message.is_empty() || message.len() > 512 * 1024 {
-        return Err(Fault::invalid("Enter a request up to 512 KiB."));
+    let mut message = r
+        .arg("message")
+        .trim()
+        .chars()
+        .take(MAX_MESSAGE_CHARS)
+        .collect::<String>();
+    if message.is_empty() {
+        return Err(Fault::invalid("message is required"));
+    }
+    if r.flag("dry_run") {
+        message = format!("{DRY_RUN_PREFIX}{message}")
+            .chars()
+            .take(MAX_MESSAGE_CHARS)
+            .collect();
     }
     let config = &session.settings().value;
-    if search::private(&message, config, &session.token, false) {
-        return Err(Fault::new(
-            "private",
-            "Remove Happy Bot credentials from your request.",
-        ));
-    }
     let workspace = if let Some(path) = r.body.get("workspace") {
         if config
             .agent
@@ -354,6 +384,7 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     let mut turn = Turn::new(session.clone(), chat, tx.clone(), chain[0].clone());
     turn.buttons = r.flag("buttons");
     turn.dry = r.flag("dry_run");
+    turn.walkthrough = r.flag("walkthrough");
     turn.files = files;
     if config.agent.app_context != happy_bot_core::schema::ContextPolicy::Off {
         turn.files.help_image = super::app_facts::help_image(&r.body);

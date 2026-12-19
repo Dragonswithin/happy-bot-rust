@@ -49,6 +49,7 @@ mod png;
 mod preferences;
 mod process;
 mod provider;
+mod redaction;
 mod reminders;
 mod rewrite;
 mod routines;

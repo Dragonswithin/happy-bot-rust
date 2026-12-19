@@ -95,6 +95,15 @@ fn text<'a>(r: &'a Input, key: &str) -> &'a str {
         .unwrap_or_default()
 }
 
+/// `(title, file)` of each archive in use, newest build, in the settings'
+/// order: what the chat's system message names (`context::instructions`).
+pub(super) fn prompt_archives(library: &happy_bot_core::schema::Library) -> Vec<(String, String)> {
+    shelf::in_use(library)
+        .into_iter()
+        .map(|a| (catalog::title(&a.book), a.path.display().to_string()))
+        .collect()
+}
+
 /// The `/library` routes (see the module docs).
 pub(super) async fn route(s: Arc<Session>, r: &Input) -> Result {
     let settled = |result: std::result::Result<Value, String>| result.map_err(Fault::invalid);

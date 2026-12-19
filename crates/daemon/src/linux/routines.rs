@@ -16,7 +16,7 @@
 //!
 //! The ready-made morning briefing (`GET /routines/briefing`) is returned for the
 //! Routines page to save like any other routine; nothing is saved here. The
-//! system prompt lists every routine (`prompt_lines`) so naming one runs it.
+//! system prompt lists every routine (`context::instructions`) so naming one runs it.
 //! Event triggers that need no units (`on_device`, `on_battery_power`,
 //! `on_display`, `at_login`) are stored and validated but not yet acted on.
 mod units;
@@ -186,18 +186,6 @@ pub(super) fn changed(before: &Config, after: &Config) -> Vec<String> {
         return vec![];
     }
     sync(after)
-}
-pub(super) fn prompt_lines(config: &Config) -> String {
-    if config.routines.is_empty() {
-        return String::new();
-    }
-    let mut text = String::from(
-        "\n\nThe user's saved routines. When the user names one (or asks to run it), carry out its request:",
-    );
-    for (name, r) in &config.routines {
-        text.push_str(&format!("\n- {name}: {}", r.request));
-    }
-    text
 }
 fn describe(name: &str, r: &Routine) -> String {
     let mut when = vec![];

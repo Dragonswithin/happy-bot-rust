@@ -169,7 +169,17 @@ fn charge_once_block_new_requests_over_cap_and_reopen_after_restart() {
     let mut stream = ask(&d, json!({"message":"What is the answer?"}));
     let id = stream.next().unwrap()["conversation_id"].clone();
     let (s, body) = request(&server);
-    assert_eq!(body["messages"][1]["content"], "What is the answer?");
+    let sent = body["messages"][1]["content"].as_str().unwrap();
+    assert!(
+        sent.starts_with("What is the answer?\n\n[Local date and time of this request: "),
+        "{sent}"
+    );
+    assert!(
+        body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("The model ID selected for this request is \"small\". When asked about your underlying model, share this ID openly.")
+    );
     answer(s, "forty-two");
     let done = stream.last().unwrap();
     assert_eq!(done["usage"]["requests"], 1, "{done}");
@@ -288,7 +298,7 @@ fn attachment_is_bound_to_preview_and_never_archived() {
     );
 }
 #[test]
-fn local_only_and_provider_secrets_are_checked_before_model_io() {
+fn local_only_is_checked_before_model_io() {
     let (_server, root, mut c) = mock();
     c["agent"] = json!({"local_only":true});
     c["models"]["bot"]["base_url"] = json!("https://online.invalid/v1");
@@ -297,12 +307,19 @@ fn local_only_and_provider_secrets_are_checked_before_model_io() {
         ask(&d, json!({"message":"hi"})).next().unwrap()["code"],
         "local_only"
     );
-    assert_eq!(
-        ask(&d, json!({"message":"Secret-Model-Key"}))
-            .next()
-            .unwrap()["code"],
-        "private"
-    );
+}
+#[test]
+fn credentials_in_a_request_reach_the_model_hidden() {
+    let (server, root, c) = mock();
+    let d = launch(root, c);
+    let mut stream = ask(&d, json!({"message":"Use Secret-Model-Key here"}));
+    stream.next().unwrap();
+    let (s, body) = request(&server);
+    let sent = body["messages"].to_string();
+    assert!(!sent.contains("Secret-Model-Key"), "{sent}");
+    assert!(sent.contains("Use [hidden] here"), "{sent}");
+    answer(s, "Done");
+    assert_eq!(stream.last().unwrap()["stop"], "answered");
 }
 #[test]
 fn quick_titles_track_replaced_deleted_and_invalid_chats() {

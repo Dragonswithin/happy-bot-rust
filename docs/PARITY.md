@@ -1088,3 +1088,50 @@ loopback CalDAV fixture (`tests/visual/dav_fixture.py`) with an event today.
 The calendar then matched the original (0.04%). In that run every page was
 within 0.7%, with only live values differing. The Native run with the fixture
 was interrupted when work was paused and should be repeated.
+
+### Native run, search field focus and the model request · 19 December 2026
+
+The Native run with the CalDAV fixture finished. Quick settings, Tasks, System
+info and Pictures differed by 0.3–0.7%, within the harness tolerance, but the
+overlays showed a real difference. The original returns keyboard focus to the
+search field after a start-screen page closes; the port re-checked the field
+card when the deferred call ran and left the field unfocused. With the
+original's binding restored, those pages match to 0.01%. What remains is live
+values (clock minute, System info readings, the private home path).
+
+The context meter on Home read ≈73% in the original and ≈67% in the port. The
+cause was the model request itself: the port sent a short rewritten system
+prompt. `context::instructions` now builds the reference message section by
+section:
+- how to work;
+- user, home, host and folders;
+- what else is on this computer;
+- connected apps;
+- mail;
+- routines;
+- the offline library and its archives;
+- plan confirmation;
+- switched-off abilities;
+- the user's instructions;
+- the project folder;
+- remembered facts;
+- the model ID;
+- the Help walkthrough, chat router and handoff lines.
+
+`context::prepare` follows the reference order:
+- every user message ends with when it was sent, and the latest names the
+  previous answer's model;
+- application notes come before their message;
+- old memory-tool calls are hidden;
+- a replied buttons card is marked;
+- attachments follow the reference format and guidance;
+- trimming reserves the tool schemas and leaves a digest of dropped turns.
+
+`redaction` ports the reference secret patterns for hosted models and hides
+every stored credential as `[hidden]` instead of refusing the request. Hosted
+models no longer get `ui_snapshot` and `ui_get_text` unless the context
+policy is `any`. Requests are cut at 20,000 characters, and dry runs carry
+the reference prefix. On the Native profile, the system message is identical
+to the original's except for the temporary home path. The estimate matches
+for a hosted model once `list_app_tools` is counted; that tool is still
+missing from the port (see the next steps).

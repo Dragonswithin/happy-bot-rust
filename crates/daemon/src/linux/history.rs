@@ -74,6 +74,24 @@ fn title(text: &str) -> String {
     format!("{}…", cropped.trim_end())
 }
 impl Chat {
+    /// The model ID (or name) of the last answer a person asked for here,
+    /// which the next request names (`context::prepare`).
+    pub(super) fn previous_model(&self) -> String {
+        self.events
+            .iter()
+            .rev()
+            .find(|e| {
+                e["type"] == "done" && e["stop"] == "answered" && e["origin"] != "application"
+            })
+            .and_then(|e| {
+                e["model_id"]
+                    .as_str()
+                    .filter(|id| !id.is_empty())
+                    .or_else(|| e["model"].as_str())
+            })
+            .unwrap_or_default()
+            .to_owned()
+    }
     pub(super) fn new(text: &str) -> Result<Self> {
         let now = store::now();
         Ok(Self {
