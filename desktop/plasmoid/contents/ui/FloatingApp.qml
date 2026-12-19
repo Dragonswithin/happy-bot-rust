@@ -65,7 +65,9 @@ FloatingButton {
         expanded: button.expanded
         holdOpen: button.holdOpen
         onShowRequested: action => {
-            if (action === "settings" || action.startsWith("setup")) button.open()
+            // Settings opens its own window; the floating view stays as it is, as in the original.
+            if (action === "settings") return
+            if (action.startsWith("setup")) button.open()
             else button.openForApplication()
         }
         onHideRequested: button.close()

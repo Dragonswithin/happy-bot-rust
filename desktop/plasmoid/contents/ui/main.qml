@@ -368,9 +368,12 @@ PlasmoidItem {
         openPopup()
         popup.page.openSetup()
     }
+    /** Happy Bot's settings belong to the app, as in the original: start it if needed and open them there. */
     function openSettings() {
-        openPopup()
-        popup.page.settingsRequested()
+        closePopup()
+        session.request("POST", "/app", { start: true }, () => {
+            session.request("POST", "/app/show", { action: "settings" }, () => {}, () => {})
+        }, () => {})
     }
     function askFromBar(text) {
         if (!text) return

@@ -1299,3 +1299,8 @@ Left as decided or as designed:
   settings.
 - The panel needs Wayland.
 - The one-time import of the old widget configuration is not ported.
+
+Settings… from the panel now starts the app if needed and opens its settings
+there, as the reference does (`openAppSettings`). The one-time import of the
+old widget configuration is not needed: the live profile records it as done
+for both copies (`ui.imported`), and the Rust widget has no such keys.
