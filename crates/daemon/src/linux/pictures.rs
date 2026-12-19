@@ -12,13 +12,19 @@
 //!   origin) without saving; a test makes one picture.
 //! - `POST /pictures` saves: a service change is checked first, `enabled:
 //!   false` turns picture making off, and each option alone changes only
-//!   itself. "Make a picture" on the start screen follows `enabled`.
+//!   itself. "Make a picture" on the start screen follows `enabled`. The
+//!   section's validation and trial rules live in `settings.rs`.
 //! - `POST`/`GET /pictures/local` and `/pictures/local/remove`: `setup.rs`.
 //!
 //! Using pictures (`MakePicture.qml`, `PicturesCard.qml`): `/pictures/make`
 //! (`making.rs`), `/pictures/session`, `/pictures/delete`, `/pictures/save`,
 //! `/pictures/copy` (`wl-copy`) and `/pictures/wallpaper` (saved, then set
 //! through `wallpapers::apply_image`, so it can be undone).
+//!
+//! Services are asked through `services.rs` (`http.rs` for transport,
+//! `comfy.rs`, `costs.rs`); pictures are kept by `kept.rs` and grouped by
+//! `sessions.rs`. The reviewed model list is `catalog.rs`, and the managed
+//! unit's format is `unit.rs`, which `managed::ensure` also uses.
 //!
 //! Every failure is `{"ok":false,"error","code":"invalid"}` with status 400,
 //! as in the reference. Settings writes go through `Profile::change`, which

@@ -248,7 +248,7 @@ list is not refreshed under Local Only. `set_wallpaper` refuses Happy Bot's
 private folders. The weekly generator update (`picture_updates.py`) is not
 ported, so an installed generator stays on its release.
 
-`cargo test -p happy-bot-daemon --locked pictures wallpapers` covers
+`cargo test -p happy-bot-daemon --locked pictures` (and `wallpapers`) covers
 validation, unit recognition and escaping, unpacking, costs, the
 family-safe word check and the wallpaper catalog. The contract tests run a
 loopback fixture for the images API with a bearer key, ComfyUI,
