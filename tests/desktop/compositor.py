@@ -32,6 +32,16 @@ import time
 from wayland import CONFIG, DOCS, OPENED, RUNTIME, daemon, process, wait_for
 
 
+def wait_long(probe, seconds=30):
+    """`wait_for` for slow first starts: a nested compositor may take seconds to draw."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if value := probe():
+            return value
+        time.sleep(.1)
+    raise AssertionError(f"Timed out after {seconds} s waiting for {probe!r}")
+
+
 def sockets():
     return {p.name for p in RUNTIME.glob("wayland-*") if p.is_socket()}
 
@@ -53,13 +63,13 @@ def start(name, stack):
         before = sockets()
         stack.enter_context(process("kwin_wayland", "--virtual", "--width", "1600", "--height", "1000",
                                     "--no-lockscreen", "--socket", "kwin-host"))
-        wait_for(lambda: (RUNTIME / "kwin-host").is_socket())
+        wait_long(lambda: (RUNTIME / "kwin-host").is_socket())
         os.environ["WAYLAND_DISPLAY"] = "kwin-host"
         os.environ["XDG_CURRENT_DESKTOP"] = "Hyprland"
         Path("hyprland.conf").write_text("monitor=,1280x800,auto,1\nmisc {\n disable_hyprland_logo = true\n}\n")
         before = sockets()
         stack.enter_context(process("Hyprland", "-c", str(Path("hyprland.conf").absolute())))
-        return wait_for(lambda: next((s for s in sockets() - before if s != "kwin-host"), None))
+        return wait_long(lambda: next((s for s in sockets() - before if s != "kwin-host"), None))
     os.environ.update(WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS="1")
     Path("sway.conf").write_text("output * mode 1600x1000\nxwayland disable\ndefault_border none\n")
     before = sockets()
@@ -165,14 +175,14 @@ def main(name):
                 app = subprocess.Popen(["happy-bot", "app"], stderr=log,
                                        env={**os.environ, "WAYLAND_DEBUG": "client"})
             try:
-                wait_for(lambda: drawn(trace) or app.poll() is not None)
+                wait_long(lambda: drawn(trace) or app.poll() is not None)
                 time.sleep(1)
                 assert app.poll() is None, f"the app exited with {app.returncode}"
                 assert drawn(trace), "the window was never configured and drawn"
                 print(f"PASS {name}: the search window launched, configured and drew")
                 if typing:
                     typing("tax return", "Down", "Return")
-                    wait_for(OPENED.is_file)
+                    wait_long(OPENED.is_file)
                     assert OPENED.read_text().splitlines() == [DOCS[1]], OPENED.read_text()
                     print(f"PASS {name}: typed search, Down and Enter opened the second match")
                 else:
