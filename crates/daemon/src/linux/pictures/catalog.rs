@@ -15,7 +15,8 @@
 //! repositories, paths, roles and digests are pattern-checked so they can be
 //! used in file names, unit arguments and download URLs. `size_of` names the
 //! computer's size from its graphics memory and `offered` orders the models
-//! for one size. Everything except `refresh` is pure and non-blocking.
+//! for one size. `current` reads one small runtime file and `refresh` may
+//! fetch; everything else is pure.
 use super::super::{network, platform, store};
 use regex::Regex;
 use serde_json::{Value, json};
