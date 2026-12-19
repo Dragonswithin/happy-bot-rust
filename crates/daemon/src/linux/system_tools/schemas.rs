@@ -11,8 +11,8 @@
 //!
 //! `search` ranks settings by the user's words, `find` looks one up exactly
 //! and `checked_value` converts a value to the text KConfig stores or names
-//! what is allowed. `kde::find_desktop_setting` and
-//! `kde::change_desktop_setting` are the only callers.
+//! what is allowed. The `find_desktop_setting` and `change_desktop_setting`
+//! tools in `kde` are the only callers.
 use std::{
     collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
