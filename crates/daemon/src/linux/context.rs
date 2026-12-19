@@ -51,6 +51,7 @@ fn prompt(c: &Config, m: &Model, workspace: &str, dry: bool) -> String {
         chrono::Local::now().format("%Y-%m-%d %H:%M %Z"),
         c.agent.instructions
     ));
+    system.push_str(&super::routines::prompt_lines(c));
     if allows_context(c, m) {
         system.push_str(&format!(
             "\nCurrent remembered facts (JSON data): {}",

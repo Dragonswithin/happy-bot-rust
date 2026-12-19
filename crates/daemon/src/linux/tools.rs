@@ -49,7 +49,8 @@ pub(super) fn registry(
             n if super::pim::offered(c, n) => (),
             n if super::controls::NAMES.contains(&n)
                 || super::reminders::NAMES.contains(&n)
-                || super::tasks::NAMES.contains(&n) => {}
+                || super::tasks::NAMES.contains(&n)
+                || super::routines::NAMES.contains(&n) => {}
             "ask_user" | "suggest_next" if buttons && !dry => (),
             "delegate_to_model" if !candidates.is_empty() && !dry => {
                 args["properties"]["model"]["enum"] = json!(candidates);
@@ -179,6 +180,14 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
             let (s, n, args) = (turn.session.clone(), n.to_owned(), args.clone());
             Ok(
                 super::api::blocking(move || super::tasks::run(&s, &n, &args))
+                    .await?
+                    .into(),
+            )
+        }
+        n if super::routines::NAMES.contains(&n) => {
+            let (s, n, args) = (turn.session.clone(), n.to_owned(), args.clone());
+            Ok(
+                super::api::blocking(move || super::routines::run(&s, &n, &args))
                     .await?
                     .into(),
             )

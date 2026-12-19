@@ -8,6 +8,8 @@ mod client;
 #[cfg(target_os = "linux")]
 mod config;
 #[cfg(target_os = "linux")]
+mod jobs;
+#[cfg(target_os = "linux")]
 mod mcp;
 
 // Qt sends one JSON object through a pipe. File names, queries and the daemon
@@ -79,6 +81,15 @@ fn run() -> client::Result<()> {
         ("mcp-serve" | "file-index-serve" | "web-search-serve", args) => {
             return mcp::serve(url, command, args);
         }
+        ("reminder-due" | "task-reminder-due" | "eval", args) => {
+            let code = match command.as_str() {
+                "reminder-due" => jobs::reminder_due(url, args)?,
+                "task-reminder-due" => jobs::task_reminder_due(url, args)?,
+                _ => jobs::eval(url, args)?,
+            };
+            std::process::exit(code);
+        }
+        ("routine-check", args) => jobs::routine_check(url, args)?,
         ("tools" | "role", args) => mcp::configure(&client::Client::discover(url)?, command, args)?,
         ("endpoint", []) => {
             println!("{}", client::Client::discover(url)?.endpoint());
@@ -138,7 +149,7 @@ fn run() -> client::Result<()> {
     Ok(())
 }
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL";
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | reminder-due alarm|reminder [--] TEXT | task-reminder-due ID STAMP | routine-check --kind network|battery --value VALUE NAME | eval [--model NAME] | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL";
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     match run() {

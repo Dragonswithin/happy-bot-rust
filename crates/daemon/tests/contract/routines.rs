@@ -1,0 +1,218 @@
+//! Routine routes, tools and their systemd user units against an isolated daemon.
+//!
+//! `systemctl` on the test PATH is a fake that appends its arguments to
+//! `systemctl.log` in the temporary root, so no real user manager is touched.
+//! Units are written under the test's `XDG_CONFIG_HOME/systemd/user`. A fake
+//! `happy-bot` on PATH fixes the launcher written into `ExecStart=`.
+use super::turns::{answer, ask, mock, request, tool, utility};
+use super::*;
+
+const NAME: &str = "happy-bot-routine-theresa-gift-reminder-4f4d78-schedule";
+
+fn units(root: &Path) -> std::path::PathBuf {
+    root.join("config/systemd/user")
+}
+fn calls(d: &Daemon) -> String {
+    fs::read_to_string(d.root.path().join("systemctl.log")).unwrap_or_default()
+}
+fn prepare(root: &TempDir) {
+    utility(root, "systemctl", r#"echo "$*" >>systemctl.log"#);
+    utility(root, "happy-bot", "exit 0");
+}
+fn put(d: &Daemon, settings: Value) -> Value {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(10)))
+        .build()
+        .into();
+    let mut r = agent
+        .put(format!("http://{}/settings", d.addr()))
+        .header("Authorization", format!("Bearer {}", d.token))
+        .header("Content-Type", "application/json")
+        .send(json!({ "settings": settings }).to_string())
+        .unwrap();
+    serde_json::from_slice(&r.body_mut().read_to_vec().unwrap()).unwrap()
+}
+fn routine(request: &str, schedule: &str) -> Value {
+    json!({"request":request,"schedule":schedule})
+}
+
+#[test]
+fn briefing_and_unit_lifecycle() {
+    let root = make_root();
+    prepare(&root);
+    let launcher = root.path().join("bin/happy-bot");
+    // An existing pair, byte-identical to what the Python build wrote, stays untouched.
+    let dir = units(root.path());
+    fs::create_dir_all(&dir).unwrap();
+    let service = format!(
+        "[Unit]\nDescription=Assistant routine: Theresa gift reminder\nX-HappyBot=yes\n\n[Service]\nType=oneshot\nExecStart=\"{}\" \"ask\" \"--background\" \"--notify\" \"--\" \"Buy a gift\"\n",
+        launcher.display()
+    );
+    let timer = "[Unit]\nDescription=Assistant routine: Theresa gift reminder\nX-HappyBot=yes\n\n[Timer]\nOnCalendar=09-10 09:10\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n";
+    fs::write(dir.join(format!("{NAME}.service")), &service).unwrap();
+    fs::write(dir.join(format!("{NAME}.timer")), timer).unwrap();
+    fs::write(dir.join("happy-bot-routine-foreign.timer"), "[Unit]\n").unwrap();
+    fs::write(
+        root.path().join("config/happy-bot/config.json"),
+        json!({"routines":{"Theresa gift reminder":routine("Buy a gift","09-10 09:10")}})
+            .to_string(),
+    )
+    .unwrap();
+    let d = Daemon::start(root);
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(calls(&d), "", "startup sync must not touch unchanged units");
+    let b = d.get("/routines/briefing?place=Saint%20Paul");
+    assert_eq!(b["name"], "Morning briefing");
+    assert_eq!(b["routine"]["schedule"], "*-*-* 07:30");
+    assert_eq!(b["routine"]["enabled"], true);
+    assert!(
+        b["routine"]["request"]
+            .as_str()
+            .unwrap()
+            .contains("weather in Saint Paul,")
+    );
+
+    // Adding a routine writes its pair and starts only that timer.
+    let mut settings = d.get("/settings")["settings"].clone();
+    settings["routines"][b["name"].as_str().unwrap()] = b["routine"].clone();
+    let saved = put(&d, settings.clone());
+    assert_eq!(saved["ok"], true, "{saved}");
+    let added = "happy-bot-routine-morning-briefing-";
+    let log = calls(&d);
+    assert!(
+        log.starts_with(
+            "--user daemon-reload\n--user enable --now happy-bot-routine-morning-briefing-"
+        ),
+        "{log}"
+    );
+    assert_eq!(log.lines().count(), 2);
+    let written: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().into_string().unwrap())
+        .filter(|n| n.starts_with(added))
+        .collect();
+    assert_eq!(written.len(), 2, "{written:?}");
+    assert_eq!(
+        fs::read_to_string(dir.join(format!("{NAME}.timer"))).unwrap(),
+        timer
+    );
+
+    // An invalid schedule is refused and changes nothing.
+    let mut bad = settings.clone();
+    bad["routines"]["Broken"] = routine("x", "not a time");
+    assert_eq!(put(&d, bad)["ok"], false);
+    assert_eq!(calls(&d).lines().count(), 2);
+
+    // Removing every routine disables and deletes only our marked units.
+    fs::remove_file(d.root.path().join("systemctl.log")).unwrap();
+    settings["routines"] = json!({});
+    assert_eq!(put(&d, settings)["ok"], true);
+    let log = calls(&d);
+    assert!(
+        log.contains(&format!("--user disable --now {NAME}.timer")),
+        "{log}"
+    );
+    assert!(log.ends_with("--user daemon-reload\n"), "{log}");
+    let left: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(left, ["happy-bot-routine-foreign.timer"]);
+}
+
+#[test]
+fn routine_tools_validate_and_sync() {
+    let (server, root, mut c) = mock();
+    prepare(&root);
+    c["routines"] = json!({"Start work":routine("Open Kate","Mon..Fri 08:30")});
+    fs::write(
+        root.path().join("config/happy-bot/config.json"),
+        c.to_string(),
+    )
+    .unwrap();
+    let d = Daemon::start(root);
+    let mut stream = ask(&d, json!({"message":"Which routines do I have?"}));
+    let (mut s, body) = request(&server);
+    assert!(
+        body.to_string().contains("- Start work: Open Kate"),
+        "routines belong in the system prompt"
+    );
+    tool(&mut s, "list_routines", json!({}));
+    let (s, body) = request(&server);
+    assert!(
+        body.to_string()
+            .contains("Start work (on schedule 'Mon..Fri 08:30'): Open Kate")
+    );
+    answer(s, "One");
+    stream.by_ref().for_each(drop);
+
+    let mut stream = ask(&d, json!({"message":"Back up on Home"}));
+    let (mut s, _) = request(&server);
+    tool(
+        &mut s,
+        "save_routine",
+        json!({"name":"Backup","request":"Back up","on_network":"Home"}),
+    );
+    let (s, body) = request(&server);
+    assert!(
+        body.to_string()
+            .contains("Saved the routine Backup (on joining the network Home): Back up"),
+        "{body}"
+    );
+    answer(s, "Saved");
+    stream.by_ref().for_each(drop);
+    let saved: Value = serde_json::from_slice(
+        &fs::read(d.root.path().join("config/happy-bot/config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved["routines"]["Backup"]["on_network"], "Home");
+    let unit = fs::read_dir(units(d.root.path()))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.to_string_lossy().ends_with("-network.service"))
+        .unwrap();
+    assert!(fs::read_to_string(unit).unwrap().contains(
+        "\"routine-check\" \"--kind\" \"network\" \"--value\" \"Home\" \"--\" \"Backup\""
+    ));
+    assert!(calls(&d).contains("-network.timer"));
+
+    // A schedule systemd would not understand fails the tool, not the turn.
+    let mut stream = ask(&d, json!({"message":"Every blue moon"}));
+    let (mut s, _) = request(&server);
+    tool(
+        &mut s,
+        "save_routine",
+        json!({"name":"Moon","request":"Howl","schedule":"blue moon"}),
+    );
+    let (s, body) = request(&server);
+    assert!(
+        body.to_string().contains("invalid calendar schedule"),
+        "{body}"
+    );
+    answer(s, "No");
+    stream.by_ref().for_each(drop);
+
+    // Deleting is dangerous and waits for approval.
+    let mut stream = ask(&d, json!({"message":"Delete Backup"}));
+    let (mut s, _) = request(&server);
+    tool(&mut s, "delete_routine", json!({"name":"Backup"}));
+    let e = stream.find(|v| v["type"] == "approval_required").unwrap();
+    assert_eq!(e["risk"], "danger");
+    d.post("/approve", json!({"id":e["id"],"decision":"allow"}), 200);
+    let (s, body) = request(&server);
+    assert!(body.to_string().contains("Deleted the routine 'Backup'."));
+    answer(s, "Gone");
+    stream.by_ref().for_each(drop);
+    assert!(calls(&d).contains("disable --now"));
+    assert!(
+        !fs::read_dir(units(d.root.path()))
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("backup"))
+    );
+}

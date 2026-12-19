@@ -36,6 +36,7 @@ mod preferences;
 mod process;
 mod provider;
 mod reminders;
+mod routines;
 mod runner;
 mod search;
 mod sounds;
@@ -325,6 +326,8 @@ async fn serve() -> Result<()> {
         session.monitor.icon.start();
         tokio::spawn(reminders::watch(session.clone()));
         tokio::spawn(meaning::refresh(session.clone()));
+        let routine_session = session.clone();
+        tokio::task::spawn_blocking(move || routines::sync(&routine_session.settings().value));
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));

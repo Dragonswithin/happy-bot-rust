@@ -1079,6 +1079,8 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
 mod storage;
 #[path = "contract/turns.rs"]
 mod turns;
+#[path = "contract/routines.rs"]
+mod routines;
 
 #[test]
 fn web_suggestions_are_opt_in_local_and_respect_clear_after_restart() {
