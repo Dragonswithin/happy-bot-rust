@@ -8,7 +8,7 @@ feature parity with Happy Bot KDE. The Rust build is still a preview.
 | Location | State |
 | --- | --- |
 | Public repository | [Dragonswithin/happy-bot-rust](https://github.com/Dragonswithin/happy-bot-rust) is `origin`. The local GitLab project stays as the `gitlab` remote. Push both at checkpoints |
-| Installed Rust release | `aaa2952e6d76f958c468`, built from `f7ec5df`. Rollback `8fb318958b1f4d7df44a` is the previous working checkpoint |
+| Installed Rust release | `fbafa1488cbffbdb64e5`, built from `293b621`. Rollback `aaa2952e6d76f958c468` is the previous working checkpoint |
 | KDE reference | `b5f724f`, clean. No rewrite edits |
 
 On 16 December 2026 a distribution update of `libcrypto-awslc` broke the
@@ -39,7 +39,7 @@ which tests exercise it. Most new behavior was verified only against fakes,
 mock D-Bus services and loopback fixtures in private homes.
 
 The visual harness (`tests/visual/compare.sh`, with an empty and a populated
-profile) draws the shared pages with the original package and Python daemon
+profile, plus a Native-mode profile) draws the shared pages with the original package and Python daemon
 and with the Rust package and daemon. Home, recents, tasks, pictures, all
 eleven settings sections and thirteen setup pages match the original. The
 only differences are live readings and the caret. Calendar differs only because
@@ -52,6 +52,10 @@ into Happy Bot's private feature runtime. That was the only settings change.
 Library search, file search, KRunner and the panel field were checked after
 each install. Sway is not installed on the development machine, so the
 desktop smoke's Sway part cannot run there. Its QML checks pass.
+
+`tests/wire/compare.sh` compares every GET route's status and JSON shape with
+the reference daemon. Settings read from the live profile are identical in
+both daemons.
 
 ## Unverified on real hardware and accounts
 
