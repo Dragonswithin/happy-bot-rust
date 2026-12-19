@@ -1085,6 +1085,8 @@ mod desktop_gui;
 mod desktop_windows;
 #[path = "contract/fakes.rs"]
 mod fakes;
+#[path = "contract/file_tools.rs"]
+mod file_tools;
 #[path = "contract/home.rs"]
 mod home;
 #[path = "contract/kiwix_fixture.rs"]
@@ -1107,6 +1109,8 @@ mod pictures;
 mod radicale;
 #[path = "contract/searxng.rs"]
 mod searxng;
+#[path = "contract/shell_tools.rs"]
+mod shell_tools;
 #[path = "contract/speech.rs"]
 mod speech;
 #[path = "contract/storage.rs"]

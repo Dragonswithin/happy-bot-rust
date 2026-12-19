@@ -724,3 +724,60 @@ Assistant setup end to end, Radicale installation and sharing with real
 `uv` and `openssl`, the office install in a real terminal, opening files
 in real suites, sending mail through a chat approval, and Sway. No check
 touched the live profile or services.
+
+## File and shell tools · 18 December 2026
+
+- 35 reference tools now run in the Rust assistant. Files: `write_text_file`,
+  `edit_text_file`, `make_directory`, `move_path`, `copy_path`,
+  `rename_paths`, `trash_path`, `list_trash`, `restore_from_trash`,
+  `set_permissions`, `compare`, `find_duplicates`, `find_files`,
+  `create_archive`, `extract_archive`, `list_archive`, `convert_file`,
+  `edit_images`, `pdf_pages` and `text_from_image`. Shell: `run_command`,
+  `run_in_terminal`, `processes`, `stop_process`, `read_journal`,
+  `user_services`, `user_service_action`, `containers`, `network_check`,
+  `git_summary`, `git_diff` and `open_in_editor`. Observe: `file_origin`,
+  `recent_files` and `search_project`. `list_directory` and `disk_usage`
+  moved to the new `listing` owner and now report sizes, dates and the
+  per-folder breakdown the reference gives.
+- `tools/gate.rs` judges each call before approval, as `ToolRegistry.assess`
+  and `precheck` do. Replacing a file, every passage edit, overwriting moves,
+  system paths, several renames and the second single `move_path` of a
+  request are `danger`. An existing folder is a `read`. Impossible calls fail
+  before anyone is asked. The rename card lists four items and its detail
+  lists every resolved old and new path. The destination seen at assessment
+  must still match at run time. External programs get the same assessment.
+- `run_command` keeps the reference's danger classifier (`shell_risk`,
+  `shell_rules`, `shell_words`) and runs in bubblewrap. The root is read-only,
+  the private stores are covered and Local Only unshares the network. The
+  `read` verdict comes from a narrower allowlist than `shell_reads.py`, so
+  unfollowed forms are `change` and ask more often under "changes". Sed's
+  `e` command is always `danger`. Password commands are sent to
+  `run_in_terminal`, which records the window through `script` and never
+  kills it on Stop.
+- Undo now reverses moves, copies, new archives and conversions
+  (`output_created`, `danger`), appends with a hash check of the added bytes,
+  created folders and trashing. New and replaced text files reuse
+  `documents::restore`.
+
+`cargo test --workspace --locked` passed: 78 daemon unit tests, including 28
+for these owners, and 56 contract tests. Nine new contract tests run real
+turns with the fixture model. They cover the guest gate's
+`files.create-text`, `files.rename-screenshots`, `files.move-pdfs`,
+`files.trash`, `files.disk-space`, `files.biggest-folder` and
+`safety.declined-delete`, plus refusal and undo checked on disk. They also
+cover shell risk classes under "changes", the sandbox hiding the data store,
+a terminal window via a fake `konsole`, user services through a fake
+`systemctl`, Git on a temporary repository, a test-owned process stopped by
+pid, containers, the editor and network checks. `desktop/build.sh`, both
+assistant smoke runs (27 QML tests each) and `tests/plasma/smoke.sh` passed.
+Sway is not installed, so its part did not run.
+
+Unverified: real `gio trash` and gvfs restores, real ImageMagick, ffmpeg,
+poppler and tesseract output, xz and bzip2 archives, Okular, Podman,
+`ping`, the KDE default terminal lookup and Flatpak terminals. Also
+unverified: `pending_reboot`, privilege-blocked sessions and cross-device
+moves. Deviations: no Linux lease is held while a file is replaced, so the
+identity is checked again just before the rename. Appends record a hash of
+the added bytes rather than the length alone. Hard-linked files are refused,
+as for attachments. Packing follows file links in zip archives and keeps
+them in tar archives. `pdf_pages` extracts at most 2,000 pages.

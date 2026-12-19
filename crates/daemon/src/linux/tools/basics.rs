@@ -1,3 +1,13 @@
+//! Small built-in tools: time, system facts, reading a text file, remembered
+//! facts, recent activity and tool usage, KDE settings, and the choice buttons.
+//!
+//! `resolve` turns a model path into a checked absolute path (`~`, absolute,
+//! or relative to the chat's project) through `attachments::checked_path`, so
+//! private stores, special filesystems and hard-linked files are refused.
+//! `read_text_file` reads at most 16 MiB of UTF-8 from a line onward.
+//! Remembered facts are edited in the profile under its change lock. Folder
+//! listings and disk usage are in `listing`. Blocking reads run on the bounded
+//! blocking pool; programs run through `process` without a shell.
 use super::super::{api, platform, preferences, process};
 use super::{
     Answer, Fault, Result, Turn, Value, attachments, context, json, limit, permissions, required,
@@ -10,9 +20,7 @@ use std::{
 pub(super) const NAMES: &[&str] = &[
     "current_time",
     "system_info",
-    "list_directory",
     "read_text_file",
-    "disk_usage",
     "remember",
     "forget",
     "recall",
@@ -88,36 +96,6 @@ pub(super) fn resolve(workspace: &str, path: &str) -> Result<PathBuf> {
 }
 fn unreadable() -> Fault {
     Fault::failed("Cannot read that file or folder. Check the path and permissions.")
-}
-fn list(path: &Path, args: &Value) -> Result<String> {
-    let max = limit(args, "limit", 100, 500);
-    let mut names: Vec<_> = fs::read_dir(path)
-        .map_err(|_| unreadable())?
-        .flatten()
-        .take(50_000)
-        .filter_map(|item| {
-            let kind = item.file_type().ok()?;
-            Some(format!(
-                "{}{}",
-                item.file_name().to_string_lossy(),
-                if kind.is_dir() {
-                    "/"
-                } else if kind.is_symlink() {
-                    "@"
-                } else {
-                    ""
-                }
-            ))
-        })
-        .collect();
-    names.sort_by_key(|s| s.to_lowercase());
-    let total = names.len();
-    names.truncate(max);
-    Ok(format!(
-        "{} ({total} entries)\n{}",
-        path.display(),
-        names.join("\n")
-    ))
 }
 fn read(path: &Path, args: &Value) -> Result<String> {
     let start = limit(args, "start_line", 1, 5_000_000);
@@ -195,26 +173,10 @@ pub(super) async fn run(turn: &Turn, name: &str, args: &Value) -> Result<Answer>
         "current_time" => chrono::Local::now()
             .format("%A, %d %B %Y, %H:%M:%S %Z (UTC%z)")
             .to_string(),
-        "list_directory" | "read_text_file" => {
+        "read_text_file" => {
             let path = resolve(&turn.chat.workspace, required(args, "path")?)?;
             let args = args.clone();
-            let dir = name == "list_directory";
-            api::blocking(move || {
-                if dir {
-                    list(&path, &args)
-                } else {
-                    read(&path, &args)
-                }
-            })
-            .await?
-        }
-        "disk_usage" => {
-            let path = resolve(&turn.chat.workspace, required(args, "path")?)?;
-            if args["scope"] == "folder" {
-                process::text("du", &["-sh", "--", path.to_str().unwrap_or_default()]).await?
-            } else {
-                process::text("df", &["-hT", "--", path.to_str().unwrap_or_default()]).await?
-            }
+            api::blocking(move || read(&path, &args)).await?
         }
         "system_info" => {
             let os = fs::read_to_string("/etc/os-release").unwrap_or_default();

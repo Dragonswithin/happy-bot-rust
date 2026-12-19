@@ -132,6 +132,15 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
             undo::mark(&entry["id"])?;
             return Ok(msg);
         }
+        Some(kind) if tools::reversal::KINDS.contains(&kind) => {
+            let tool = entry["data"]["tool"].as_str().unwrap_or("move_path");
+            if !tools::enabled(&s.settings().value, tool) {
+                return Err(Fault::denied("This tool is switched off."));
+            }
+            let msg = tools::reversal::reverse(&entry).await?;
+            undo::mark(&entry["id"])?;
+            return Ok(msg);
+        }
         Some("volume") => "set_volume",
         Some("brightness") => "set_brightness",
         Some("color_scheme") => "set_color_scheme",

@@ -2,24 +2,50 @@
 //! cannot re-enable a disabled group by guessing an operation's name.
 //! Risk comes from each catalog entry, raised per call before approval by
 //! `controls::danger` and the desktop owners' `desktop::classify`.
+//! File, archive, trash and shell operations are judged per call by `gate`
+//! (risk, precheck, approval wording) before the permission gate asks.
 mod apps;
+mod archives;
 mod basics;
 mod browser;
 mod connected;
+mod conversions;
 mod defaults;
 mod desktop;
+mod developer;
+mod files;
+pub(super) mod gate;
+mod git;
 mod gui;
 mod host;
+mod inspect;
 mod inventory;
+mod listing;
+mod moves;
 mod notifications;
+mod observe;
+mod outputs;
 mod package_commands;
 mod pages;
 mod panels;
+mod paths;
 mod phone;
 mod places;
 mod public;
+mod renames;
+pub(super) mod reversal;
+mod sandbox;
 mod screen;
+mod services;
+mod shell;
+mod shell_reads;
+mod shell_risk;
+mod shell_rules;
+mod shell_words;
 mod software;
+mod terminal;
+mod transfer;
+mod trash;
 mod updates;
 mod visibility;
 mod weather;
@@ -107,7 +133,7 @@ pub(super) fn registry(
             "set_wallpaper" | "wallpaper_choices" => (),
             "recall" if context::allows_context(c, m) => (),
             "recall" => continue,
-            n if basics::NAMES.contains(&n) => (),
+            n if basics::NAMES.contains(&n) || gate::owns(n) => (),
             n if apps::NAMES.contains(&n)
                 || defaults::NAMES.contains(&n)
                 || visibility::NAMES.contains(&n)
@@ -377,6 +403,7 @@ async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
         }
         n if n.contains("__") => Ok(turn.connected.run(&turn.session, n, args).await?.into()),
         n if desktop::owns(n) => Ok(desktop::run(&turn.session, n, args).await?.into()),
+        n if gate::owns(n) => gate::run(turn, n, args).await,
         _ => basics::run(turn, name, args).await,
     }
 }
@@ -447,8 +474,16 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
         let spec = specs.iter().find(|s| s["name"] == name);
         let connected = turn.connected.risk(name, args);
         let desktop_risk = desktop::classify(name, args).await;
+        let moves = turn
+            .completed
+            .iter()
+            .filter(|k| k.starts_with("move_path:"))
+            .count();
+        let assessed = gate::assess(&turn.chat.workspace, name, args, moves);
         let risk = if let Some((risk, _)) = connected {
             risk
+        } else if let Some(judged) = &assessed {
+            judged.risk
         } else if let Some(risk) = desktop_risk {
             risk
         } else if super::controls::danger(name, args)
@@ -462,6 +497,7 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
                             | "copied"
                             | "file_appended"
                             | "widget_added"
+                            | "output_created"
                     )
                 )
             })
@@ -477,6 +513,8 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
             "Protected data".into()
         } else if let Some(undo) = entry.as_ref() {
             format!("Undo {}", undo["summary"].as_str().unwrap_or("change"))
+        } else if let Some(judged) = &assessed {
+            judged.summary.clone()
         } else {
             summary(name, args)
         };
@@ -511,12 +549,16 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
                 return Err(Fault::invalid("Call this tool on its own."));
             }
             validate(args, &spec["parameters"])?;
+            if let Some(problem) = assessed.as_ref().and_then(|a| a.problem.clone()) {
+                return Err(problem);
+            }
             let force = match name {
                 "search_files" => Source::files(config)?.server.approve_each_call,
                 "search_web" | "research_web" => Source::web(config)?.server.approve_each_call,
                 _ => connected.is_some_and(|(_, force)| force),
             };
-            if let Err(e) = permissions::check(turn, call, risk, &label, force).await {
+            let reason = assessed.as_ref().map(|a| a.reason.as_str());
+            if let Err(e) = permissions::check_with(turn, call, risk, &label, reason, force).await {
                 denied = e.code == "denied";
                 return Err(e);
             }
@@ -535,7 +577,11 @@ pub(super) async fn dispatch(turn: &mut Turn, specs: &[Value], calls: &[Value]) 
             } else {
                 args
             };
-            let answer = invoke(turn, name, args).await?;
+            let scope = assessed
+                .as_ref()
+                .map(|a| a.call(call_id))
+                .unwrap_or_default();
+            let answer = gate::scope(scope, invoke(turn, name, args)).await?;
             if search::private(&answer.text, current, &turn.session.token, false) {
                 return Err(Fault::new("private", "The result contains protected data."));
             }
@@ -636,8 +682,14 @@ pub(super) async fn serve(
             "Remove protected data before calling a tool.",
         ));
     }
+    let assessed = gate::assess("", name, &args, 0);
+    if let Some(problem) = assessed.as_ref().and_then(|a| a.problem.clone()) {
+        return Ok(json!({"ok":true,"succeeded":false,"text":problem.message}));
+    }
     let risk = if let Some(risk) = desktop::classify(name, &args).await {
         risk
+    } else if let Some(judged) = &assessed {
+        judged.risk
     } else if super::controls::danger(name, &args) || escalated(config, name, &args).await {
         "danger"
     } else {
@@ -659,7 +711,8 @@ pub(super) async fn serve(
     }
     permissions::audit(&call, risk, "ran for another program")?;
     let mut turn = Turn::external(session)?;
-    let result = invoke(&mut turn, name, &args).await;
+    let scope = assessed.map(|a| a.call(&Value::Null)).unwrap_or_default();
+    let result = gate::scope(scope, invoke(&mut turn, name, &args)).await;
     let (ok, text) = match result {
         Ok(answer) => (true, answer.text),
         Err(e) => (false, e.message),
