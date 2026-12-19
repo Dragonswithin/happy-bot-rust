@@ -251,3 +251,26 @@ fails. The configured file search role counts as `search_files`. A unit test
 checks the judging rules. `tests/assistant/smoke.sh` runs it against the
 scripted model and checks the tally line. Results with real models depend on
 which tools are implemented and were not measured.
+
+## Visual comparison harness · 18 December 2026
+
+`tests/visual/compare.sh ../happy-bot-kde` draws the shared assistant pages
+twice from the same synthetic profile: the reference package and client
+against the reference Python daemon, and the Rust package against the Rust
+daemon. Each side runs offscreen in a private home and session bus.
+`compare.py` reports changed pixels per page and writes magenta overlays to
+the output folder under `/var/tmp`.
+
+First run: Home, recents and tasks were pixel-identical, and system info
+differed by 0.42% (live readings). Three pages differed for explained reasons:
+
+- Calendar: with no calendar configured, the reference daemon shows "internal
+  error: ValueError: unknown url type". Rust shows the intended "No calendar
+  is connected" with a setup button.
+- Quick settings: the reference daemon lacks PyGObject on the development
+  machine and found no controls. Rust found Wi-Fi, Bluetooth and power
+  profiles. The control rows are drawn by the same QML.
+- Pictures: Rust offered the picture form before the pictures routes were
+  ported. Recheck after that port lands.
+
+Settings, setup and conversation pages are not yet in the harness.

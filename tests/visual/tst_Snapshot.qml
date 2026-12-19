@@ -1,0 +1,67 @@
+// Draw the shared assistant pages against a live private daemon and save
+// each one as a PNG. compare.sh runs this file twice: with the original KDE
+// package and the Python daemon, then with the Rust package and daemon.
+// The scene, sizes and the order of pages are identical in both runs.
+import QtQuick
+import QtTest
+import "../ui" as HappyBot
+
+Item {
+    id: root
+    width: 760
+    height: 1100
+    function i18n(text, ...values) {
+        return text.replace(/%(\d+)/g, (match, number) => values[number - 1] ?? match);
+    }
+    function i18np(one, many, count, ...values) {
+        return (count === 1 ? one : many).replace(/%1/g, count).replace(/%(\d+)/g,
+            (match, number) => values[number - 2] ?? match);
+    }
+    function i18nc(context, text, ...values) { return i18n(text, ...values); }
+    function i18ncp(context, one, many, count, ...values) { return i18np(one, many, count, ...values); }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "#232629"
+    }
+    HappyBot.ResultsView {
+        id: view
+        width: 720
+        heightInGridUnits: 40
+        session: HappyBot.AssistantSession {
+            id: session
+            configuredUrl: Snapshot.url
+        }
+    }
+    TestCase {
+        name: "Snapshot"
+        when: windowShown
+        function settle() {
+            tryVerify(() => session.uiLoaded, 8000);
+            wait(1500);
+        }
+        function save(name) {
+            const image = grabImage(view);
+            image.save(Snapshot.out + "/" + name + ".png");
+        }
+        function test_pages() {
+            settle();
+            save("01-home");
+            const pages = [["02-recent", () => session.showRecent()],
+                           ["03-calendar", () => session.showCalendar()],
+                           ["04-quick-settings", () => session.showQuickSettings()],
+                           ["05-tasks", () => session.showTasks()],
+                           ["06-system", () => session.showSystemInfo()],
+                           ["07-pictures", () => session.showPictures("")]];
+            for (const [name, open] of pages) {
+                session.clearSearch();
+                wait(300);
+                open();
+                wait(2000);
+                save(name);
+            }
+            session.clearSearch();
+            wait(300);
+        }
+    }
+}
