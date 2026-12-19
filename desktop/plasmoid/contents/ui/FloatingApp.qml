@@ -32,7 +32,11 @@ FloatingButton {
         } else menu.popup(button.contentItem)
     }
     menuOpen: menu.visible || touch.visible
+    // The open sound, as the original plays it whenever Happy Bot opens.
+    onExpandedChanged: if (expanded && !activation.openingForVoice && !session.listening)
+        session.request("POST", "/sound/play", { event: "open" }, () => {}, () => {})
     AppActivation {
+        id: activation
         controls: button.controls
         page: button.page
         activity: cue

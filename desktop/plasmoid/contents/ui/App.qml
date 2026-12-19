@@ -31,6 +31,7 @@ Controls.ApplicationWindow {
     AssistantSession { id: session; nudges: cue.nudgesEnabled ? cue.nudges : [] }
     ActivityMonitor { id: cue; session: window.session; running: !!window.controls }
     AppActivation {
+        id: activation
         controls: window.controls
         page: window.page
         activity: cue
@@ -59,5 +60,11 @@ Controls.ApplicationWindow {
         shown: window.visible
         onCloseRequested: window.close()
     }
-    onVisibleChanged: if (visible) Qt.callLater(page.takeFocus)
+    onVisibleChanged: {
+        if (!visible) return
+        Qt.callLater(page.takeFocus)
+        // The open sound, as the original plays it whenever Happy Bot opens.
+        if (!activation.openingForVoice && !session.listening)
+            session.request("POST", "/sound/play", { event: "open" }, () => {}, () => {})
+    }
 }

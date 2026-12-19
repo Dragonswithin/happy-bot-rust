@@ -1243,3 +1243,16 @@ answered `no_microphone`, "No sound came from the microphone.", as the
 reference does. With a Bluetooth headset, it answered `no_speech`, "Happy Bot
 did not hear anything.", when nobody spoke. When someone spoke, whisper.cpp
 returned the sentence correctly.
+
+### Sounds · 19 December 2026
+
+Ken noticed the floating Happy Bot no longer played its open sound. The port
+had dropped every sound the original plays outside settings previews:
+- the `open` sound whenever the panel popup, the floating Happy Bot or the
+  app window opens (not when it opens to listen);
+- the chat turn's cues: `attention` for an approval or a buttons question,
+  `error` for an error, and on completion `error`, `background` or
+  `complete` by the reference's rules.
+
+`assistant::cues` ports `deliver` and `_completion_sound`; the QML roots play
+`open`.

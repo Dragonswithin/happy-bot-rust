@@ -24,6 +24,7 @@ use std::{collections::BTreeSet, convert::Infallible, sync::Arc, time::Instant};
 use tokio::sync::mpsc;
 
 mod chain;
+mod cues;
 
 /// A request is cut to this many characters (`ask_stream.MAX_MESSAGE_CHARS`).
 const MAX_MESSAGE_CHARS: usize = 20000;
@@ -73,6 +74,8 @@ pub(super) struct Turn {
     pub redact: bool,
     /// The answering model showed it is working (thinking, text or a call).
     progressed: bool,
+    /// The sounds this turn's events play.
+    cues: cues::Cues,
     usage: Usage,
     requests: usize,
     cost: f64,
@@ -109,6 +112,7 @@ impl Turn {
             asked_for_answer: false,
             redact: false,
             progressed: false,
+            cues: cues::Cues::new(false, false, 0),
             usage: Usage::default(),
             requests: 0,
             cost: 0.,
@@ -134,6 +138,8 @@ impl Turn {
             self.progressed = true;
         }
         self.chat.record(event.clone());
+        let ui = self.session.settings().value.ui.clone();
+        self.cues.after(&ui, &event);
         send(&self.tx, &event).await
     }
     fn done(&self, stop: &str) -> Value {
@@ -314,6 +320,11 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     turn.buttons = r.flag("buttons");
     turn.dry = r.flag("dry_run");
     turn.walkthrough = r.flag("walkthrough");
+    turn.cues = cues::Cues::new(
+        !r.flag("ephemeral"),
+        r.flag("background"),
+        config.agent.notify_after_seconds,
+    );
     turn.files = files;
     if config.agent.app_context != happy_bot_core::schema::ContextPolicy::Off {
         turn.files.help_image = help;
@@ -328,6 +339,8 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     // last result. Make the archive a valid next request without replaying calls.
     close_pending(&mut turn.chat);
     turn.chat.record(terminal.clone());
+    let ui = session.settings().value.ui.clone();
+    turn.cues.after(&ui, &terminal);
     let id = turn.chat.id.clone();
     let title = turn.chat.title.clone();
     let owner = session.clone();
@@ -394,8 +407,13 @@ fn close_pending(chat: &mut Chat) {
 fn events(session: Arc<Session>, r: Input) -> mpsc::Receiver<Value> {
     let (tx, rx) = mpsc::channel(64);
     tokio::spawn(async move {
+        let ephemeral = r.flag("ephemeral");
+        let background = r.flag("background");
+        let ui = session.settings().value.ui.clone();
         if let Err(e) = serve(session, r, tx.clone()).await {
-            let _ = send(&tx, &error(e, "")).await;
+            let event = error(e, "");
+            cues::Cues::new(!ephemeral, background, 0).after(&ui, &event);
+            let _ = send(&tx, &event).await;
         }
     });
     rx

@@ -15,6 +15,9 @@ Item {
     property int count: -1
     property int presses: -1
     property bool started: false
+    // True while the "Talk to Happy Bot" action opens the window: it then
+    // listens instead of playing the open sound (the original's openingForVoice).
+    property bool openingForVoice: false
     readonly property string trayImage: Look.assistantIcon(session.ui.robot_mascot !== false, session.ui.robot_style ?? "pip")
     readonly property string tooltip: activity.description()
     visible: false
@@ -23,7 +26,9 @@ Item {
     function activate(action, first) {
         if (!action || action === "start") return
         if (action === "open" && expanded && !first && !holdOpen) { hideRequested(); return }
+        openingForVoice = action === "talk" && !session.listening
         showRequested()
+        openingForVoice = false
         Qt.callLater(() => {
             if (action === "settings") page.settingsRequested()
             else if (action === "setup" || action.startsWith("setup:")) page.openSetup(action.slice(6))

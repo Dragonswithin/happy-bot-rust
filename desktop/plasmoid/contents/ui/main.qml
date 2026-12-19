@@ -81,6 +81,11 @@ PlasmoidItem {
     }
 
 
+    // The open sound, as the original plays it whenever the assistant opens
+    // (not when it opens to listen).
+    readonly property bool assistantOpen: popup.visible
+    onAssistantOpenChanged: if (assistantOpen && !session.listening)
+        session.request("POST", "/sound/play", { event: "open" }, () => {}, () => {})
     ResultsPopup {
         id: popup
         objectName: "homePopup"
