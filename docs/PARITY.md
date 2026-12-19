@@ -1233,3 +1233,13 @@ matched. The comparison turned up three differences, now fixed:
   does the port now.
 
 On the live profile both daemons now offer the same 215 tools.
+
+### Speakers and microphone on real hardware · 19 December 2026
+
+On the development machine, a Happy Bot sound (`POST /sound/preview`) and a
+Piper sentence (`POST /speech/read`) played on the current output, an HDMI
+television. With the laptop's card on its output-only profile, voice typing
+answered `no_microphone`, "No sound came from the microphone.", as the
+reference does. With a Bluetooth headset, it answered `no_speech`, "Happy Bot
+did not hear anything.", when nobody spoke. When someone spoke, whisper.cpp
+returned the sentence correctly.
