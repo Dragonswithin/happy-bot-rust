@@ -215,3 +215,69 @@ private modes. A Stop that arrived after the copy still restored the original.
 Real engine units, removable and network drives, out-of-space failures,
 the SSD check on several drives and the first-run wizard on a clean desktop
 remain unverified. No move ran against the live profile.
+
+## Offline library · 18 December 2026
+
+- All twelve `/library` routes follow the reference `offline_routes.py`
+  wire shapes and codes: setup failures are `invalid` (400), a library that
+  is not set up is `not_configured` (409) and a reader that did not answer is
+  `tool_failed` (502). `OfflineLibrarySetup.qml`, `LibraryReader.qml` and the
+  web finder's `/library/search` call them unchanged.
+- Choices list folders that already hold archives (Happy Bot's own, Kiwix
+  desktop, Downloads, Documents and any ZIM reader in Happy Bot's or another
+  program's MCP settings) and the 74 reference offers with editions, sizes,
+  fit and recommendations for this computer. Local Only shows only what is
+  here.
+- Picks download one after another in the background `library` job, which
+  conflicts with a `storage` move both ways. Each download resumes a
+  `.partial` file, checks free space and Kiwix's SHA-256, and is put in use
+  as soon as it is verified. Stop, Local Only and Turn off keep partial files.
+  Large downloads first race Kiwix's redirector and three mirrors.
+- The reader is openzim-mcp 3.5.2 from `PATH` or `uvx`, marked read-only with
+  the raised rate limit and the three AI tools. The first archive is accepted
+  only after the reader answers. The Rust MCP sandbox hides Happy Bot's data,
+  so it now binds `<data>/library` (or the legacy `wikipedia` folder) back
+  read-only when a server names it. This also lets chat use the reader's
+  tools on downloaded archives.
+- `/library/article` and the page server read entries directly from the ZIM
+  file, including zstd-compressed clusters, because the Rust transport starts
+  the reader per call with a 1 MiB reply limit. xz clusters fall back to the
+  reader's `zim_get`, as the reference did for every packed entry. Search
+  still uses the reader. `/library/reload` is accepted but has nothing to
+  restart.
+- The monthly `happy-bot-library-update` timer is written to the user unit
+  folder while updates are on, removed otherwise, and rewritten at daemon
+  start and after any settings save that changes the library. A timer left
+  by the Python or Wikipedia-only version is replaced or removed. It runs
+  `happy-bot library update`, which executes `happy-bot-daemon
+  library-update`. No daemon is needed. It notifies about newer editions or
+  downloads them when automatic downloads are on.
+- Deviations: the Rust daemon does not install the reader into a private
+  runtime. It asks for openzim-mcp or uv instead. A `storage` move now
+  refuses while any library download runs, not only one into the moving
+  folder. `HAPPY_BOT_KIWIX_BASE` accepts only a `http://127.0.0.1` base for
+  tests and disables mirrors.
+
+`cargo test -p happy-bot-daemon --locked library` runs 24 unit tests (ZIM
+layout including zstd, redirects and cut files, the HTML cleaner and
+snippets, links, ranges, listings, the catalog and recommendations, shelf
+names, timer units and the mirror race) and 4 process contracts. The
+contracts use a loopback Kiwix and a fake reader in the real bubblewrap
+sandbox. They cover error codes, Local Only choices, a download put in use,
+search ordering and skipped titles, both article paths, the page server
+(fit style, policy, Range, wrong token or host), check and download of a
+newer build, timer units with a recording `systemctl`, removal, a checksum
+failure and the timer job without a daemon. Disabling the sandbox bind made
+the download contract fail. `tests/assistant/tst_OfflineLibrary.qml` drives
+the real setup control with Rivet and then Native in both packages. It finds
+an archive, uses it through the fake reader and stops using it.
+
+Known gap: a reader started through `uvx` cannot run in the read-only MCP
+sandbox. A manual `bwrap` run of `uvx --offline` failed with "Could not
+acquire lock" on the read-only uv cache. Until the sandbox gives uv a cache or
+Happy Bot installs the reader itself, only an `openzim-mcp` program on `PATH`
+works. Unverified: the real openzim-mcp, real Kiwix listings, mirrors and
+multi-gigabyte downloads, the article web view against real pages, the timer
+under a real user manager, chat use of the reader's tools and the wizard's
+guided step. No live profile, archive or unit was touched. Sway is not
+installed, so no Sway check ran.
