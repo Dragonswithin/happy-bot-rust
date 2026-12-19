@@ -173,6 +173,10 @@ fn folder(c: &Config, kind: &str) -> PathBuf {
         selected(&c.storage, kind)
     }
 }
+/// Where the picture generator and its models live (`<choice>/pictures`).
+pub(super) fn pictures(c: &Config) -> PathBuf {
+    folder(c, "pictures")
+}
 fn expand(raw: &str) -> PathBuf {
     if let Some(p) = raw.strip_prefix("~/") {
         platform::home().join(p)

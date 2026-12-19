@@ -16,6 +16,10 @@ use happy_bot_core::{
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 use url::Url;
+/// Graphics memory available to one local model, for the picture generator.
+pub(super) async fn graphics_budget() -> f64 {
+    catalog::graphics_budget().await
+}
 static PRESETS: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("tools/presets.json")).unwrap());
 

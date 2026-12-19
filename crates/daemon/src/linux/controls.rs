@@ -108,6 +108,14 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
             }
             return Ok(msg);
         }
+        Some("wallpaper") => {
+            if !tools::enabled(&s.settings().value, "set_wallpaper") {
+                return Err(Fault::denied("The tool for this change is switched off."));
+            }
+            let report = super::wallpapers::undo(&entry["data"]).await?;
+            undo::mark(&entry["id"])?;
+            return Ok(report);
+        }
         Some("volume") => "set_volume",
         Some("brightness") => "set_brightness",
         Some("color_scheme") => "set_color_scheme",

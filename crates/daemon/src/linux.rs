@@ -31,6 +31,7 @@ mod meaning;
 mod models;
 mod network;
 mod permissions;
+mod pictures;
 mod pim;
 mod preferences;
 mod process;
@@ -45,6 +46,7 @@ mod system;
 mod tasks;
 mod tools;
 mod undo;
+mod wallpapers;
 mod web;
 use axum::{
     Router,
