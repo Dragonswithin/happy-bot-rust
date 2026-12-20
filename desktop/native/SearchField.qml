@@ -1,12 +1,10 @@
 import QtQuick
 import QtQuick.Controls as Controls
 
-Controls.TextField {
+ThemedControls.Field {
     id: field
     property var rightActions: ["clear"]
     property bool showClearButton: rightActions.length > 0
-    selectByMouse: true
-    implicitHeight: Math.max(Units.gridUnit * 2, contentHeight + topPadding + bottomPadding)
     readonly property bool searchOnRight: effectiveHorizontalAlignment === TextInput.AlignRight
     readonly property int searchSpace: magnifier.width + Units.smallSpacing
     leftPadding: (background?.margins?.left ?? Units.largeSpacing)
@@ -26,8 +24,9 @@ Controls.TextField {
         color: field.color
         opacity: field.enabled ? 0.9 : 0.5
     }
-    Controls.ToolButton {
+    ThemedControls.Action {
         id: clear
+        objectName: "portableClearSearch"
         width: height
         height: parent.height
         x: field.searchOnRight ? 0 : parent.width - width

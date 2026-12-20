@@ -11,6 +11,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp"/{tests,plasmoid,home,config,data,state,cache}
 cp -R "$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust" "$tmp/plasmoid/io.github.dragonswithin.happybot"
+# Use the original coverage check on both UI trees, including the Qt-only controls.
+cp "$kde/tests/test_theme_coverage.py" "$tmp/tests/"
+python3 -IB -m unittest discover -s "$tmp/tests" -p test_theme_coverage.py
 ui="$tmp/plasmoid/io.github.dragonswithin.happybot/contents/ui"
 cp "$kde/tests/"{tst_*.qml,touchTargets.js} "$tmp/tests/"
 # The upstream wizard mock leaves two voice writes outstanding. The Rust
