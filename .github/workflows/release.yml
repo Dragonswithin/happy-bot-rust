@@ -13,6 +13,8 @@ on:
 permissions:
   contents: read
 jobs:
+  verify:
+    uses: ./.github/workflows/check.yml
   archive:
     runs-on: ubuntu-latest
     strategy:
@@ -23,21 +25,26 @@ jobs:
             image: archlinux:latest
             setup: |
               pacman -Syu --noconfirm --needed base-devel rust cmake perl python git \
-                qt6-base qt6-declarative qt6-svg qt6-wayland kwayland
+                qt6-base qt6-declarative qt6-svg qt6-wayland kwayland \
+                bubblewrap systemd util-linux diffutils jq tar gzip
           - name: fedora-44
             image: registry.fedoraproject.org/fedora:44
             setup: |
               dnf -y --setopt=install_weak_deps=False install rust cargo gcc gcc-c++ make \
                 cmake perl-core python3 git-core findutils qt6-qtbase-devel \
-                qt6-qtdeclarative-devel qt6-qtwayland qt6-qtsvg kwayland-devel
+                qt6-qtdeclarative-devel qt6-qtwayland qt6-qtsvg kwayland-devel \
+                bubblewrap systemd util-linux-core diffutils jq tar gzip
           - name: debian-13
             image: rust:1.99-trixie
             setup: |
               apt-get update
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
                 cmake python3 git qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools \
-                qt6-wayland libqt6svg6 kwayland-dev
-    container: ${{ matrix.image }}
+                qt6-wayland libqt6svg6 kwayland-dev \
+                bubblewrap systemd util-linux diffutils jq tar gzip
+    container:
+      image: ${{ matrix.image }}
+      options: --privileged
     steps:
       - name: Dependencies
         run: ${{ matrix.setup }}
@@ -45,17 +52,19 @@ jobs:
       # The checkout belongs to another user inside the container; package.sh
       # reads the commit with git.
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - run: cargo build --release --workspace --locked
       - run: PROFILE=release desktop/build.sh -DCMAKE_REQUIRE_FIND_PACKAGE_KWayland=ON
       - run: scripts/package.sh dist
+      - run: tests/install.sh dist/*.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: happy-bot-rust-${{ matrix.name }}
           path: dist/*.tar.gz
           if-no-files-found: error
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: archive
+    if: success() && startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, archive]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,4 +75,4 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --prerelease
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz --verify-tag --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --prerelease

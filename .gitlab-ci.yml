@@ -9,7 +9,7 @@ linux:
     - apt-get update
     - >
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
-      cmake python3 python3-gi nodejs git bubblewrap ripgrep dbus-daemon procps util-linux plocate sway wtype grim fonts-dejavu-core fontconfig
+      cmake python3 python3-gi python3-yaml nodejs git bubblewrap ripgrep dbus-daemon procps util-linux iproute2 plocate sway wtype grim fonts-dejavu-core fontconfig
       qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-wayland qt6-qpa-plugins libqt6svg6 qt6-svg-plugins
       qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts
       qml6-module-qtquick-dialogs qml6-module-qtquick-shapes breeze-icon-theme
@@ -18,6 +18,9 @@ linux:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets --locked -- -D warnings
     - cargo test --workspace --locked
+    - tests/release-offline.sh
+    - python3 -IB tests/release-gate.py
+    - python3 -IB -m unittest discover -s tests/wire
     - cargo build --workspace --locked
     - desktop/build.sh
     - tests/ci-desktop.sh wayland

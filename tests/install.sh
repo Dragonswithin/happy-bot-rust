@@ -5,7 +5,11 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 build=${CARGO_TARGET_DIR:-$root/target}/release
 dist=$(mktemp -d)
 trap 'rm -rf -- "$dist"' EXIT
-archive=$("$root/scripts/package.sh" "$dist")
+case $# in
+    0) archive=$("$root/scripts/package.sh" "$dist") ;;
+    1) archive=$(realpath -e -- "$1") ;;
+    *) echo 'Usage: tests/install.sh [RELEASE_ARCHIVE]' >&2; exit 2 ;;
+esac
 bwrap --unshare-all --uid 12001 --gid 12001 --die-with-parent --new-session --ro-bind /usr /usr \
     --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 --ro-bind /bin /bin \
     --ro-bind /etc /etc --dev /dev --proc /proc --tmpfs /tmp --dir /run \
@@ -182,8 +186,24 @@ sed -i 's/^qt=.*/qt=6.999.0/' /tmp/newer/release.txt
 if /tmp/newer/scripts/install.sh --no-start 2>/tmp/error; then exit 1; fi
 grep -q 'needs Qt 6.999 or newer' /tmp/error
 [[ ! -e "$store/current" ]]
-"$packed/scripts/install.sh" --no-start
+archive_installer=$packed/scripts/install.sh
+XDG_CURRENT_DESKTOP=KDE "$archive_installer" --no-start
 [[ $(readlink "$store/current") == "$first" ]]
-"$packed/scripts/install.sh" --uninstall >/dev/null
+# Upgrade a previous image using exactly the delivered archive. Its own
+# installer must be able to roll back in both directions and remove itself.
+printf '\n# assembly fixture\n' >> "/tmp/newer/app/share/applications/$id.desktop"
+cp "$packed/release.txt" /tmp/newer/
+/tmp/newer/scripts/install.sh --no-start
+alternate=$(readlink "$store/current")
+[[ $alternate != "$first" ]]
+"$archive_installer" --no-start
+[[ $(readlink "$store/current") == "$first" && $(readlink "$store/previous") == "$alternate" ]]
+"$archive_installer" --rollback --no-start
+[[ $(readlink "$store/current") == "$alternate" ]]
+"$archive_installer" --rollback --no-start
+[[ $(readlink "$store/current") == "$first" ]]
+diff -qr "$packed/app" "$store/current"
+"$archive_installer" --uninstall >/dev/null
+[[ ! -e "$store" && ! -L "$HOME/.local/bin/happy-bot" && ! -e "$units/app-$id.service" ]]
 echo 'PASS collision refusal, install, update, rollback, failed update recovery, unit, installed session, uninstall and release archive'
 CHECK

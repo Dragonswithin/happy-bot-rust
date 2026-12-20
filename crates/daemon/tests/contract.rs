@@ -26,7 +26,20 @@ struct Daemon {
     token: String,
 }
 fn command(root: &Path, port: &str) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_happy-bot-daemon"));
+    let daemon = env!("CARGO_BIN_EXE_happy-bot-daemon");
+    // A container or a private network namespace may run us as uid 0.
+    // The desktop user cannot bypass modes on a read-only fixture.
+    let mut cmd = if happy_bot_platform::uid() == 0 {
+        let mut user = Command::new("/usr/bin/setpriv");
+        user.args([
+            "--bounding-set=-dac_override,-dac_read_search",
+            "--",
+            daemon,
+        ]);
+        user
+    } else {
+        Command::new(daemon)
+    };
     cmd.env_clear()
         .current_dir(root)
         .env("PATH", root.join("bin"))
