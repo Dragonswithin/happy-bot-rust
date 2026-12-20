@@ -31,6 +31,9 @@ mkdir -p "$out"/{kde,rust}
 profile=${PROFILE:-$root/tests/visual/profiles/empty.json}
 source "$root/tests/visual/profile.sh"
 timestamp=$(date +%s)
+# Model recommendations change when available RAM crosses a threshold.
+# Take one reading for both apps, even if a build starts between snapshots.
+cat /proc/meminfo > "$tmp/meminfo"
 side() {
     local name=$1 ui=$2 images=$3 start=$4
     local home="$tmp/$name"
@@ -49,7 +52,12 @@ side() {
         # A private user and network namespace: loopback is the fixture's own,
         # so the reference client's fixed fallback port cannot reach a live
         # session daemon. Both daemons listen there on the same port.
-        isolate=(unshare -r -n -- bash -c 'ip link set lo up && exec "$@"' _)
+        isolate=(unshare -r -n -m --propagation private -- bash -ec '
+            mount --bind "$1" /proc/meminfo
+            shift
+            ip link set lo up
+            exec "$@"
+        ' _ "$tmp/meminfo")
         # PAGES_ONLY draws only the assistant pages, whose clients are always
         # given the fixture address, so it may run on the real loopback where
         # device discovery behaves as in a login (Quick settings).
