@@ -138,21 +138,29 @@ pub struct Agent {
 }
 impl Default for Agent {
     fn default() -> Self {
-        Self{instructions:"When installing software, use official sources: the distribution's own packages first, then the project's official pre-built packages (for example its Flatpak). Build from source only when nothing pre-built exists or I ask.\nNever install from a third-party build, an unofficial repository or a downloaded install script without asking me first: say who publishes it and why the official sources did not work, then wait for my answer.\nNever stop or kill a program you started for me unless I ask.".into(),
-remembered_facts:None,
-max_steps:40,
-notify_after_seconds:60,
-command_timeout_seconds:60,
-terminal:"".into(),
-disabled_tool_groups:Default::default(),
-confirm_plans:false,
-local_only:false,
-app_context:Default::default(),
-load_plugins:false,
-serve_tools:false,
-quick_model:"".into(),
-fallback_model:"".into(),
-monthly_spend_cap:None}
+        const INSTRUCTIONS: &str = "When installing software, use official sources: the distribution's own packages first, \
+            then the project's official pre-built packages (for example its Flatpak). Build from source only when \
+            nothing pre-built exists or I ask.\n\
+            Never install from a third-party build, an unofficial repository or a downloaded install script without \
+            asking me first: say who publishes it and why the official sources did not work, then wait for my answer.\n\
+            Never stop or kill a program you started for me unless I ask.";
+        Self {
+            instructions: INSTRUCTIONS.into(),
+            remembered_facts: None,
+            max_steps: 40,
+            notify_after_seconds: 60,
+            command_timeout_seconds: 60,
+            terminal: "".into(),
+            disabled_tool_groups: Default::default(),
+            confirm_plans: false,
+            local_only: false,
+            app_context: Default::default(),
+            load_plugins: false,
+            serve_tools: false,
+            quick_model: "".into(),
+            fallback_model: "".into(),
+            monthly_spend_cap: None,
+        }
     }
 }
 #[derive(Clone, Serialize, Deserialize)]

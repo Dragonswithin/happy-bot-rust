@@ -29,7 +29,15 @@ struct Choices {
     index_models: Vec<String>,
 }
 pub fn default_config() -> Config {
-    serde_json::from_str(include_str!("defaults.json")).expect("typed bundled defaults")
+    // Fill derived fields exactly as for a partial settings file. No default
+    // path refers to a particular user's home. The KDE wire format omits
+    // model_order only when no settings file has ever been written.
+    let mut config = Config::default();
+    config
+        .normalize(Path::new("/"))
+        .expect("valid built-in settings");
+    config.model_order = None;
+    config
 }
 impl Settings {
     pub fn load(path: &Path, home: &Path) -> Checked<Self> {

@@ -333,6 +333,29 @@ fn golden_case(name: &str, f: &Value, reference: &Value, clean: bool) {
     assert_eq!(fs::read(config).ok(), original);
 }
 #[test]
+fn missing_empty_and_old_partial_settings_share_the_same_defaults() {
+    let root = make_root();
+    let home = root.path();
+    let path = home.join("absent.json");
+    let missing = happy_bot_core::Settings::load(&path, home).unwrap();
+    assert!(!path.exists());
+    let mut expected = json!(missing.value);
+    assert!(expected.get("model_order").is_none());
+    assert_eq!(expected, happy_bot_core::defaults());
+    expected["model_order"] = json!([]);
+    for profile in [json!({}), json!({"version":1, "agent":{}, "ui":{}})] {
+        let settings =
+            happy_bot_core::Settings::parse(profile.to_string().as_bytes(), home).unwrap();
+        compare(&json!(settings.value), &expected, "/settings");
+    }
+    let old = br#"{"version":1, "agent":{"max_steps":12, "remembered_facts":["hello"]}}"#;
+    let settings = happy_bot_core::Settings::parse(old, home).unwrap();
+    expected["agent"]["max_steps"] = json!(12);
+    expected["agent"]["remembered_facts"] = json!([{"text":"hello","prompt":"","local_only":true}]);
+    compare(&json!(settings.value), &expected, "/legacy");
+}
+
+#[test]
 fn missing_config() {
     golden("missing", include_str!("fixtures/missing.json"), false)
 }
