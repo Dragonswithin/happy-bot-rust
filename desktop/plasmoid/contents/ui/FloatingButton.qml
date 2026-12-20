@@ -349,6 +349,7 @@ PositionedWindow {
             useRobotMascot: floating.useRobotMascot
             fieldAtBottom: floating.growUp
             shown: floating.expanded && floating.visible
+            onRevealRequested: floating.open()
             onActivatedResult: if (!windowPinned) floating.close()
             widthInGridUnits: floating.widthInGridUnits
             heightInGridUnits: floating.heightInGridUnits

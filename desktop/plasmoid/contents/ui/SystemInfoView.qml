@@ -20,7 +20,7 @@ import org.kde.plasma.components as PlasmaComponents3
  * Processor and Memory details show a sortable list of programs and let users stop
  * their own programs after confirming.
  *
- * Data comes from the daemon (src/happy_bot/system_routes.py): `GET /system/overview` every
+ * Data comes from the daemon: `GET /system/overview` every
  * `overviewMs` while visible and `GET /system/programs` every `programsMs` in Processor or Memory details; the
  * graphs' history is kept by the daemon, so it is there as soon as the view opens. Sizes are shown
  * in powers of 1024 with GB/MB, speeds per second. The view keeps only the latest replies.
@@ -31,6 +31,8 @@ ColumnLayout {
 
     required property var session
     property var info: null
+    readonly property bool savingAlerts: alerts.pending.length > 0
+    property bool refreshing: false
     property var programs: []
     signal revealCardRequested(Item card)
     property string detailSection: ""
@@ -48,6 +50,15 @@ ColumnLayout {
     readonly property int programsMs: 2000
 
     spacing: Kirigami.Units.largeSpacing
+
+    SensorRules {
+        id: alerts
+        session: view.session
+        driveCount: drivesCard.drives.length
+        onReveal: item => view.revealCardRequested(item)
+        onRefreshRequested: view.refresh()
+    }
+    onDetailSectionChanged: alerts.expanded = ""
 
     function openDetails(section) {
         if (section === "cpu" || section === "memory") {
@@ -106,7 +117,25 @@ ColumnLayout {
     }
 
     function refresh() {
-        view.session.request("GET", "/system/overview", null, data => view.info = data, data => {});
+        if (view.refreshing) return;
+        view.refreshing = true;
+        view.session.request("GET", "/system/overview", null, data => {
+            view.refreshing = false;
+            // Index-based delegates keep focus through ordinary samples.
+            // While typing, apply readings by ID and defer layout changes
+            // until the edit finishes, so a newly enumerated row can't
+            // destroy the field or take another sensor's edit.
+            const input = view.Window.window?.activeFocusItem;
+            if (alerts.expanded && input instanceof SensorField && input.editing) {
+                for (const group of ["sensors", "drives"]) {
+                    const previous = view.info.health?.[group] || [];
+                    const incoming = new Map((data.health?.[group] || []).map(row => [row.id, row]));
+                    if (!previous.every(row => incoming.has(row.id))) return;
+                    if (data.health) data.health[group] = previous.map(row => incoming.get(row.id));
+                }
+            }
+            view.info = data;
+        }, data => view.refreshing = false);
     }
 
     function refreshPrograms() {
@@ -446,14 +475,14 @@ ColumnLayout {
             readonly property var channels: (view.info?.health?.sensors ?? []).filter(row => row.unit === "°C")
             readonly property var driveTemps: (view.info?.health?.drives ?? []).filter(d => d.temp != null)
             available: channels.length > 0 || driveTemps.length > 0 || view.info?.cpu?.temp_c != null || !!view.info?.gpus?.some(g => g.temp_c != null)
-            value: channels.length ? Messages.i18np("%1 sensor", "%1 sensors", channels.length) : view.degrees(view.info?.cpu?.temp_c)
+            value: channels.length ? Messages.i18np("%1 sensor", "%1 sensors", rows.length) : view.degrees(view.info?.cpu?.temp_c)
                    || view.degrees(driveTemps[0]?.temp ?? view.info?.gpus?.find(g => g.temp_c != null)?.temp_c)
             readonly property var rows: {
                 const rows = channels.slice();
                 if (!channels.length && view.info?.cpu?.temp_c != null)
                     rows.push({device:Messages.i18n("Processor"), label:Messages.i18n("Processor temperature"), value:view.info.cpu.temp_c, high:view.info.cpu.high_c});
                 for (const gpu of view.info?.gpus || []) {
-                    if (gpu.temp_c != null) rows.push({device:gpu.name, label:Messages.i18n("GPU reported"), value:gpu.temp_c});
+                    if (gpu.temp_c != null) rows.push({device:gpu.name, label:Messages.i18n("GPU reported (read-only)"), value:gpu.temp_c});
                 }
                 for (const d of driveTemps) {
                     if (!channels.some(c => c.id && c.id === d.temperature_id))
@@ -479,10 +508,16 @@ ColumnLayout {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                         }
-                        TemperatureGauge {
-                            Layout.fillWidth: true
-                            reading: channel.row
+                        SensorRow {
+                            id: temperature
+                            rules: alerts
+                            sensor: channel.row
                             title: channel.row.display_name || channel.row.label || ""
+                            TemperatureGauge {
+                                Layout.fillWidth: true
+                                reading: temperature.reading
+                                title: temperature.title
+                            }
                         }
                     }
                 }
@@ -501,6 +536,7 @@ ColumnLayout {
             detailContent: SensorReadings {
                 channels: otherSensors.channels
                 accent: view.accent
+                rules: alerts
             }
         }
 
@@ -743,21 +779,34 @@ ColumnLayout {
                         wrapMode: Text.Wrap
                         text: diskHealth.drive.label || ""
                     }
-                    PlasmaComponents3.Label {
-                        objectName: "driveHealthStatus"
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: {
-                            const d = diskHealth.drive;
-                            const issues = Object.entries(d.issues || {}).map(([name, count]) => name + " (" + count + ")");
-                            return issues.length ? issues.join(", ") : d.known ? Messages.i18n("No reported SMART warning")
-                                : d.access_note || (d.can_grant ? Messages.i18n("Permission needed") : Messages.i18n("SMART unavailable"));
+                    SensorRow {
+                        id: smartRow
+                        rules: alerts
+                        smart: true
+                        sensor: diskHealth.drive
+                        title: Messages.i18n("%1 SMART alerts", diskHealth.drive.label || "")
+                        PlasmaComponents3.Label {
+                            objectName: "driveHealthStatus"
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: {
+                                const d = diskHealth.drive;
+                                const issues = Object.entries(d.issues || {}).map(([name, count]) => name + " (" + count + ")");
+                                return issues.length ? issues.join(", ") : d.known ? Messages.i18n("No reported SMART warning")
+                                    : d.access_note || (d.can_grant ? Messages.i18n("Permission needed") : Messages.i18n("SMART unavailable"));
+                            }
                         }
                     }
-                    TemperatureGauge {
-                        Layout.fillWidth: true
-                        reading: diskHealth.sensor || {value:diskHealth.drive.temp, high:diskHealth.drive.high, critical:diskHealth.drive.critical}
+                    SensorRow {
+                        id: driveTemp
+                        rules: alerts
+                        sensor: diskHealth.sensor || {value:diskHealth.drive.temp, high:diskHealth.drive.high, critical:diskHealth.drive.critical}
                         title: diskHealth.sensor?.display_name || Messages.i18n("Drive temperature")
+                        TemperatureGauge {
+                            Layout.fillWidth: true
+                            reading: driveTemp.reading
+                            title: driveTemp.title
+                        }
                     }
                     PlasmaComponents3.Label {
                         Layout.fillWidth: true

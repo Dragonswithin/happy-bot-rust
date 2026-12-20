@@ -15,6 +15,7 @@ Controls.ApplicationWindow {
     readonly property var navigator: narrow ? dropdown : navigation
     readonly property bool narrow: width < Kirigami.Units.gridUnit * 42
     signal setupRequested(string step)
+    signal systemInfoRequested()
     title: qsTr("Happy Bot Settings")
     minimumWidth: Math.min(336, Screen.desktopAvailableWidth)
     minimumHeight: Math.min(300, Screen.desktopAvailableHeight)
@@ -110,6 +111,10 @@ Controls.ApplicationWindow {
                 onLoaded: {
                     if (item.openSetup !== undefined) item.openSetup = step => {
                         window.setupRequested(step)
+                        window.close()
+                    }
+                    if (item.openSystemInfo !== undefined) item.openSystemInfo = () => {
+                        window.systemInfoRequested()
                         window.close()
                     }
                 }

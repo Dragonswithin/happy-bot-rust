@@ -111,7 +111,7 @@ AssistantSurface {
     readonly property string assistantIcon: Look.assistantIcon(useRobotMascot, robotStyle)
     property bool fieldAtBottom: false
     readonly property alias inputText: field.text
-    readonly property bool hasPageDraft: !!tasksPage.draft || picturesPage.hasDraft
+    readonly property bool hasPageDraft: !!tasksPage.draft || picturesPage.hasDraft || systemInfo.savingAlerts
     property int selectedIndex: -1
     property int widthInGridUnits: 30
     property int heightInGridUnits: 26
@@ -1263,6 +1263,7 @@ AssistantSurface {
 
                 Flickable {
                     id: systemFlick
+                    objectName: "systemScroll"
 
                     // Flickable.acceptedButtons needs Qt 6.9. Older Qt (Debian 13) lacks it.
                     Component.onCompleted: if ("acceptedButtons" in this) acceptedButtons = Qt.NoButton
@@ -1278,10 +1279,12 @@ AssistantSurface {
                         onDetailSectionChanged: systemFlick.contentY = 0
                         onRevealCardRequested: card => {
                             const y = card.mapToItem(systemFlick.contentItem, 0, 0).y;
-                            if (y < systemFlick.contentY)
-                                systemFlick.contentY = y;
-                            else if (y + card.height > systemFlick.contentY + systemFlick.height)
-                                systemFlick.contentY = y + card.height - systemFlick.height;
+                            const top = y - view.inset;
+                            const bottom = y + card.height + view.inset - systemFlick.height;
+                            if (top < systemFlick.contentY || bottom >= top)
+                                systemFlick.contentY = Math.max(0, top);
+                            else if (bottom > systemFlick.contentY)
+                                systemFlick.contentY = Math.min(bottom, Math.max(0, systemFlick.contentHeight - systemFlick.height));
                         }
                         x: view.inset
                         y: view.inset

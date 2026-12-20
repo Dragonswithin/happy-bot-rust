@@ -52,8 +52,8 @@ ColumnLayout {
             access.busy = true;
             access.feedback = "";
             access.client.request("POST", "/system/smart-access", {drives:ids, enable:enable},
-                data => access.finish(data.changed || ids, enable, ""),
-                data => access.finish(data?.changed || [], enable, data?.error || Messages.i18n("Authorization did not complete.")));
+                data => access?.finish(data.changed || ids, enable, ""),
+                data => access?.finish(data?.changed || [], enable, data?.error || Messages.i18n("Authorization did not complete.")));
         }
     }
     QQC2.Label {

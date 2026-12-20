@@ -26,6 +26,7 @@ ResultsView {
     property int recall: 0
     property int revision: 0
     signal activatedResult()
+    signal revealRequested()
     /** Opening a result failed; `message` says why (the panel bar shows it in the popup). */
     signal activationFailed(string message)
     readonly property bool canSearch: session.finding || (session.onStartScreen
@@ -286,6 +287,10 @@ ResultsView {
         sourceComponent: SettingsWindow {
             session: page.session
             onSetupRequested: step => page.openSetup(step)
+            onSystemInfoRequested: {
+                page.revealRequested()
+                page.session.showSystemInfo()
+            }
         }
     }
     Connections {

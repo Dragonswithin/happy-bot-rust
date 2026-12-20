@@ -1,182 +1,230 @@
 // SPDX-License-Identifier: MIT
 pragma ComponentBehavior: Bound
 import QtQuick
-import "messages.js" as Messages
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
+import org.kde.kirigami as Kirigami
+import "messages.js" as Messages
+import "SensorLimits.js" as Limits
 
 ColumnLayout {
     id: editor
-    required property var store
-    readonly property var controlAppearance: store.settings?.ui
-    signal applyRule(string key, var rule)
-    property var channels: []
-    property string problem: ""
-    property bool loading: false
-    readonly property var selected: channels[picker.currentIndex]
-    readonly property bool smart: selected?.smart === true
-    function load() {
-        loading = true;
-        const previous = selected?.id;
-        store.client.request("GET", "/system/overview", null, data => {
-            const health = data.health;
-            channels = [...(health?.sensors || []), ...(health?.drives || []).map(d =>
-                ({id:"smart:" + d.id, device:d.label, label:Messages.i18n("SMART warnings"), smart:true, known:d.known, drive:d}))];
-            picker.currentIndex = channels.length ? Math.max(0, channels.findIndex(c => c.id === previous)) : -1;
-            populate();
-            loading = false;
-            problem = channels.length ? "" : Messages.i18n("No readings available yet. Refresh to check again.");
-        }, data => { loading = false; problem = data?.error || Messages.i18n("Could not read hardware sensors."); });
-    }
-    function populate() {
-        if (!selected) return;
-        const rule = store.settings?.ui?.sensor_rules?.[selected.id] || {};
-        mode.currentIndex = rule.mode === "ignore" ? 2 : rule.mode === "custom" ? 1 : 0;
-        for (const field of [low, high, critical, offset]) {
-            const val = rule.mode === "custom" ? rule[field.key] : selected.recommended?.[field.key];
-            field.text = val == null ? "" : String(val);
-        }
-        note.text = rule.note || "";
-        driveEnabled.checked = rule.enabled !== false;
-        step.text = String(rule.error_step || 1);
-        problem = "";
-    }
-    function save() {
-        let rule = null;
-        if (smart) {
-            const n = Number(step.text);
-            if (!Number.isSafeInteger(n) || n < 1) {
-                problem = Messages.i18n("Enter a positive whole number of new errors.");
-                return;
-            }
-            if (!driveEnabled.checked || n !== 1) rule = {enabled:driveEnabled.checked, error_step:n};
-        } else if (mode.currentIndex === 2) {
-            rule = {mode:"ignore"};
-        } else if (mode.currentIndex === 1) {
-            rule = {mode:"custom"};
-            for (const field of [low, high, critical, offset]) {
-                if (!field.text.trim()) continue;
-                const n = Number(field.text.trim().replace(Qt.locale().decimalPoint, "."));
-                if (!Number.isFinite(n)) { problem = Messages.i18n("Enter a number or leave the field empty."); return; }
-                rule[field.key] = n;
-            }
-            const limits = [rule.low, rule.high, rule.critical].filter(n => n !== undefined);
-            if (limits.some((n, i) => i > 0 && n < limits[i - 1])) {
-                problem = Messages.i18n("Low, high and critical limits must be in that order.");
-                return;
+    required property SensorRules rules
+    required property string sensorId
+    required property var sensor
+    readonly property bool smart: sensorId.startsWith("smart:")
+    readonly property var current: rules.latest(sensorId)
+    readonly property var rule: current.rule
+    readonly property bool ignored: rule?.mode === "ignore"
+    readonly property var limits: Limits.limits(sensor, rule)
+    readonly property var defaults: Limits.defaults(sensor)
+    readonly property var remembered: current.remembered
+    readonly property var labels: [Messages.i18n("Low warning"), Messages.i18n("High warning"), Messages.i18n("Critical alarm")]
+    readonly property real offset: rule?.offset ?? 0
+    readonly property string note: rule?.note || ""
+    readonly property alias optionsPanel: extra
+    // The sample continues changing while the user drags. Keep the scale
+    // stable during the gesture. Include any saved custom limits.
+    property var firstSample
+    readonly property var bounds: Limits.scale(firstSample ?? sensor, limits)
+    Component.onCompleted: firstSample = sensor
+    readonly property var preview: {
+        if (smart || !sensorId) return sensor;
+        if (ignored) return Object.assign({}, sensor, {mode:"ignore", value:null, low:null, high:null, critical:null, alarm:""});
+        const values = Object.assign({}, limits);
+        let mode = rule?.mode || "recommended";
+        for (let i = 0; i < points.count; i++) {
+            const point = points.itemAt(i);
+            if (point?.active && point.displayed !== point.limit) {
+                values[point.name] = point.displayed;
+                mode = "custom";
             }
         }
-        problem = "";
-        if (!smart && note.text.trim()) {
-            if (!rule) rule = {mode:"recommended"};
-            rule.note = note.text.trim();
-        }
-        applyRule(selected.id, rule);
+        return Object.assign({}, sensor, values, {mode, value:sensor.raw != null ? sensor.raw + offset : sensor.value});
     }
-    Component.onCompleted: load()
+    readonly property bool muted: smart ? rules.session.ui?.notify_smart === false
+        : sensor.unit === "°C" && rules.session.ui?.notify_temperature === false
+    spacing: Kirigami.Units.smallSpacing
 
-    AssistantComboBox {
-        id: picker
-        objectName: "sensorRulePicker"
-        Layout.fillWidth: true
-        Accessible.name: Messages.i18n("Sensor or drive")
-        model: editor.channels.map(c => [c.device, c.friendly, c.label,
-            editor.store.settings?.ui?.sensor_rules?.[c.id]?.note].filter(Boolean).join(" · "))
-        onActivated: editor.populate()
+    function invalidNumber() {
+        rules.report(sensorId, Messages.i18n("Enter a number for this reading."));
     }
+
+    function changeLimit(key, value, remember) {
+        const next = Object.assign({}, limits, {[key]: value});
+        if (!Limits.ordered(next)) {
+            rules.report(sensorId, Messages.i18n("Keep low warning at or below high warning, and critical alarm at or above both."));
+            return;
+        }
+        const disabled = Object.assign({}, remembered, {[key]: remember ? limits[key] : null});
+        rules.save(sensorId, Limits.rule(sensor, next, offset, note), disabled);
+    }
+
+    function setSmart(on, count) {
+        if (!Number.isSafeInteger(count) || count < 1) {
+            rules.report(sensorId, Messages.i18n("Enter a positive whole number of new errors."));
+            return;
+        }
+        rules.save(sensorId, on && count === 1 ? null : {enabled: on, error_step: count});
+    }
+
     QQC2.Label {
+        visible: editor.muted
         Layout.fillWidth: true
-        visible: !!editor.selected
         wrapMode: Text.Wrap
-        text: {
-            const s = editor.selected;
-            if (!s) return "";
-            if (s.smart) return s.known ? Messages.i18n("Recommended: report drive warnings and each new error log entry.")
-                                        : (s.drive.access_note || (s.drive.can_grant ? Messages.i18n("Permission is needed to check this drive.") : Messages.i18n("SMART is unavailable for this drive.")));
-            const r = s.recommended || {};
-            const limits = [r.low != null ? Messages.i18n("low %1", r.low) : "", r.high != null ? Messages.i18n("high %1", r.high) : "",
-                            r.critical != null ? Messages.i18n("critical %1", r.critical) : ""].filter(Boolean);
-            const identity = s.device === "acpitz" ? Messages.i18n("Firmware reports this thermal zone without a component name.") + " " : "";
-            return identity + (s.raw != null ? Messages.i18n("Sensor reading: %1 %2.", s.raw, s.unit) : Messages.i18n("Reading unavailable.")) + " "
-                + (limits.length ? (s.suggested ? Messages.i18n("Happy Bot starting limits (%1): %2.", s.unit, limits.join(", "))
-                                               : Messages.i18n("Device limits (%1): %2.", s.unit, limits.join(", ")))
-                                 : Messages.i18n("No recommended limits for this channel. Choose custom limits to set an alarm."))
-                + (s.advisory_high != null ? " " + Messages.i18n("Recommended mode also warns after one minute above %1 °C.", s.advisory_high) : "");
+        text: editor.smart ? Messages.i18n("Drive notifications are off in Settings → Notifications.")
+                           : Messages.i18n("Temperature notifications are off in Settings → Notifications.")
+    }
+    Repeater {
+        id: points
+        model: editor.smart || editor.ignored ? 0 : Limits.keys.length
+        SensorLimit {
+            required property int index
+            name: Limits.keys[index]
+            label: editor.labels[index]
+            unit: editor.sensor.unit || ""
+            limit: editor.limits[name]
+            defaultLimit: editor.defaults[name]
+            atDefault: limit === defaultLimit && editor.remembered[name] == null
+            bounds: editor.bounds
+            initial: Limits.initial(editor.sensor, name, editor.limits, bounds, editor.remembered[name])
+            constrain: value => Limits.clamp(name, value, editor.limits)
+            onToggled: on => editor.changeLimit(name, on ? initial : null, !on)
+            onAdjusted: value => editor.changeLimit(name, value, false)
+            onReset: editor.changeLimit(name, defaultLimit, false)
+            onInvalid: editor.invalidNumber()
+            onReveal: item => editor.rules.reveal(item)
         }
     }
-    QQC2.Label {
-        id: noteLabel
-        visible: !!editor.selected && !editor.smart
-        text: Messages.i18n("Sensor note")
-    }
-    ThemedControls.TextField {
-        id: note
-        objectName: "sensorNote"
-        visible: noteLabel.visible
-        Layout.fillWidth: true
-        Accessible.name: noteLabel.text
-        maximumLength: 160
-        placeholderText: Messages.i18n("Optional, e.g. fan beside the drive bays")
-    }
-    AssistantComboBox {
-        id: mode
-        objectName: "sensorRuleMode"
-        Layout.fillWidth: true
-        visible: !!editor.selected && !editor.smart
-        Accessible.name: Messages.i18n("Alert mode")
-        model: [editor.selected?.unit === "°C" ? Messages.i18n("Use recommended limits") : Messages.i18n("Readings only (recommended)"), Messages.i18n("Use custom limits"), Messages.i18n("Ignore this sensor")]
-    }
-    component LimitField: ThemedControls.TextField {
-        required property string key
-        Layout.fillWidth: true
-        placeholderText: key === "offset" ? "0" : Messages.i18n("Off")
-        selectByMouse: true
-    }
-    GridLayout {
-        columns: 2
-        Layout.fillWidth: true
-        visible: !!editor.selected && !editor.smart && mode.currentIndex === 1
-        QQC2.Label { id: lowLabel; text: Messages.i18n("Low warning") }
-        LimitField { id: low; key: "low"; Accessible.name: lowLabel.text }
-        QQC2.Label { id: highLabel; text: Messages.i18n("High warning") }
-        LimitField { id: high; key: "high"; objectName: "sensorHighLimit"; Accessible.name: highLabel.text }
-        QQC2.Label { id: criticalLabel; text: Messages.i18n("Critical high") }
-        LimitField { id: critical; key: "critical"; Accessible.name: criticalLabel.text }
-        QQC2.Label { id: offsetLabel; text: Messages.i18n("Reading offset") }
-        LimitField { id: offset; key: "offset"; Accessible.name: offsetLabel.text }
-    }
-    QQC2.Label {
-        Layout.fillWidth: true
-        visible: !!editor.selected && !editor.smart && mode.currentIndex === 1
-        wrapMode: Text.Wrap
-        text: Messages.i18n("Values use %1. Happy Bot adds the offset before comparing the reading with your limits. Leave a limit empty to turn it off.", editor.selected?.unit || "")
-    }
+
     Loader {
-        active: editor.smart
         Layout.fillWidth: true
+        active: editor.smart
         visible: active
-        sourceComponent: SmartAccess {
-            drive: editor.selected?.drive
-            client: editor.store.client
-            onChanged: editor.load()
+        sourceComponent: ColumnLayout {
+            SensorLimit {
+                name: "smart"
+                label: Messages.i18n("SMART alerts")
+                unit: Messages.i18n("errors")
+                limit: editor.rule?.error_step ?? 1
+                defaultLimit: 1
+                active: editor.rule?.enabled !== false
+                atDefault: active && limit === 1
+                bounds: ({from: 1, to: Math.max(50, limit), step: 1})
+                initial: 1
+                onToggled: on => editor.setSmart(on, limit)
+                onAdjusted: value => editor.setSmart(true, value)
+                onReset: editor.setSmart(true, 1)
+                onInvalid: editor.invalidNumber()
+                onReveal: item => editor.rules.reveal(item)
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+                text: Messages.i18n("Report drive warnings and alert after this many new error log entries.")
+            }
+            // With just one drive the group control already targets it.
+            SmartAccess {
+                objectName: "driveAccess-" + (editor.sensor.id || "")
+                Layout.fillWidth: true
+                drive: editor.rules.driveCount > 1 ? editor.sensor : null
+                client: editor.rules.session
+                onChanged: editor.rules.refreshRequested()
+            }
         }
     }
-    SetupCheckBox { id: driveEnabled; visible: editor.smart; text: Messages.i18n("Alert on this drive’s SMART warnings") }
-    QQC2.Label { id: countLabel; visible: editor.smart && driveEnabled.checked; text: Messages.i18n("New error log entries before alerting") }
-    ThemedControls.TextField { id: step; visible: countLabel.visible; Accessible.name: countLabel.text; Layout.fillWidth: true }
-    QQC2.Label { visible: !!editor.problem; Layout.fillWidth: true; wrapMode: Text.Wrap; text: editor.problem }
+
     RowLayout {
-        ThemedControls.Button {
-            objectName: "saveSensorRule"
-            visible: !!editor.selected
-            enabled: !editor.loading
-            text: Messages.i18n("Save sensor settings")
-            onClicked: editor.save()
+        visible: !editor.smart
+        Layout.fillWidth: true
+        ThemedControls.ToolButton {
+            id: options
+            objectName: "sensorOptions"
+            checkable: true
+            icon.name: checked ? "go-up" : "go-down"
+            text: Messages.i18n("Sensor options")
+            onActiveFocusChanged: if (activeFocus) editor.rules.reveal(this)
         }
+        Item { Layout.fillWidth: true }
+        SetupCheckBox {
+            objectName: "sensorIgnore"
+            text: Messages.i18n("Ignore sensor")
+            checked: editor.ignored
+            onActiveFocusChanged: if (activeFocus) editor.rules.reveal(this)
+            onToggled: {
+                let next = {mode: "ignore"};
+                const disabled = Object.assign({}, editor.remembered);
+                if (checked) disabled.savedRule = editor.rule;
+                else next = Object.assign({mode: "recommended"}, disabled.savedRule);
+                if (editor.note) next.note = editor.note;
+                else delete next.note;
+                editor.rules.save(editor.sensorId, !next.note && next.mode === "recommended" ? null : next, disabled);
+            }
+        }
+    }
+    ColumnLayout {
+        id: extra
+        Layout.fillWidth: true
+        visible: !editor.smart && options.checked
+        QQC2.Label {
+            visible: !!text
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font: Kirigami.Theme.smallFont
+            text: [editor.sensor.raw != null ? Messages.i18n("Raw reading %1 %2", editor.sensor.raw, editor.sensor.unit) : "",
+                   editor.sensor.advisory_high != null
+                       ? Messages.i18n("Recommended mode also warns after one minute above %1 °C.", editor.sensor.advisory_high) : "",
+                   editor.sensor.device === "acpitz"
+                       ? Messages.i18n("Firmware reports this thermal zone without a component name.") : ""].filter(Boolean).join(" · ")
+        }
+        RowLayout {
+            visible: !editor.ignored
+            QQC2.Label { id: offsetLabel; text: Messages.i18n("Reading offset") }
+            SensorField {
+                objectName: "sensorOffset"
+                Layout.fillWidth: true
+                Accessible.name: offsetLabel.text
+                inputMethodHints: Qt.ImhFormattedNumbersOnly
+                savedText: String(editor.offset).replace(".", Qt.locale().decimalPoint)
+                onActiveFocusChanged: if (activeFocus) editor.rules.reveal(this)
+                onSubmitted: raw => {
+                    const n = Number(raw.replace(Qt.locale().decimalPoint, "."));
+                    if (!Number.isFinite(n) || Math.abs(n) > 1e12) editor.invalidNumber();
+                    else if (n !== editor.offset)
+                        editor.rules.save(editor.sensorId, Limits.rule(editor.sensor, editor.limits, n, editor.note));
+                }
+            }
+            QQC2.Label { text: editor.sensor.unit || "" }
+        }
+        SensorField {
+            objectName: "sensorNote"
+            Layout.fillWidth: true
+            Accessible.name: Messages.i18n("Sensor note")
+            maximumLength: 160
+            placeholderText: Messages.i18n("Sensor note, e.g. fan beside the drive bays")
+            savedText: editor.note
+            onActiveFocusChanged: if (activeFocus) editor.rules.reveal(this)
+            onSubmitted: value => {
+                if (value === editor.note) return;
+                const next = Object.assign({mode: "recommended"}, editor.rule);
+                if (value) next.note = value;
+                else delete next.note;
+                editor.rules.save(editor.sensorId, !next.note && next.mode === "recommended" ? null : next);
+            }
+        }
+        // A pre-existing custom rule may have no thresholds but still
+        // suppress a sustained advisory. Give it a way back to recommended.
         ThemedControls.Button {
-            enabled: !editor.loading
-            text: Messages.i18n("Refresh readings")
-            onClicked: editor.load()
+            objectName: "sensorDefaults"
+            enabled: editor.ignored || editor.rule?.mode === "custom"
+            text: Messages.i18n("Restore sensor defaults")
+            onActiveFocusChanged: if (activeFocus) editor.rules.reveal(this)
+            onClicked: editor.rules.save(editor.sensorId, editor.note ? {mode: "recommended", note: editor.note} : null, {})
+            AssistantToolTip {
+                text: Messages.i18n("Restore recommended alerts and clear the offset. Keep the sensor note.")
+                visible: parent.hovered || parent.visualFocus
+            }
         }
     }
 }

@@ -10,6 +10,7 @@ ColumnLayout {
     id: list
     required property var channels
     required property color accent
+    required property SensorRules rules
     readonly property var groups: {
         const result = [];
         for (const row of channels) {
@@ -66,8 +67,9 @@ ColumnLayout {
                     Kirigami.Icon {
                         Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                         Layout.preferredHeight: Layout.preferredWidth
-                        source: deviceCard.group.device === "amdgpu" ? "video-display"
-                            : deviceCard.group.device?.startsWith("ucsi_") ? "drive-removable-media-usb" : "cpu"
+                        source: deviceCard.group.device === "amdgpu" ? "monitor-symbolic"
+                            : deviceCard.group.device?.startsWith("ucsi_") ? "drive-removable-media-usb-symbolic" : "computer-symbolic"
+                        fallback: "speedometer-symbolic"
                         color: list.accent
                         isMask: true
                         Accessible.ignored: true
@@ -82,20 +84,20 @@ ColumnLayout {
                 }
                 Repeater {
                     model: deviceCard.group.rows.length
-                    ColumnLayout {
+                    SensorRow {
                         id: channel
                         required property int index
                         readonly property var row: deviceCard.group.rows[index] || {}
-                        Layout.fillWidth: true
-                        spacing: Kirigami.Units.smallSpacing
-                        Kirigami.Separator { Layout.fillWidth: true }
+                        sensor: row
+                        rules: list.rules
+                        title: list.readingName(row)
                         RowLayout {
                             Layout.fillWidth: true
                             Plasma.Label {
                                 Layout.fillWidth: true
                                 textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
-                                text: list.readingName(channel.row)
+                                text: channel.title
                             }
                             Plasma.Label {
                                 font.weight: Font.DemiBold

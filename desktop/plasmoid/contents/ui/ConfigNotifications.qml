@@ -2,13 +2,14 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "messages.js" as Messages
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 ConfigPage {
     id: page
     property alias client: store.client
-    readonly property var storeRef: store
+    property var openSystemInfo: null
     property bool saving: false
     readonly property int notifyAfter: store.settings?.agent?.notify_after_seconds ?? 60
 
@@ -78,7 +79,7 @@ ConfigPage {
             Layout.fillWidth: true
             appearance: store.settings?.ui
             title: Messages.i18n("Hardware alerts")
-            iconName: "utilities-system-monitor"
+            iconName: "speedometer"
             description: Messages.i18n("Show desktop notifications when a sensor or drive reports a problem.")
             SetupCheckBox {
                 objectName: "notify_temperature"
@@ -92,20 +93,17 @@ ConfigPage {
                 checked: store.settings?.ui?.notify_smart !== false
                 onToggled: page.setNudge(objectName, checked)
             }
-            ThemedControls.Button {
-                id: configureSensors
-                objectName: "configureSensors"
-                text: checked ? Messages.i18n("Close sensor settings") : Messages.i18n("Adjust sensor readings and alarms…")
-                checkable: true
-            }
-            Loader {
+            QQC2.Label {
                 Layout.fillWidth: true
-                active: configureSensors.checked
-                visible: active
-                sourceComponent: SensorAlertSettings {
-                    store: page.storeRef
-                    onApplyRule: (key, rule) => page.setNudge("sensor_rules", {[key]:rule})
-                }
+                wrapMode: Text.Wrap
+                text: Messages.i18n("Select a reading in System info → Temperatures, Other sensors or Drives to adjust its alerts.")
+            }
+            ThemedControls.Button {
+                objectName: "openSystemInfo"
+                visible: !!page.openSystemInfo
+                text: Messages.i18n("Open System info")
+                icon.name: "speedometer-symbolic"
+                onClicked: page.openSystemInfo()
             }
         }
 

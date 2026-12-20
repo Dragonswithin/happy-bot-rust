@@ -137,6 +137,10 @@ PositionedWindow {
         anchors.fill: parent
         session: popup.session
         shown: popup.visible
+        onRevealRequested: {
+            if (popup.visible) Qt.callLater(popup.refocus)
+            else popup.visible = true
+        }
         fieldAtBottom: popup.location === PlasmaCore.Types.BottomEdge
         windowPosition: () => popup.screenPosition
         onWindowMoved: position => popup.movePopup(position)

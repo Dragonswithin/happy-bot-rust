@@ -65,6 +65,7 @@ Controls.ApplicationWindow {
         anchors.fill: parent
         session: window.session
         shown: window.visible
+        onRevealRequested: activation.showRequested("open")
         onCloseRequested: window.close()
     }
     onVisibleChanged: {
