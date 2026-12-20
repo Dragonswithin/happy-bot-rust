@@ -26,6 +26,12 @@ cp -R tests "$tmp/"
 cp "$bin"/{happy-bot,happy-bot-daemon} "$tmp/target/debug/"
 cp -R "$bin/desktop" "$tmp/target/debug/"
 if [[ "$1" == wayland ]]; then
+    # The upstream test discovers controls relative to its own tests folder.
+    # Exercise the packaged application as well as the reference checkout.
+    cp "$kde/tests/test_theme_coverage.py" "$tmp/tests/"
+    ln -s target/debug/desktop/share/plasma/plasmoids "$tmp/plasmoid"
+    test -f "$tmp/plasmoid/io.github.dragonswithin.happybot.rust/contents/portable/Native/SearchField.qml"
+    python3 -IB -m unittest discover -s "$tmp/tests" -p test_theme_coverage.py
     action=(tests/desktop/smoke.sh "$kde" --wayland)
 else
     action=(tests/plasma/smoke.sh "$kde")

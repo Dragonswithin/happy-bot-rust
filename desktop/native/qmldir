@@ -1,3 +1,5 @@
+# Keep the portable primitives distinct from the app's ThemedControls on Qt 6.8.
+internal FieldControls ThemedControls.qml
 singleton Theme 1.0 Theme.qml
 singleton Units 1.0 Units.qml
 singleton Settings 1.0 Settings.qml

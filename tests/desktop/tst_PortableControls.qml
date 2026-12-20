@@ -40,20 +40,20 @@ Column {
             verify(field && reveal && clear && dismiss)
             field.text = "synthetic"
             search.text = "sample"
-            for (const native of [false, true, false]) {
-                page.nativeLook = native
-                tryCompare(field.fieldTheme, "nativeLook", native)
-                compare(search.fieldTheme.nativeLook, native)
-                compare(reveal.buttonTheme.nativeLook, native)
-                compare(clear.buttonTheme.nativeLook, native)
+            for (const useNative of [false, true, false]) {
+                page.nativeLook = useNative
+                tryCompare(field.fieldTheme, "nativeLook", useNative)
+                compare(search.fieldTheme.nativeLook, useNative)
+                compare(reveal.buttonTheme.nativeLook, useNative)
+                compare(clear.buttonTheme.nativeLook, useNative)
                 compare(notice.ink, page.accent)
                 for (const button of [reveal, clear, dismiss, link]) {
                     tryVerify(() => button.width >= Happy.Look.touchTarget && button.height >= Happy.Look.touchTarget,
                               2000, button.objectName + " " + button.width + "x" + button.height)
                 }
-                compare(field.selectionColor, native ? nativeField.selectionColor : page.accent)
-                compare(search.selectionColor, native ? nativeField.selectionColor : page.accent)
-                compare(reveal.palette.highlight, native ? nativeButton.palette.highlight : page.accent)
+                compare(field.selectionColor, useNative ? nativeField.selectionColor : page.accent)
+                compare(search.selectionColor, useNative ? nativeField.selectionColor : page.accent)
+                compare(reveal.palette.highlight, useNative ? nativeButton.palette.highlight : page.accent)
                 verify(Happy.Look.contrast(link.contentItem.color, Native.Theme.backgroundColor) >= 4.5)
                 field.forceActiveFocus()
                 keyClick(Qt.Key_Tab)

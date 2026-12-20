@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import ".." as Happy
-ThemedControls.Action {
+FieldControls.Action {
     id: link
     property color normalColor: Theme.linkColor
     property alias verticalAlignment: title.verticalAlignment

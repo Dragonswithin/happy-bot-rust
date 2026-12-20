@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 
-ThemedControls.Field {
+FieldControls.Field {
     id: field
     property var rightActions: ["clear"]
     property bool showClearButton: rightActions.length > 0
@@ -24,7 +24,7 @@ ThemedControls.Field {
         color: field.color
         opacity: field.enabled ? 0.9 : 0.5
     }
-    ThemedControls.Action {
+    FieldControls.Action {
         id: clear
         objectName: "portableClearSearch"
         width: height
