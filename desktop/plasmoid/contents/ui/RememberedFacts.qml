@@ -48,8 +48,9 @@ SettingsSection {
             return;
         const request = ++revision;
         page.client.request("GET", "/memory", null, data => {
-            if (revision === request && JSON.stringify(facts) !== JSON.stringify(data.facts))
-                facts = data.facts;
+            if (section && section.revision === request
+                    && JSON.stringify(section.facts) !== JSON.stringify(data.facts))
+                section.facts = data.facts;
         }, () => {});
     }
 
@@ -59,6 +60,7 @@ SettingsSection {
         revision++;
         busy = true;
         page.client.request("POST", "/memory", { action, old, fact, local_only: localOnly, prompt }, data => {
+            if (!section) return;
             facts = data.settings.agent.remembered_facts;
             page.settings = data.settings;
             editing = null;
@@ -68,6 +70,7 @@ SettingsSection {
             busy = false;
             page.report(Messages.i18n("Saved."), false);
         }, data => {
+            if (!section) return;
             busy = false;
             page.report(data.error || Messages.i18n("Could not save the remembered fact."), true);
             refresh();

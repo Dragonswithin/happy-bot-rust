@@ -14,10 +14,41 @@ Item {
         width: 900
         sourceComponent: Happy.SetupBehavior { page: first }
     }
+    QtObject {
+        id: delayed
+        property var client: delayed
+        property var settings: ({agent: {remembered_facts: []}, ui: {robot_style: "rivet"}})
+        property var last
+        function request(method, path, body, success, failure) {
+            last = {method, path, success, failure}
+        }
+    }
+    Loader {
+        id: facts
+        active: false
+        width: 900
+        sourceComponent: Happy.RememberedFacts { page: delayed; instructionsSaved: true }
+    }
 
     TestCase {
         when: windowShown
         name: "SettingsEdits"
+
+        function test_responseAfterLeavingFacts() {
+            facts.active = true
+            tryVerify(() => !!facts.item)
+            facts.item.refresh()
+            const read = delayed.last
+            compare(read.method, "GET")
+            facts.item.change("add", "", "Late reply")
+            const write = delayed.last
+            compare(write.method, "POST")
+            facts.active = false
+            wait(10)
+            read.success({facts: []})
+            write.success({settings: {agent: {remembered_facts: [{text: "Late reply"}]}}})
+            compare(delayed.settings.agent.remembered_facts.length, 0)
+        }
 
         function test_factRapidEditsAndOtherWindow() {
             tryVerify(() => first.ready && other.ready && !!form.item)
