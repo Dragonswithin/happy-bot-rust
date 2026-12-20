@@ -21,6 +21,27 @@ pub struct Published {
     owned: Vec<(&'static str, fs::File, Vec<u8>)>,
 }
 
+/// Shared by session changes, chat turns and dirty UI surfaces. The installer
+/// takes the exclusive side before switching an active desktop session.
+pub fn hold_update() -> io::Result<Option<fs::File>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|d| d.is_absolute())
+    else {
+        // Manual foreground runs without a user manager have no live installer.
+        return Ok(None);
+    };
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(dir.join("happy-bot-rust-update.lock"))?;
+    file.try_lock_shared()?;
+    Ok(Some(file))
+}
+
 fn read_optional(dir: &fs::File, name: &str) -> io::Result<Option<Vec<u8>>> {
     match platform::read_session_file(dir, name) {
         Ok((_, bytes)) => Ok(Some(bytes)),

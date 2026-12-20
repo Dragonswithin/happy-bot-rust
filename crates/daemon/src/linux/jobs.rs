@@ -25,6 +25,9 @@ fn working(s: &State) -> bool {
     s.data.lock().unwrap()["state"] == "working"
 }
 impl Jobs {
+    pub fn any_working(&self) -> bool {
+        self.0.lock().unwrap().values().any(|s| working(s))
+    }
     pub fn status(&self, name: &str) -> Value {
         self.0.lock().unwrap().get(name).map_or_else(
             || json!({"ok":true,"state":"idle"}),

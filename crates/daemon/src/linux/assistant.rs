@@ -237,7 +237,12 @@ impl Turn {
     }
 }
 
-async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
+async fn serve(
+    session: Arc<Session>,
+    r: Input,
+    tx: Events,
+    mut stopping: tokio::sync::watch::Receiver<bool>,
+) -> Result<()> {
     let started = Instant::now();
     let message = r.arg("message").trim();
     if message.is_empty() {
@@ -340,6 +345,7 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
         tokio::pin!(run);
         let outcome = tokio::select! {
             biased;
+            _ = stopping.wait_for(|stop| *stop) => None,
             _ = claim.cancel.notified() => None,
             _ = tx.closed() => None,
             result = &mut run => Some(result),
@@ -353,6 +359,10 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
         Some(result) => result.unwrap_or_else(|e| error(e, &turn.model)),
         None => turn.done("cancelled"),
     };
+    if *stopping.borrow() && terminal["stop"] == "cancelled" {
+        terminal["message"] = "Happy Bot stopped before the reply was complete.".into();
+        terminal["incomplete"] = true.into();
+    }
     // Tools may have been interrupted between a complete model reply and the
     // last result. Make the archive a valid next request without replaying calls.
     close_pending(&mut turn.chat, turn.running_call.as_ref());
@@ -436,11 +446,18 @@ fn close_pending(chat: &mut Chat, running: Option<&Value>) {
 }
 fn events(session: Arc<Session>, r: Input) -> mpsc::Receiver<Value> {
     let (tx, rx) = mpsc::channel(64);
+    let stopping = session.stopping.subscribe();
+    let guard = crate::runtime::hold_update();
+    if *stopping.borrow() || guard.is_err() {
+        let _ = tx.try_send(error(super::updating(), ""));
+        return rx;
+    }
     tokio::spawn(async move {
+        let _guard = guard;
         let ephemeral = r.flag("ephemeral");
         let background = r.flag("background");
         let ui = session.settings().value.ui.clone();
-        let result = tokio::spawn(serve(session, r, tx.clone()))
+        let result = tokio::spawn(serve(session, r, tx.clone(), stopping))
             .await
             .unwrap_or_else(|_| {
                 Err(Fault::failed(

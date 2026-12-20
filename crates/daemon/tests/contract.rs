@@ -283,6 +283,18 @@ fn golden_case(name: &str, f: &Value, reference: &Value, clean: bool) {
     let mut health = d.get("/health?from=panel");
     assert_eq!(health["pid"], d.child.id());
     let source = health.as_object_mut().unwrap().remove("settings_source");
+    assert_eq!(
+        health.as_object_mut().unwrap().remove("active_turns"),
+        Some(json!(0))
+    );
+    assert!(
+        health
+            .as_object_mut()
+            .unwrap()
+            .remove("pending_work")
+            .unwrap()
+            .is_boolean()
+    );
     let services = health.as_object_mut().unwrap().remove("services").unwrap();
     for key in ["file_search", "web_search"] {
         assert_eq!(services[key]["configured"], health["setup"][key]);

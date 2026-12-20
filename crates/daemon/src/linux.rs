@@ -89,6 +89,8 @@ use tokio::{sync::Semaphore, time::timeout};
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 struct Session {
+    // One receiver for each accepted turn, including background and preflight work.
+    stopping: tokio::sync::watch::Sender<bool>,
     jobs: jobs::Jobs,
     meaning: meaning::Index,
     windows: desktop::Windows,
@@ -202,6 +204,20 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
             }),
         );
     }
+    // An update holds the exclusive lock through restart. In-flight changes
+    // must finish first. Streaming turns acquire their own longer-lived lock.
+    let _change = if matches!(req.method().as_str(), "POST" | "PUT")
+        && !matches!(
+            req.uri().path(),
+            "/ask" | "/chat/viewing" | "/cancel" | "/approve"
+        ) {
+        match crate::runtime::hold_update() {
+            Ok(guard) => guard,
+            Err(_) => return problem(updating()),
+        }
+    } else {
+        None
+    };
     if !health && (req.method() != Method::GET || req.uri().path() != "/settings") {
         if !matches!(
             (req.method().as_str(), req.uri().path()),
@@ -230,7 +246,15 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
             } else {
                 happy_bot_core::MonthlyCosts::empty()
             };
-            reply(StatusCode::OK, settings.health(state, &costs))
+            let active = s.stopping.receiver_count();
+            if active > 0 {
+                state.status = "busy".into();
+            }
+            let mut body = serde_json::json!(settings.health(state, &costs));
+            body["active_turns"] = active.into();
+            body["pending_work"] =
+                (s.jobs.any_working() || s.applying_settings() || pictures::working()).into();
+            reply(StatusCode::OK, body)
         } else {
             reply(
                 StatusCode::OK,
@@ -242,6 +266,12 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
     })
     .await;
     result.unwrap_or_else(|msg| reply(StatusCode::SERVICE_UNAVAILABLE, error(msg)))
+}
+fn updating() -> api::Fault {
+    api::Fault::new(
+        "busy",
+        "Happy Bot is updating. Try again when it has restarted.",
+    )
 }
 fn make_token() -> Result<String> {
     let mut bytes = [0u8; 32];
@@ -321,6 +351,7 @@ async fn serve() -> Result<()> {
     .unwrap_or_else(|err| Err(format!("could not read config.json: {err}")));
     let status = if settings.is_ok() { "idle" } else { "recovery" };
     let session = Session {
+        stopping: Default::default(),
         settings,
         state: SessionState {
             schema: SCHEMA.into(),
@@ -374,6 +405,7 @@ async fn serve() -> Result<()> {
             tokio::spawn(runner::start(session.clone()));
         }
     }
+    let stopping = session.stopping.clone();
     let router = application(Router::new(), session);
     let (stop, wait) = tokio::sync::oneshot::channel();
     let server = axum::serve(listener, router)
@@ -388,9 +420,25 @@ async fn serve() -> Result<()> {
         _=interrupt.recv()=>{}
     }
     let _ = stop.send(());
+    stopping.send_replace(true);
     tokio::task::spawn_blocking(speech::close).await?;
-    if let Ok(result) = timeout(Duration::from_millis(500), server).await {
-        result?;
+    // Let cancellation close tool calls, save history and send the terminal
+    // event before waiting briefly for unrelated HTTP long polls to end.
+    let drain = async {
+        if timeout(Duration::from_secs(30), stopping.closed())
+            .await
+            .is_err()
+        {
+            eprintln!("Still waiting for an assistant turn at shutdown.");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    tokio::select! {
+        result = &mut server => {
+            result?;
+            let _ = timeout(Duration::from_secs(30), stopping.closed()).await;
+        }
+        _ = drain => {}
     }
     Ok(())
 }
@@ -443,6 +491,7 @@ mod tests {
             );
         let home = tempfile::tempdir().unwrap();
         let session = Session {
+            stopping: Default::default(),
             settings: preferences::Profile::load(&home.path().join("config.json"), home.path()),
             jobs: Default::default(),
             meaning: Default::default(),

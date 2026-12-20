@@ -259,6 +259,10 @@ async fn copy(id: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn working() -> bool {
+    making::status()["state"] == "working"
+}
+
 /// Whether the chat is offered `make_picture` now: picture making is on, and
 /// an online service is not blocked by Local Only.
 pub(super) fn offered(c: &Config) -> bool {

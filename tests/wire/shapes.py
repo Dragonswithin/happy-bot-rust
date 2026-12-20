@@ -19,7 +19,7 @@ STATUS = {
 ADDITIONS = {
     "/context/usage": {".context_usage.type"},
     "/export": {f".data.conversations[].{key}" for key in ("context_usage", "model", "workspace")},
-    "/health": {".services", ".settings_source"},
+    "/health": {".services", ".settings_source", ".active_turns", ".pending_work"},
     "/home": {".own.job.ok"},
     "/icon/activity": {".ok"},
     "/models/installed": {".ok"},

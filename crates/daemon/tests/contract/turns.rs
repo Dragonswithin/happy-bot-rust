@@ -145,6 +145,61 @@ fn private_failure_requires_permission_before_hosted_handoff() {
 }
 
 #[test]
+fn shutdown_finishes_a_delayed_second_turn_and_defers_an_update() {
+    let (server, root, config) = mock();
+    let mut d = launch(root, config);
+    let first = ask(&d, json!({"message":"before restart"}));
+    answer(request(&server).0, "first reply");
+    let id = first
+        .filter(|event| event["type"] == "start")
+        .last()
+        .unwrap()["conversation_id"]
+        .clone();
+    let mut second = ask(&d, json!({"message":"still waiting","conversation_id":id}));
+    let (mut peer, _) = request(&server);
+    writeln!(
+        peer,
+        "data: {}\n",
+        json!({"choices":[{"delta":{"content":"partial"}}]})
+    )
+    .unwrap();
+    assert!(second.any(|event| event["type"] == "text_delta"));
+    let health = d.get("/health");
+    assert_eq!(health["status"], "busy");
+    assert_eq!(health["active_turns"], 1);
+    let update = fs::File::open(d.root.path().join("runtime/happy-bot-rust-update.lock")).unwrap();
+    assert!(matches!(
+        update.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    d.stop();
+    let done = second.last().unwrap();
+    assert_eq!(done["type"], "done");
+    assert_eq!(done["stop"], "cancelled");
+    assert_eq!(done["incomplete"], true);
+    update.try_lock().unwrap();
+    let d = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    let url = format!("/conversation?id={}", id.as_str().unwrap());
+    let replay = d.get(&url)["events"].take();
+    for text in ["before restart", "first reply", "still waiting", "partial"] {
+        assert!(replay.to_string().contains(text), "{replay}");
+    }
+    assert_eq!(
+        replay.as_array().unwrap().last().unwrap()["incomplete"],
+        true
+    );
+    let refused = ask(&d, json!({"message":"during update"})).next().unwrap();
+    assert_eq!(refused["code"], "busy");
+    assert_eq!(
+        d.post("/memory", json!({"text":"during update"}), 503)["code"],
+        "busy"
+    );
+    drop(update);
+    let stream = ask(&d, json!({"message":"after restart","conversation_id":id}));
+    answer(request(&server).0, "resumed");
+    assert_eq!(stream.last().unwrap()["stop"], "answered");
+}
+#[test]
 fn chunks_are_live_stop_is_independent_and_deleted_chats_stay_deleted() {
     let (server, root, c) = mock();
     let d = launch(root, c);
