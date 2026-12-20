@@ -16,6 +16,12 @@ use std::{
 };
 
 const LIMIT: u64 = 8 * 1024 * 1024;
+
+pub(super) enum Update {
+    Settings(Input),
+    Import(Value),
+}
+
 pub(super) struct Profile {
     path: PathBuf,
     current: RwLock<Arc<Settings>>,

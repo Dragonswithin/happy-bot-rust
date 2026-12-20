@@ -328,6 +328,58 @@ fn import_replaces_scheduled_units_and_disables_old_timer() {
 }
 
 #[test]
+fn import_reports_retention_failures_without_losing_the_new_schedule() {
+    let root = make_root();
+    prepare(&root);
+    let d = Daemon::start(root);
+    let dir = d.root.path().join("data/happy-bot/conversations");
+    fs::create_dir_all(&dir).unwrap();
+    let original = dir.join("prior.json");
+    let chat = json!({"version":1,"id":"prior","title":"Previous","created":1.,
+                      "updated":1.,"messages":[],"events":[],"pinned":true});
+    fs::write(&original, chat.to_string()).unwrap();
+    let mut data = d.get("/export")["data"].take();
+    data["conversations"][0]["id"] = json!("disabled");
+    data["settings"]["history_days"] = json!(0);
+    data["settings"]["routines"] = json!({"new":routine("New request","weekly")});
+    // All incoming records are excluded. The only write to history should
+    // be cleanup of an existing chat, which can fail independently of import.
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let result = d.post("/import", json!({"data":data}), 200);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(result["conversations_added"], 0);
+    assert!(result["warning"].as_str().unwrap().contains("retention"));
+    assert!(original.exists());
+    assert!(!dir.join("disabled.json").exists());
+    assert!(calls(&d).contains("enable --now happy-bot-routine-new-"));
+    assert_eq!(d.get("/export")["data"]["conversations"], json!([]));
+    let settings = d.get("/settings")["settings"].take();
+    assert_eq!(settings["history_days"], 0);
+    assert_eq!(put(&d, settings)["ok"], true);
+    assert!(!original.exists());
+}
+
+#[test]
+fn import_counts_only_new_chats_inside_the_retention_window_or_pinned() {
+    let d = Daemon::start(make_root());
+    let mut data = d.get("/export")["data"].take();
+    let chat = |id: &str, pinned| {
+        json!({"version":1,"id":id,"title":"Archived","created":1.,
+                            "updated":1.,"messages":[],"events":[],"pinned":pinned})
+    };
+    data["conversations"] = json!([
+        chat("expired", false),
+        chat("kept", true),
+        chat("kept", true)
+    ]);
+    let result = d.post("/import", json!({"data":data}), 200);
+    assert_eq!(result["conversations_added"], 1);
+    let saved = d.get("/export")["data"]["conversations"].take();
+    assert_eq!(saved.as_array().unwrap().len(), 1);
+    assert_eq!(saved[0]["id"], "kept");
+}
+
+#[test]
 fn delayed_activation_returns_saved_and_pending_then_completes() {
     let root = make_root();
     prepare(&root);

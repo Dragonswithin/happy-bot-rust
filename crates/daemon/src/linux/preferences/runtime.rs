@@ -1,7 +1,7 @@
 //! Update running services from a committed profile. Never wait for a service
 //! manager while holding the profile writer, archive or health status lock.
-use super::{Arc, Config, Fault, Mutex, Result, Session, Settings, Value, json};
-use crate::linux::{library, photos, routines, speech};
+use super::{Arc, Config, Fault, Mutex, Result, Session, Settings, Update, Value, json};
+use crate::linux::{history, library, photos, routines, speech};
 use happy_bot_core::SessionState;
 use std::time::Duration;
 use tokio::sync::{Semaphore, oneshot};
@@ -91,9 +91,13 @@ impl Session {
             .pending
     }
 
+    pub(in crate::linux) fn reconcile(&self) -> String {
+        self.apply_changes(false)
+    }
+
     /// The latest snapshot is read *inside* the effects lock. If two writes
     /// finish out of order an older task can only reconcile the newer value.
-    pub(in crate::linux) fn reconcile(&self) -> String {
+    fn apply_changes(&self, imported: bool) -> String {
         let runtime = &self.profile().runtime;
         let mut applied = runtime.applied.lock().unwrap_or_else(|e| e.into_inner());
         runtime
@@ -106,7 +110,7 @@ impl Session {
         let changes = Changes::between(&applied.settings.value, c);
         let mut retry = Changes::default();
         let mut problems = Vec::new();
-        if (changes.retention || applied.retry.retention)
+        if (imported || changes.retention || applied.retry.retention)
             && let Err(e) = self.archive.retention(c.history_days)
         {
             retry.retention = true;
@@ -139,10 +143,7 @@ impl Session {
 
     /// A write can no longer be cancelled after commit. Send that result
     /// independently of finishing service changes, even if the client leaves.
-    pub(in crate::linux) async fn save_and_apply(
-        self: Arc<Self>,
-        write: impl FnOnce(&Session) -> Result + Send + 'static,
-    ) -> Result {
+    pub(in crate::linux) async fn save_and_apply(self: Arc<Self>, update: Update) -> Result {
         static SAVES: Semaphore = Semaphore::const_new(8);
         let permit = SAVES.try_acquire().map_err(|_| {
             Fault::new(
@@ -153,10 +154,18 @@ impl Session {
         let (send, committed) = oneshot::channel();
         let worker = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let result = write(&self);
+            let imported = matches!(update, Update::Import(_));
+            let result = match update {
+                Update::Import(body) => history::import(&self, &body["data"]),
+                Update::Settings(input) => super::route(&self, &input),
+            };
             let ok = result.is_ok();
             let _ = send.send(result);
-            if ok { self.reconcile() } else { String::new() }
+            if ok {
+                self.apply_changes(imported)
+            } else {
+                String::new()
+            }
         });
         let mut reply = committed
             .await

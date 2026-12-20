@@ -12,7 +12,7 @@ use super::{
     platform, store,
 };
 mod backup;
-pub(super) use backup::transfer;
+pub(super) use backup::{export, import};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -279,6 +279,23 @@ fn stamp(file: &Path) -> Option<Stamp> {
         )
     })
 }
+struct Retention {
+    enabled: bool,
+    cutoff: f64,
+}
+impl Retention {
+    fn new(days: i64) -> Self {
+        Self {
+            enabled: days > 0,
+            cutoff: store::now() - days as f64 * 86400.,
+        }
+    }
+
+    fn expired(&self, updated: f64, pinned: bool) -> bool {
+        !self.enabled || (!pinned && updated > 0. && updated < self.cutoff)
+    }
+}
+
 #[derive(Default)]
 struct Index {
     summaries: BTreeMap<String, (Stamp, Value)>,
@@ -388,14 +405,14 @@ impl Index {
                 active.temporary = true;
             }
         }
-        let cutoff = store::now() - days as f64 * 86400.;
+        let retention = Retention::new(days);
         for id in self.ids()? {
             if days > 0 && self.active.contains_key(&id) {
                 continue;
             }
             if let Some(summary) = self.stored_summary(&id)
                 && let Some(updated) = summary["updated"].as_f64()
-                && (days == 0 || (summary["pinned"] == false && updated > 0. && updated < cutoff))
+                && retention.expired(updated, summary["pinned"] == true)
                 && let Some((old, _)) = self.summaries.get(&id)
                 && stamp(&path(&id)?).as_ref() == Some(old)
             {
@@ -404,7 +421,8 @@ impl Index {
             }
         }
         if days > 0 {
-            self.memory.retain(|_, c| c.pinned || c.updated >= cutoff);
+            self.memory
+                .retain(|_, c| !retention.expired(c.updated, c.pinned));
         }
         Ok(())
     }

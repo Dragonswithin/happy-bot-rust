@@ -1,5 +1,5 @@
 //! Common HTTP boundary for additional authenticated assistant services.
-use super::{Session, reply};
+use super::{Session, preferences::Update, reply};
 use axum::{
     body::{Body, to_bytes},
     http::{Method, Request, Response, StatusCode},
@@ -137,11 +137,8 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
     };
     let result = match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/check") => super::doctor::run(&s).await,
-        ("GET", "/export") => blocking(move || super::history::transfer(&s, &r)).await,
-        ("POST", "/import") => {
-            s.save_and_apply(move |s| super::history::transfer(s, &r))
-                .await
-        }
+        ("GET", "/export") => blocking(move || super::history::export(&s)).await,
+        ("POST", "/import") => s.save_and_apply(Update::Import(r.body)).await,
         ("GET", "/conversations" | "/conversation")
         | (
             "POST",
@@ -320,8 +317,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         ("GET", "/spend") => blocking(super::accounting::summary).await,
         ("GET", "/memory") => blocking(move || super::preferences::route(&s, &r)).await,
         ("PUT", "/settings") | ("POST", "/ui" | "/memory") => {
-            s.save_and_apply(move |s| super::preferences::route(s, &r))
-                .await
+            s.save_and_apply(Update::Settings(r)).await
         }
         _ => Err(Fault::new("unknown", "unknown endpoint")),
     };
