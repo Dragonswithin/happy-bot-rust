@@ -46,7 +46,7 @@ and M21. Each row describes the outcome and an additional check where applicable
 | M13 | Keep new unsaved picture prompts and session state in memory, with temporary previews | During-session access, saved copies and restart |
 | M14 | Offer only text chats for Markdown | Picture-only, mixed and 200 recent pictures obscuring an older chat |
 | M15 | Reclaim unreferenced undo backups after journal updates and bound retained bytes | Eviction, failed writes and oldest remaining undo |
-| M16 | Open completed results on Enter despite a redundant edit timer | Quick correction, trailing space and pending lookup |
+| M16 | Give the field keyboard focus on a still panel. Open completed results on Enter despite a redundant edit timer | First press in virtual Plasma, quick correction, trailing space and pending lookup |
 | M17 | Commit both layer transitions for a stationary Plasma button | Actual KWin stacking before, during and after Settings, with Native and Rivet |
 | M18 | Report the ranked default separately from the configured order | Compare model list with an ordinary chat with ranking on and off |
 | M19 | Reject oversized messages before dispatch, preserve drafts and separate dry-run instructions | Unicode limits in the daemon, app and panel |
@@ -92,6 +92,7 @@ tests/plasma/reference.sh "$kde"
 QT_SCALE_FACTOR=2 tests/plasma/smoke.sh "$kde"
 tests/plasma/runner.sh "$kde"
 tests/desktop/floating-layer.sh "$build/debug" "$kde"
+tests/plasma/panel-focus.sh "$build/debug" "$kde"
 cargo build --release --workspace --locked
 PROFILE=release desktop/build.sh -DCMAKE_REQUIRE_FIND_PACKAGE_KWayland=ON
 archive=$(scripts/package.sh)

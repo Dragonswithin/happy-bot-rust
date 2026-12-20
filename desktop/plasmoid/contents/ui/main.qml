@@ -26,6 +26,12 @@ PlasmoidItem {
     readonly property string barText: barMode && fullRepresentationItem ? fullRepresentationItem.text.trim() : ""
     property bool wantsInput: false
     property bool barFocused: false
+    // Plasma changes the panel's keyboard interactivity with its status.
+    // With the pointer still and animation off there may be no next frame.
+    readonly property Bridge.Presentation panelSurface: Bridge.Presentation {}
+    onWantsInputChanged: Qt.callLater(function() {
+        root.panelSurface.commitLayer(root.Window.window)
+    })
     readonly property Bridge.UpdateGuard barGuard: Bridge.UpdateGuard {
         needed: root.wantsInput || root.barFocused || root.barText.length > 0
     }

@@ -74,6 +74,13 @@ leaves the query intact while the keyboard stays in the panel. On a left-edge ve
 panel the mascot opened Home, typing brought up the finder and Down and Enter opened
 the second match.
 
+The [idle-panel test](../tests/plasma/panel-focus.sh) starts Plasma under
+virtual KWin with character animation off. The first focus request must move
+the keyboard to the panel even when the pointer stays still. A private run
+with a pointer and keyboard also verified the query in the field, the results
+above it and the exact file passed to the opener. Checking the file alone
+would miss focus failures because typing on the desktop can invoke KRunner.
+
 The [popup tests](../tests/plasma/tst_HomeAndFinder.qml) also check the field, Back button,
 first row, conversation control and eight tiles against the KDE components. At normal scale
 both finders measured 540 × 468 and Home after Back measured 540 × 376 with that profile.
