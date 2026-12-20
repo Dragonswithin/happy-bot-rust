@@ -578,7 +578,9 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
     match r.path.as_str() {
         "/conversations" => {
             let mut found = index.summaries()?;
-            found.extend(sessions::summaries());
+            if r.arg("kind") != "chat" {
+                found.extend(sessions::summaries());
+            }
             found.sort_by(|a, b| {
                 b["pinned"]
                     .as_bool()

@@ -151,6 +151,10 @@ fn own_service_is_checked_saved_and_makes_pictures_in_sessions_and_chat() {
             .ends_with(".png")
     );
     let listed = d.get("/conversations");
+    assert_eq!(
+        d.get("/conversations?kind=chat")["conversations"],
+        json!([])
+    );
     assert!(
         listed["conversations"]
             .as_array()

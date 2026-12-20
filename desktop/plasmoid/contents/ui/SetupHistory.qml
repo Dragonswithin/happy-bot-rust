@@ -69,11 +69,12 @@ ColumnLayout {
 
     function chooseExport() {
         section.exportBusy = true;
-        section.page.client.request("GET", "/conversations", null, data => {
+        section.page.client.request("GET", "/conversations?kind=chat", null, data => {
             section.exportBusy = false;
-            const chats = data.conversations || [];
+            const chats = (data.conversations || []).filter(item => item.kind !== "pictures");
             if (!chats.length) {
-                section.page.report(Messages.i18n("There are no conversations to export."), false);
+                section.exportChoices = [];
+                section.page.report(Messages.i18n("There are no text chats to export."), false);
                 return;
             }
             const choices = chats.map(chat => ({
@@ -81,7 +82,7 @@ ColumnLayout {
                 label: (chat.title || Messages.i18n("Untitled conversation")) + " · "
                     + new Date(chat.updated * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat)
             }));
-            choices.splice(1, 0, { all: true, label: Messages.i18n("All conversations (one Markdown file)") });
+            choices.splice(1, 0, { all: true, label: Messages.i18n("All text chats (one Markdown file)") });
             section.exportChoices = choices;
         }, data => {
             section.exportBusy = false;
@@ -256,7 +257,7 @@ ColumnLayout {
                         Layout.minimumWidth: 0
                         textRole: "label"
                         model: row.modelData.kind === "conversations" ? section.exportChoices : []
-                        Accessible.name: Messages.i18n("Conversations to export")
+                        Accessible.name: Messages.i18n("Text chats to export")
                     }
                     ThemedControls.Button {
                         objectName: "saveMarkdown-" + row.modelData.kind
