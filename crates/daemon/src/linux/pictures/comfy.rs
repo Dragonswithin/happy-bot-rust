@@ -71,6 +71,7 @@ pub(super) fn graph(
 }
 pub(super) async fn make(
     p: &Pictures,
+    charge: &mut crate::linux::accounting::Charge,
     prompt: &str,
     size: (u32, u32),
     inputs: &[Vec<u8>],
@@ -85,6 +86,7 @@ pub(super) async fn make(
             p,
             &format!("{base}/upload/image"),
             Duration::from_secs(60),
+            None,
             |c, u| http::bearer(p, c.post(u).header("Content-Type", kind).body(body)),
         )
         .await?;
@@ -100,6 +102,7 @@ pub(super) async fn make(
     let graph = graph(&checkpoint(p).await?, prompt, size, &uploaded, steps);
     let queued = http::post_json(
         p,
+        charge,
         &format!("{base}/prompt"),
         &json!({"prompt":graph,"client_id":"happy-bot"}),
         &[],
@@ -130,6 +133,7 @@ pub(super) async fn make(
                         p,
                         &format!("{base}/view?{query}"),
                         Duration::from_secs(60),
+                        None,
                         |c, u| http::bearer(p, c.get(u)),
                     )
                     .await?;

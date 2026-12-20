@@ -241,7 +241,7 @@ pub(super) async fn generate(
     }
     let inputs = edit.iter().map(|i| input(i)).collect::<Result<Vec<_>>>()?;
     let cap = p.monthly_cap;
-    accounting::check_limit(&ledger_name(p), cap).map_err(|error| {
+    let mut charge = accounting::Charge::begin_picture(&ledger_name(p), p).await.map_err(|error| {
         if error.code == "budget" {
             Fault::invalid(format!(
                 "Pictures from this service reached this month's spending limit ({cap:.2}). Raise the limit in the setup wizard's Image generation step, or wait for next month."
@@ -250,7 +250,21 @@ pub(super) async fn generate(
             error
         }
     })?;
-    let made = services::make(p, &worded(p, &prompt, lettering), dims, &inputs).await?;
+    let made = services::make(
+        p,
+        &mut charge,
+        &worded(p, &prompt, lettering),
+        dims,
+        &inputs,
+    )
+    .await?;
+    // Settle the complete response before saving files. A failure to save
+    // an image cannot undo a charge or erase another image from the bill.
+    let costs: Vec<_> = made
+        .iter()
+        .map(|(_, reported)| picture_cost(p, *reported))
+        .collect();
+    charge.finish_pictures(&costs).await?;
     let (p, size, edited) = (p.clone(), size.to_owned(), !inputs.is_empty());
     let days = c.history_days.min(s.settings().value.history_days);
     let temporary = days <= 0 || edit.iter().any(|id| kept::temporary(id));
@@ -259,26 +273,26 @@ pub(super) async fn generate(
             kept::prune(days as u64, &sessions::shown_ids());
         }
         let mut records = vec![];
-        for (data, reported) in made {
-            let cost = if p.own_server {
-                0.
-            } else {
-                let amount = reported.unwrap_or(p.price);
-                if amount > 0. {
-                    accounting::add_picture(&ledger_name(&p), amount)?;
-                }
-                amount
-            };
+        for ((data, reported), cost) in made.into_iter().zip(costs) {
             records.push(kept::keep(
                 &data,
                 json!({"prompt":prompt,"service":p.service,"model":p.model,"size":size,"edited":edited,
-                    "cost":(cost*1e4).round()/1e4,"cost_reported":reported.is_some()}), temporary,
+                    "cost":cost.map(|v| (v*1e4).round()/1e4),"cost_reported":reported.is_some()}), temporary,
             )?);
         }
         Ok(records)
     })
     .await
     .map_err(|_| Fault::failed("The picture could not be kept."))?
+}
+
+fn picture_cost(p: &Pictures, reported: Option<f64>) -> Option<f64> {
+    if p.own_server {
+        return Some(0.);
+    }
+    reported
+        .filter(|v| v.is_finite() && *v >= 0.)
+        .or_else(|| (p.price > 0.).then_some(p.price))
 }
 
 static JOB: LazyLock<Mutex<Value>> =

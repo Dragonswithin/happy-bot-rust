@@ -23,7 +23,7 @@ use super::{
     costs::{google_cost, openai_cost},
     http::{self, invalid},
 };
-use crate::linux::{api::Result, managed};
+use crate::linux::{accounting::Charge, api::Result, managed};
 use base64::{
     Engine, alphabet,
     engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig, general_purpose::STANDARD},
@@ -106,7 +106,13 @@ fn openai_official(url: &str) -> bool {
         u.scheme() == "https" && u.host_str() == Some("api.openai.com") && u.port().is_none()
     })
 }
-async fn openai(p: &Pictures, prompt: &str, size: (u32, u32), inputs: &[Vec<u8>]) -> Result<Made> {
+async fn openai(
+    p: &Pictures,
+    charge: &mut Charge,
+    prompt: &str,
+    size: (u32, u32),
+    inputs: &[Vec<u8>],
+) -> Result<Made> {
     let base = v1(&p.url);
     let model = if !p.model.is_empty() {
         p.model.clone()
@@ -128,6 +134,7 @@ async fn openai(p: &Pictures, prompt: &str, size: (u32, u32), inputs: &[Vec<u8>]
         }
         http::post_json(
             p,
+            charge,
             &format!("{base}/images/generations"),
             &body,
             &[],
@@ -157,6 +164,7 @@ async fn openai(p: &Pictures, prompt: &str, size: (u32, u32), inputs: &[Vec<u8>]
             p,
             &format!("{base}/images/edits"),
             http::timeout(p),
+            Some(charge),
             |c, u| {
                 http::bearer(
                     p,
@@ -200,10 +208,16 @@ async fn fetch_link(p: &Pictures, link: &str) -> Result<Vec<u8>> {
     if !allowed {
         return Err(invalid("The image service answered without a picture."));
     }
-    http::send(p, link, http::timeout(p), |c, u| c.get(u)).await
+    http::send(p, link, http::timeout(p), None, |c, u| c.get(u)).await
 }
 
-async fn google(p: &Pictures, prompt: &str, size: (u32, u32), inputs: &[Vec<u8>]) -> Result<Made> {
+async fn google(
+    p: &Pictures,
+    charge: &mut Charge,
+    prompt: &str,
+    size: (u32, u32),
+    inputs: &[Vec<u8>],
+) -> Result<Made> {
     let model = if p.model.is_empty() {
         default(&DEFAULT_MODELS, "google").to_owned()
     } else {
@@ -224,6 +238,7 @@ async fn google(p: &Pictures, prompt: &str, size: (u32, u32), inputs: &[Vec<u8>]
     );
     let found = http::post_json(
         p,
+        charge,
         &url,
         &body,
         &[("x-goog-api-key", &p.api_key)],
@@ -262,6 +277,7 @@ async fn google(p: &Pictures, prompt: &str, size: (u32, u32), inputs: &[Vec<u8>]
 
 async fn openrouter(
     p: &Pictures,
+    charge: &mut Charge,
     prompt: &str,
     size: (u32, u32),
     inputs: &[Vec<u8>],
@@ -282,6 +298,7 @@ async fn openrouter(
     }
     let found = http::post_json(
         p,
+        charge,
         &format!("{}/images", v1(&p.url)),
         &body,
         &[("X-Title", "Happy Bot")],
@@ -293,7 +310,7 @@ async fn openrouter(
         .as_array()
         .and_then(|d| d.first())
         .ok_or_else(|| invalid("OpenRouter answered without a picture."))?;
-    let cost = found["usage"]["cost"].as_f64();
+    let cost = found["usage"]["cost"].as_f64().filter(|v| *v >= 0.);
     let data = if item["b64_json"].as_str().is_some_and(|s| !s.is_empty()) {
         decode(&item["b64_json"])?
     } else {
@@ -304,6 +321,7 @@ async fn openrouter(
 
 async fn automatic(
     p: &Pictures,
+    charge: &mut Charge,
     prompt: &str,
     size: (u32, u32),
     inputs: &[Vec<u8>],
@@ -320,7 +338,7 @@ async fn automatic(
         "txt2img"
     };
     let url = format!("{}/sdapi/v1/{route}", p.url.trim_end_matches('/'));
-    let found = http::post_json(p, &url, &body, &[], http::timeout(p), true).await?;
+    let found = http::post_json(p, charge, &url, &body, &[], http::timeout(p), true).await?;
     let first = found["images"]
         .as_array()
         .and_then(|i| i.first())
@@ -344,6 +362,7 @@ pub(super) fn local_steps(prompt: &str, steps: u64) -> String {
 /// The picture(s) the service made, each with its exact cost or `None`.
 pub(super) async fn make(
     p: &Pictures,
+    charge: &mut Charge,
     prompt: &str,
     size: (u32, u32),
     inputs: &[Vec<u8>],
@@ -370,11 +389,11 @@ pub(super) async fn make(
             .map_err(|e| invalid(e.message))?;
     }
     match p.service.as_str() {
-        "local" | "openai" => openai(p, &prompt, size, inputs).await,
-        "google" => google(p, &prompt, size, inputs).await,
-        "openrouter" => openrouter(p, &prompt, size, inputs).await,
-        "comfyui" => comfy::make(p, &prompt, size, inputs).await,
-        "automatic1111" => automatic(p, &prompt, size, inputs).await,
+        "local" | "openai" => openai(p, charge, &prompt, size, inputs).await,
+        "google" => google(p, charge, &prompt, size, inputs).await,
+        "openrouter" => openrouter(p, charge, &prompt, size, inputs).await,
+        "comfyui" => comfy::make(p, charge, &prompt, size, inputs).await,
+        "automatic1111" => automatic(p, charge, &prompt, size, inputs).await,
         _ => Err(invalid("Choose an image service.")),
     }
 }
@@ -408,7 +427,7 @@ pub(super) async fn check(p: &Pictures) -> Result {
                 &p.model
             };
             let url = format!("{base}/v1beta/models/{}", segment(model));
-            http::send(p, &url, quick, |c, u| {
+            http::send(p, &url, quick, None, |c, u| {
                 c.get(u).header("x-goog-api-key", &p.api_key)
             })
             .await?;

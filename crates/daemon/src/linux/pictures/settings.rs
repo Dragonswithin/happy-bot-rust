@@ -154,7 +154,8 @@ fn same_origin(a: &str, b: &str) -> bool {
 pub(super) fn trial(saved: &Pictures, body: &Value) -> Result<Pictures> {
     let mut value = serde_json::to_value(saved).map_err(|_| store::storage())?;
     value["api_key"] = saved.api_key.clone().into();
-    for k in SERVICE_FIELDS {
+    // Test pictures can be billed before the form is saved.
+    for k in SERVICE_FIELDS.into_iter().chain(["price", "monthly_cap"]) {
         if let Some(v) = body.get(k) {
             value[k] = v.clone();
         }

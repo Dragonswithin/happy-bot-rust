@@ -134,7 +134,17 @@ pub(super) async fn route(s: Arc<Session>, r: &Input) -> Result {
         }
         ("POST", "/pictures/test") => {
             let mut config = s.settings().value.clone();
-            config.pictures = trial(&config.pictures, body)?;
+            let mut proposed = trial(&config.pictures, body)?;
+            let saved = &config.pictures;
+            // A sample may use a tighter limit. Raising an existing limit
+            // on the same account requires saving the change first.
+            if saved.monthly_cap > 0.
+                && making::ledger_name(saved) == making::ledger_name(&proposed)
+                && (proposed.monthly_cap <= 0. || proposed.monthly_cap > saved.monthly_cap)
+            {
+                proposed.monthly_cap = saved.monthly_cap;
+            }
+            config.pictures = proposed;
             let made =
                 making::generate(&s, &config, setup::TEST_PROMPT, "square", &[], false, false)
                     .await

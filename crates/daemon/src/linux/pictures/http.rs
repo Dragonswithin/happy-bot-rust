@@ -13,6 +13,7 @@
 //! 300 characters of detail. The key is sent only as a header and never
 //! appears in a message. Every call is async and bounded by its timeout.
 use super::super::{
+    accounting::Charge,
     api::{Fault, Result},
     network,
 };
@@ -169,29 +170,46 @@ async fn failure(status: StatusCode, mut reply: reqwest::Response) -> Fault {
         ),
     })
 }
-/// Send a request built by `build` with a client for `url`; the reply bytes.
+/// Only a generation request can incur a new charge. Polling and downloads
+/// must not release a reservation for an already accepted generation.
 pub(super) async fn send(
     p: &Pictures,
     url: &str,
     deadline: Duration,
+    mut charge: Option<&mut Charge>,
     build: impl FnOnce(&Client, Url) -> RequestBuilder,
 ) -> Result<Vec<u8>> {
     let target = network::endpoint(url)
         .map_err(|_| invalid("Type the service's address, such as http://127.0.0.1:1234."))?;
     let http = client(p, &target, deadline).await?;
-    let mut reply = build(&http, target).send().await.map_err(|e| {
-        let reason = if e.is_timeout() {
-            "it took too long"
-        } else {
-            "the connection failed"
-        };
-        invalid(format!(
-            "The image service did not answer at {}: {reason}.",
-            p.url
-        ))
-    })?;
+    let request = build(&http, target);
+    if let Some(charge) = &mut charge {
+        charge.dispatched();
+    }
+    let mut reply = match request.send().await {
+        Ok(reply) => reply,
+        Err(e) => {
+            if (e.is_connect() || e.is_builder())
+                && let Some(charge) = charge
+            {
+                charge.rejected().await?;
+            }
+            let reason = if e.is_timeout() {
+                "it took too long"
+            } else {
+                "the connection failed"
+            };
+            return Err(invalid(format!(
+                "The image service did not answer at {}: {reason}.",
+                p.url
+            )));
+        }
+    };
     let status = reply.status();
     if !status.is_success() {
+        if let Some(charge) = charge {
+            charge.rejected().await?;
+        }
         return Err(failure(status, reply).await);
     }
     let mut out = Vec::new();
@@ -228,7 +246,7 @@ pub(super) async fn get_json(
     headers: &[(&str, &str)],
     deadline: Duration,
 ) -> Result {
-    let raw = send(p, url, deadline, |c, u| {
+    let raw = send(p, url, deadline, None, |c, u| {
         let mut r = bearer(p, c.get(u).header("Accept", "application/json"));
         for (k, v) in headers {
             r = r.header(*k, *v);
@@ -241,13 +259,14 @@ pub(super) async fn get_json(
 /// POST JSON to `url` and parse JSON.
 pub(super) async fn post_json(
     p: &Pictures,
+    charge: &mut Charge,
     url: &str,
     body: &Value,
     headers: &[(&str, &str)],
     deadline: Duration,
     auth: bool,
 ) -> Result {
-    let raw = send(p, url, deadline, |c, u| {
+    let raw = send(p, url, deadline, Some(charge), |c, u| {
         let mut r = c.post(u).header("Accept", "application/json").json(body);
         if auth {
             r = bearer(p, r);

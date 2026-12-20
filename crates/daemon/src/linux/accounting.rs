@@ -5,7 +5,7 @@ use super::{
     provider::Usage,
     store,
 };
-use happy_bot_core::schema::Model;
+use happy_bot_core::schema::{Model, Pictures};
 use serde_json::{Number, Value, json};
 use std::{collections::BTreeSet, path::PathBuf, sync::Mutex};
 
@@ -41,16 +41,29 @@ pub(super) struct Charge {
 }
 impl Charge {
     pub async fn begin(name: &str, model: &Model) -> Result<Self> {
+        Self::start(
+            name,
+            model.priced(),
+            model.monthly_cap.as_f64().unwrap_or_default(),
+        )
+        .await
+    }
+    pub async fn begin_picture(name: &str, pictures: &Pictures) -> Result<Self> {
+        if pictures.own_server {
+            check_limit(name, pictures.monthly_cap)?;
+        }
+        Self::start(name, !pictures.own_server, pictures.monthly_cap).await
+    }
+    async fn start(name: &str, priced: bool, limit: f64) -> Result<Self> {
         let mut charge = Self {
             name: name.into(),
             reservation: None,
             uncertain: false,
-            priced: model.priced(),
+            priced,
         };
-        if !model.capped() {
+        if !priced || limit <= 0. {
             return Ok(charge);
         }
-        let limit = model.monthly_cap.as_f64().unwrap_or_default();
         tokio::task::spawn_blocking(move || {
             if !ACTIVE
                 .lock()
@@ -71,7 +84,7 @@ impl Charge {
     pub fn dispatched(&mut self) {
         self.uncertain = true;
     }
-    pub async fn rejected(mut self) -> Result<()> {
+    pub async fn rejected(&mut self) -> Result<()> {
         self.uncertain = false;
         if let Some((slot, month)) = self.reservation.take() {
             tokio::task::spawn_blocking(move || {
@@ -82,23 +95,36 @@ impl Charge {
         }
         Ok(())
     }
-    pub async fn finish(mut self, model: &Model, usage: Usage) -> Result<Option<f64>> {
+    pub async fn finish(self, model: &Model, usage: Usage) -> Result<Option<f64>> {
         let unknown = self.priced && !(usage.input_reported && usage.output_reported);
         let cost = (!unknown).then(|| price(model, usage));
+        self.settle(cost.map(|amount| Entry::Model(amount, usage)))
+            .await?;
+        Ok(cost)
+    }
+    pub async fn finish_pictures(self, costs: &[Option<f64>]) -> Result<()> {
+        if !self.priced {
+            return Ok(());
+        }
+        let total: Option<f64> = costs.iter().copied().sum();
+        self.settle(total.map(|cost| Entry::Pictures(cost, costs.len() as u64)))
+            .await
+    }
+    async fn settle(mut self, entry: Option<Entry>) -> Result<()> {
         self.uncertain = false;
         let reservation = self.reservation.take();
         tokio::task::spawn_blocking(move || {
             let month = reservation.as_ref().map(|(_, m)| m.as_str());
-            match cost {
-                Some(amount) => {
-                    write(&self.name, month, Entry::Model(amount, usage))?;
+            match entry {
+                Some(entry) => {
+                    write(&self.name, month, entry)?;
                 }
                 None if month.is_none() => {
                     write(&self.name, None, Entry::Unknown)?;
                 }
                 None => {} // The durable reservation already records the missing usage.
             }
-            Ok(cost)
+            Ok(())
         })
         .await
         .map_err(|_| bad())?
@@ -195,13 +221,9 @@ fn price(m: &Model, u: Usage) -> f64 {
             * u.cache_write_tokens as f64)
         / 1e6
 }
-pub(super) fn add_picture(name: &str, cost: f64) -> Result<()> {
-    write(name, None, Entry::Picture(cost)).map(|_| ())
-}
-
 enum Entry {
     Model(f64, Usage),
-    Picture(f64),
+    Pictures(f64, u64),
     Unknown,
     Rejected,
 }
@@ -228,7 +250,7 @@ fn write(name: &str, reserved_month: Option<&str>, entry: Entry) -> Result<Strin
         }
     }
     let cost = match entry {
-        Entry::Picture(amount) | Entry::Model(amount, _) => amount,
+        Entry::Pictures(amount, _) | Entry::Model(amount, _) => amount,
         Entry::Rejected | Entry::Unknown => 0.,
     };
     row["cost"] = round(amount(row)? + cost, 6)?.into();
@@ -242,7 +264,7 @@ fn write(name: &str, reserved_month: Option<&str>, entry: Entry) -> Result<Strin
     };
     match entry {
         Entry::Unknown => count("unreported_requests", 1)?,
-        Entry::Picture(_) => count("pictures", 1)?,
+        Entry::Pictures(_, n) => count("pictures", n)?,
         Entry::Model(_, u) => {
             count("input_tokens", u.input_tokens)?;
             count("output_tokens", u.output_tokens)?;

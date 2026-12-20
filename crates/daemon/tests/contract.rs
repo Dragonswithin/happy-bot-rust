@@ -1238,6 +1238,8 @@ mod phone_tools;
 mod photo_samples;
 #[path = "contract/photos.rs"]
 mod photos;
+#[path = "contract/picture_billing.rs"]
+mod picture_billing;
 #[path = "contract/picture_fixture.rs"]
 mod picture_fixture;
 #[path = "contract/picture_updates.rs"]

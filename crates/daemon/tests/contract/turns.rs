@@ -23,7 +23,7 @@ pub(super) fn launch(root: TempDir, config: Value) -> Daemon {
     assert_eq!(status["status"], "idle", "{status}");
     d
 }
-fn model_post(listener: &TcpListener) -> (TcpStream, Value) {
+pub(super) fn model_post(listener: &TcpListener) -> (TcpStream, Value) {
     let mut stream = super::model_connection(listener, Duration::from_secs(5));
     stream
         .set_read_timeout(Some(Duration::from_secs(4)))
