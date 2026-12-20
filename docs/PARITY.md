@@ -1294,6 +1294,28 @@ suspended, `sounds::play` now pipes the cue with 0.5 s of leading silence; an
 awake output plays it unchanged. Ken confirmed the first panel click is now
 audible.
 
+### Opening the floating shortcut · 20 December 2026
+
+The KDE reference grows the window from the shortcut. Under load, Wayland
+could show a square logo buffer in a wide viewport while the popup opened.
+The Rust app now fades the page in at its final size. `FloatingButton.qml`
+sets both dimensions together before Qt synchronizes the frame and keeps
+the popup at that size through the fade out. CPU and memory activity move
+the mascot slightly while preserving its proportions.
+
+The shortcut requests keyboard focus while it is still small. This lets
+Plasma paint the controls with the active palette on their first frame.
+If the compositor declines focus, the page appears after a 90 ms timeout.
+The fade honors Plasma's animation speed. `AssistantPage` handles the status
+and history refresh once per opening.
+
+`tests/plasma/tst_FloatingMotion.qml` records each window size notification,
+checks the artwork during both activity cues, and exercises all four edges,
+free placement, Escape and reopening during a fade. For compositor checks,
+return focus to a second window between clicks. In a Wayland trace, compare
+the attached buffer with the viewport destination at each surface commit,
+accounting for display scaling.
+
 ### Floating Happy Bot hidden under windows · 19 December 2026
 
 Ken reported, again, that the floating Happy Bot had disappeared. The app was
