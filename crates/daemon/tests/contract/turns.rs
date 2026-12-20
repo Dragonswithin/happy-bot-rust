@@ -23,7 +23,7 @@ pub(super) fn launch(root: TempDir, config: Value) -> Daemon {
     assert_eq!(status["status"], "idle", "{status}");
     d
 }
-pub(super) fn request(listener: &TcpListener) -> (TcpStream, Value) {
+fn model_post(listener: &TcpListener) -> (TcpStream, Value) {
     let mut stream = super::model_connection(listener, Duration::from_secs(5));
     stream
         .set_read_timeout(Some(Duration::from_secs(4)))
@@ -47,12 +47,16 @@ pub(super) fn request(listener: &TcpListener) -> (TcpStream, Value) {
     reader.read_exact(&mut body).unwrap();
     assert!(auth);
     assert!(!String::from_utf8_lossy(&body).contains("Secret-Model-Key"));
+    (stream, serde_json::from_slice(&body).unwrap())
+}
+pub(super) fn request(listener: &TcpListener) -> (TcpStream, Value) {
+    let (mut stream, body) = model_post(listener);
     write!(
         stream,
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
     )
     .unwrap();
-    (stream, serde_json::from_slice(&body).unwrap())
+    (stream, body)
 }
 pub(super) fn answer(mut s: TcpStream, name: &str) {
     let row = json!({"choices":[{"delta":{"content":name},"finish_reason":"stop"}],"usage":{"prompt_tokens":50,"completion_tokens":10}});
@@ -285,6 +289,103 @@ fn missing_usage_is_not_zero_and_suspends_capped_requests_after_restart() {
             .unwrap()
             .contains("spending is unknown"),
         "{refused}"
+    );
+}
+#[test]
+fn rejected_request_releases_the_reservation_and_a_retry_settles_only_once() {
+    let (server, root, mut c) = mock();
+    c["models"]["bot"]["monthly_cap"] = json!(1);
+    let d = launch(root, c);
+    let refused = ask(&d, json!({"message":"Reject this one"}));
+    let (mut peer, _) = model_post(&server);
+    write!(
+        peer,
+        "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    assert_eq!(refused.last().unwrap()["type"], "error");
+    let balance = d.get("/spend");
+    assert_eq!(balance["total_cost"], 0., "{balance}");
+    assert!(balance["models"]["bot"]["unreported_requests"].is_null());
+
+    let stream = ask(&d, json!({"message":"Try again"}));
+    let (mut peer, _) = model_post(&server);
+    write!(
+        peer,
+        "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let (peer, _) = request(&server);
+    answer(peer, "Done");
+    assert_eq!(stream.last().unwrap()["stop"], "answered");
+    let spent = d.get("/spend")["models"]["bot"].take();
+    assert_eq!(spent["cost"], 0.00016, "{spent}");
+    assert!(spent["unreported_requests"].is_null());
+}
+#[test]
+fn a_read_only_ledger_prevents_a_capped_cache_charge_before_dispatch() {
+    let (server, root, mut c) = mock();
+    let model = &mut c["models"]["bot"];
+    model["monthly_cap"] = json!(1);
+    model["input_price"] = json!(0);
+    model["output_price"] = json!(0);
+    model["cache_write_price"] = json!(2);
+    let d = launch(root, c);
+    let folder = d.root.path().join("data/happy-bot");
+    let previous = fs::metadata(&folder).unwrap().permissions();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    let stream = ask(&d, json!({"message":"Test","ephemeral":true}));
+    // A local engine receives a capacity probe before the paid request.
+    server.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut probe = loop {
+        if let Ok((connection, _)) = server.accept() {
+            break connection;
+        }
+        assert!(Instant::now() < deadline, "Missing local capacity probe");
+        thread::sleep(Duration::from_millis(10));
+    };
+    probe
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut prefix = [0; 10];
+    probe.read_exact(&mut prefix).unwrap();
+    assert_eq!(&prefix, b"GET /slots");
+    write!(
+        probe,
+        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let last = stream.last().unwrap();
+    fs::set_permissions(&folder, previous).unwrap();
+    assert_eq!(last["code"], "storage", "{last}");
+    assert!(server.accept().is_err(), "A paid request reached the model");
+}
+#[test]
+fn failed_final_ledger_write_cannot_reopen_a_capped_balance() {
+    let (server, root, mut c) = mock();
+    c["models"]["bot"]["monthly_cap"] = json!(1);
+    let mut d = launch(root, c);
+    let mut stream = ask(&d, json!({"message":"Price this request","ephemeral":true}));
+    let (mut peer, _) = request(&server);
+    let row = json!({"choices":[{"delta":{"content":"partial"}}]});
+    write!(peer, "data: {row}\n\n").unwrap();
+    stream.find(|e| e["type"] == "text_delta").unwrap();
+    let folder = d.root.path().join("data/happy-bot");
+    let previous = fs::metadata(&folder).unwrap().permissions();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    answer(peer, "complete");
+    let last = stream.last().unwrap();
+    fs::set_permissions(&folder, previous).unwrap();
+    assert_eq!(last["code"], "storage", "{last}");
+    d.stop();
+    let fresh = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    let spent = fresh.get("/spend");
+    assert!(spent["total_cost"].is_null(), "{spent}");
+    assert_eq!(spent["models"]["bot"]["unreported_requests"], 1);
+    assert_eq!(
+        fresh.get("/health")["models"][0]["accounting_unknown"],
+        true
     );
 }
 #[test]

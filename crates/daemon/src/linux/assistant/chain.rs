@@ -63,7 +63,12 @@ pub(super) fn usable(c: &Config, chosen: &str) -> Result<(Vec<String>, Vec<Strin
         if c.agent.local_only && !m.private() {
             skipped.push(format!("{name} (online, and local only is on)"));
         } else if let Err(e) = crate::linux::accounting::check(&name, m) {
-            if e.code == "budget" {
+            if e.code == "busy" {
+                // A live reservation can settle while the turn is prepared.
+                // Check it again at dispatch, keeping the usual confirmation
+                // before any fallback from a local model to a hosted one.
+                chain.push(name);
+            } else if e.code == "budget" {
                 skipped.push(format!(
                     "{name} (it reached its monthly limit of {})",
                     m.monthly_cap

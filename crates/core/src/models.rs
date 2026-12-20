@@ -42,8 +42,15 @@ impl Model {
         self.priced() && self.monthly_cap.as_f64().is_some_and(|cap| cap > 0.)
     }
     pub fn priced(&self) -> bool {
-        self.input_price.as_f64().unwrap_or_default() > 0.
-            || self.output_price.as_f64().unwrap_or_default() > 0.
+        [
+            Some(&self.input_price),
+            Some(&self.output_price),
+            self.cache_read_price.as_ref(),
+            self.cache_write_price.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|price| price.as_f64().is_some_and(|value| value > 0.))
     }
     /// The tool, speed and cost parts of the reference ranking key
     /// (`model_routing.ranked_names`).

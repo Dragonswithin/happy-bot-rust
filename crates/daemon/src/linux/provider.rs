@@ -189,9 +189,10 @@ pub(super) async fn converse(
         "anthropic" => "messages",
         _ => return Err(Fault::invalid("Choose a supported model provider.")),
     };
-    let mut charge = super::accounting::Charge::begin(name, model)?;
+    super::accounting::check(name, model)?;
     super::managed::ensure(super::managed::CHAT, &model.base_url).await?;
     let mut body = body::build(model, messages, tools);
+    let mut charge = super::accounting::Charge::begin(name, model).await?;
     let response = loop {
         let mut builder = request(
             model,
@@ -209,19 +210,24 @@ pub(super) async fn converse(
         {
             builder = builder.header("anthropic-beta", "thinking-binding-controls-2026-08-01");
         }
-        let res = builder
-            .json(&body)
-            .send()
-            .await
-            .map_err(network::unreachable)?;
+        charge.dispatched();
+        let res = match builder.json(&body).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                if error.is_connect() || error.is_builder() {
+                    charge.rejected().await?;
+                }
+                return Err(network::unreachable(error));
+            }
+        };
         if res.status().is_success() {
             break res;
         }
         if res.status().as_u16() != 400 || !simplify(&mut body) {
+            charge.rejected().await?;
             return Err(network::status(res.status()));
         }
     };
-    charge.accepted();
     let mut reply = stream::consume(response, model, emit).await?;
     let cost = charge.finish(model, reply.usage).await;
     match cost {

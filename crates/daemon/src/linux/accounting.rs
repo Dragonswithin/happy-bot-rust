@@ -23,41 +23,81 @@ impl Drop for Slot {
             .remove(&self.0);
     }
 }
+fn busy() -> Fault {
+    Fault::new(
+        "busy",
+        "This model is still accounting for a previous request. Please try again shortly.",
+    )
+}
+
 pub(super) struct Charge {
     name: String,
-    slot: Option<Slot>,
-    accepted: bool,
+    // A paid request with a cap must stay unknown across cancellation, a
+    // daemon crash, or a failed final ledger write. Reserve in the same file
+    // as the balance and settle in that month, even across midnight.
+    reservation: Option<(Slot, String)>,
+    uncertain: bool,
+    priced: bool,
 }
 impl Charge {
-    pub fn begin(name: &str, model: &Model) -> Result<Self> {
-        let slot = if model.capped() {
-            if !ACTIVE.lock().map_err(|_| bad())?.insert(name.into()) {
-                return Err(Fault::new(
-                    "busy",
-                    "This model is still accounting for a previous request. Please try again shortly.",
-                ));
-            }
-            let slot = Slot(name.into());
-            check(name, model)?;
-            Some(slot)
-        } else {
-            None
-        };
-        Ok(Self {
+    pub async fn begin(name: &str, model: &Model) -> Result<Self> {
+        let mut charge = Self {
             name: name.into(),
-            slot,
-            accepted: false,
+            reservation: None,
+            uncertain: false,
+            priced: model.priced(),
+        };
+        if !model.capped() {
+            return Ok(charge);
+        }
+        let limit = model.monthly_cap.as_f64().unwrap_or_default();
+        tokio::task::spawn_blocking(move || {
+            if !ACTIVE
+                .lock()
+                .map_err(|_| bad())?
+                .insert(charge.name.clone())
+            {
+                return Err(busy());
+            }
+            let slot = Slot(charge.name.clone());
+            check_limit(&charge.name, limit)?;
+            let month = write(&charge.name, None, Entry::Unknown)?;
+            charge.reservation = Some((slot, month));
+            Ok(charge)
         })
+        .await
+        .map_err(|_| bad())?
     }
-    pub fn accepted(&mut self) {
-        self.accepted = true;
+    pub fn dispatched(&mut self) {
+        self.uncertain = true;
+    }
+    pub async fn rejected(mut self) -> Result<()> {
+        self.uncertain = false;
+        if let Some((slot, month)) = self.reservation.take() {
+            tokio::task::spawn_blocking(move || {
+                write(&slot.0, Some(&month), Entry::Rejected).map(|_| ())
+            })
+            .await
+            .map_err(|_| bad())??;
+        }
+        Ok(())
     }
     pub async fn finish(mut self, model: &Model, usage: Usage) -> Result<Option<f64>> {
-        let unknown = model.priced() && !(usage.input_reported && usage.output_reported);
+        let unknown = self.priced && !(usage.input_reported && usage.output_reported);
         let cost = (!unknown).then(|| price(model, usage));
-        self.accepted = false;
+        self.uncertain = false;
+        let reservation = self.reservation.take();
         tokio::task::spawn_blocking(move || {
-            write(&self.name, cost, Some(usage))?;
+            let month = reservation.as_ref().map(|(_, m)| m.as_str());
+            match cost {
+                Some(amount) => {
+                    write(&self.name, month, Entry::Model(amount, usage))?;
+                }
+                None if month.is_none() => {
+                    write(&self.name, None, Entry::Unknown)?;
+                }
+                None => {} // The durable reservation already records the missing usage.
+            }
             Ok(cost)
         })
         .await
@@ -66,13 +106,19 @@ impl Charge {
 }
 impl Drop for Charge {
     fn drop(&mut self) {
-        // A provider accepted the request but the stream was interrupted.
-        // Its final usage may have been lost. Do not guess a zero charge.
-        if self.accepted
-            && let Some(slot) = self.slot.take()
-        {
+        if let Some((slot, month)) = self.reservation.take() {
+            if !self.uncertain {
+                // Cancelled during preparation, before a request was sent.
+                tokio::task::spawn_blocking(move || {
+                    let _ = write(&slot.0, Some(&month), Entry::Rejected);
+                });
+            }
+        } else if self.priced && self.uncertain {
+            // Uncapped paid requests have no reservation. Still record a
+            // lost stream so a later limit sees incomplete spending.
+            let name = std::mem::take(&mut self.name);
             tokio::task::spawn_blocking(move || {
-                let _ = write(&slot.0, None, None);
+                let _ = write(&name, None, Entry::Unknown);
             });
         }
     }
@@ -109,6 +155,9 @@ fn round(cost: f64, decimals: usize) -> Result<f64> {
 
 pub(super) fn check(name: &str, model: &Model) -> Result<()> {
     if model.capped() {
+        if ACTIVE.lock().map_err(|_| bad())?.contains(name) {
+            return Err(busy());
+        }
         check_limit(name, model.monthly_cap.as_f64().unwrap_or_default())?;
     }
     Ok(())
@@ -147,17 +196,42 @@ fn price(m: &Model, u: Usage) -> f64 {
         / 1e6
 }
 pub(super) fn add_picture(name: &str, cost: f64) -> Result<()> {
-    write(name, Some(cost), None)
+    write(name, None, Entry::Picture(cost)).map(|_| ())
 }
-fn write(name: &str, cost: Option<f64>, usage: Option<Usage>) -> Result<()> {
+
+enum Entry {
+    Model(f64, Usage),
+    Picture(f64),
+    Unknown,
+    Rejected,
+}
+fn write(name: &str, reserved_month: Option<&str>, entry: Entry) -> Result<String> {
     let _guard = LEDGER.lock().map_err(|_| bad())?;
-    let (path, month, mut ledger) = read()?;
-    let row = ledger[&month]
+    let (path, current_month, mut ledger) = read()?;
+    let month = reserved_month.unwrap_or(&current_month);
+    let row = ledger[month]
         .as_object_mut()
         .ok_or_else(bad)?
         .entry(name)
         .or_insert_with(|| json!({"input_tokens":0,"output_tokens":0,"cost":0.0}));
-    row["cost"] = round(amount(row)? + cost.unwrap_or_default(), 6)?.into();
+    if reserved_month.is_some() {
+        let pending = row["unreported_requests"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .ok_or_else(bad)?;
+        if pending == 1 {
+            row.as_object_mut()
+                .ok_or_else(bad)?
+                .remove("unreported_requests");
+        } else {
+            row["unreported_requests"] = (pending - 1).into();
+        }
+    }
+    let cost = match entry {
+        Entry::Picture(amount) | Entry::Model(amount, _) => amount,
+        Entry::Rejected | Entry::Unknown => 0.,
+    };
+    row["cost"] = round(amount(row)? + cost, 6)?.into();
     let mut count = |key: &str, value: u64| -> Result<()> {
         let old = row
             .get(key)
@@ -166,30 +240,32 @@ fn write(name: &str, cost: Option<f64>, usage: Option<Usage>) -> Result<()> {
         row[key] = old.checked_add(value).ok_or_else(bad)?.into();
         Ok(())
     };
-    if cost.is_none() {
-        count("unreported_requests", 1)?;
-    } else if let Some(u) = usage {
-        count("input_tokens", u.input_tokens)?;
-        count("output_tokens", u.output_tokens)?;
-        if u.cache_read_tokens + u.cache_write_tokens > 0 {
-            count("cache_read_tokens", u.cache_read_tokens)?;
-            count("cache_write_tokens", u.cache_write_tokens)?;
+    match entry {
+        Entry::Unknown => count("unreported_requests", 1)?,
+        Entry::Picture(_) => count("pictures", 1)?,
+        Entry::Model(_, u) => {
+            count("input_tokens", u.input_tokens)?;
+            count("output_tokens", u.output_tokens)?;
+            if u.cache_read_tokens > 0 || u.cache_write_tokens > 0 {
+                count("cache_read_tokens", u.cache_read_tokens)?;
+                count("cache_write_tokens", u.cache_write_tokens)?;
+            }
         }
-    } else {
-        count("pictures", 1)?;
+        Entry::Rejected => {}
     }
     let mut months: Vec<_> = ledger
         .as_object()
         .ok_or_else(bad)?
         .keys()
-        .filter(|s| valid_month(s) && s.as_str() <= month.as_str())
+        .filter(|s| valid_month(s) && s.as_str() <= current_month.as_str())
         .cloned()
         .collect();
     months.sort();
     for key in months.iter().rev().skip(24) {
         ledger.as_object_mut().ok_or_else(bad)?.remove(key);
     }
-    store::save(&path, &ledger)
+    store::save(&path, &ledger)?;
+    Ok(month.to_owned())
 }
 fn valid_month(key: &str) -> bool {
     let Some((year, month)) = key.split_once('-') else {
