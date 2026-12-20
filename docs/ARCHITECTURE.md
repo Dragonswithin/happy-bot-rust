@@ -142,7 +142,7 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - serde_json reads legacy JSON and produces the existing wire representation.
 - serde derives the typed settings, ledger and reply formats while permitting arbitrary tool argument payloads.
 - serde_path_to_error identifies the failing nested field for Python-compatible settings diagnostics.
-- nix resolves named Linux home folders, session identity and group membership. It provides descriptor-relative session file operations, process checks, nonblocking file flags and libc localtime_r for the ledger month.
+- nix resolves named Linux home folders, session identity and group membership. It provides descriptor-relative session file operations, process checks, nonblocking file flags, a bounded poll for microphone input and libc localtime_r for the ledger month.
 - caseless supplies Unicode case folding for remembered facts, migrated website names and local filename and application matching.
 - freedesktop-desktop-entry decodes registered application and settings entries with localized names. Happy Bot delegates application launching to GIO.
 - chrono-tz checks saved clock names against the IANA time zone database without consulting user files.

@@ -21,7 +21,7 @@ futures-util = { version = "0.3", default-features = false, features = ["async-a
 
 [target.'cfg(target_os = "linux")'.dependencies]
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
-nix = { version = "0.31", features = ["signal", "fs", "user"] }
+nix = { version = "0.31", features = ["signal", "fs", "user", "poll"] }
 ureq = { workspace = true, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }

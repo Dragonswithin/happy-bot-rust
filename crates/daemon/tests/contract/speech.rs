@@ -95,7 +95,11 @@ fn fakes(root: &Path) {
         "pw-record",
         r#"echo "$@" >> ROOT/log/pw-record
 if [ "$1" = "--raw" ]; then
-    if [ -e ROOT/fixtures/mic.hold ]; then exec /usr/bin/sleep 600; fi
+    if [ -e ROOT/fixtures/mic.hold ]; then
+        # Fake a hung device that ignores the first termination request.
+        trap '' TERM
+        exec /usr/bin/sleep 6
+    fi
     exec /usr/bin/cat ROOT/fixtures/mic.raw
 fi
 exec /usr/bin/sleep 600"#,
@@ -241,6 +245,7 @@ fn voice_typing_records_transcribes_and_refuses() {
         d.post("/sound/preview", json!({"event":"open","theme":"pip"}), 409)["code"],
         "busy"
     );
+    let stop = Instant::now();
     assert_eq!(
         d.post("/voice/stop", json!({"discard":true}), 200)["was_listening"],
         true
@@ -248,6 +253,14 @@ fn voice_typing_records_transcribes_and_refuses() {
     assert_eq!(
         first.join().unwrap(),
         json!({"ok":true,"text":"","discarded":true})
+    );
+    assert!(
+        stop.elapsed() < Duration::from_secs(5),
+        "the stalled recorder must be stopped"
+    );
+    assert_eq!(
+        d.post("/voice/stop", json!({}), 200)["was_listening"],
+        false
     );
     assert_eq!(seen.requests().len(), 1);
 

@@ -28,18 +28,17 @@ use crate::linux::{
 use futures_util::StreamExt;
 use happy_bot_core::schema::{InputEngine, Ui, Voice};
 use nix::{
+    errno::Errno,
+    poll::{PollFd, PollFlags, poll},
     sys::signal::{Signal, killpg},
     unistd::Pid,
 };
 use serde_json::{Value, json};
 use std::{
     io::Read,
-    os::unix::process::CommandExt,
+    os::{fd::AsFd, unix::process::CommandExt},
     process::{Command, Stdio},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, AtomicI32, Ordering},
-    },
+    sync::{Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 use tokio::runtime::Handle;
@@ -152,14 +151,16 @@ pub(super) fn live_running(handle: &Handle) -> Result<bool> {
     })
 }
 
-#[derive(Default)]
-pub(super) struct Listener {
-    lock: Mutex<()>,
-    stop: AtomicBool,
-    discard: AtomicBool,
-    active: AtomicBool,
-    recorder: AtomicI32,
+#[derive(Default, PartialEq, Eq)]
+enum Capture {
+    #[default]
+    Idle,
+    Listening,
+    Finish,
+    Discard,
 }
+#[derive(Default)]
+pub(super) struct Listener(Mutex<Capture>);
 pub(super) struct Context<'a> {
     pub voice: &'a Voice,
     pub local_only: bool,
@@ -168,33 +169,41 @@ pub(super) struct Context<'a> {
     pub capture: &'a (dyn Fn(bool) + Sync),
 }
 impl Listener {
-    pub fn active(&self) -> bool {
-        self.active.load(Ordering::SeqCst)
+    fn state(&self) -> MutexGuard<'_, Capture> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// End the recording now; with `discard` nothing is sent. False when
     /// nothing was listening.
     pub fn stop(&self, discard: bool) -> bool {
-        self.discard.store(discard, Ordering::SeqCst);
-        self.stop.store(true, Ordering::SeqCst);
-        let pid = self.recorder.load(Ordering::SeqCst);
-        if pid > 0 {
-            let _ = killpg(Pid::from_raw(pid), Signal::SIGTERM);
+        // Observe and stop the same request. A later Stop cannot undo Escape.
+        let mut state = self.state();
+        if *state == Capture::Idle {
+            return false;
         }
-        self.active()
+        if discard || *state == Capture::Discard {
+            *state = Capture::Discard;
+        } else {
+            *state = Capture::Finish;
+        }
+        true
     }
     /// Record until a pause and return `{"text"}` (or `{"text":"",
     /// "discarded":true}`).
     pub fn listen(&self, c: &Context) -> Result<Value> {
         transcribe::usable(c.voice, c.local_only, &|| live_running(c.handle))?;
-        let Ok(_one) = self.lock.try_lock() else {
-            return Err(Fault::new("busy", "Happy Bot is already listening."));
-        };
-        self.active.store(true, Ordering::SeqCst);
-        self.discard.store(false, Ordering::SeqCst);
-        self.stop.store(false, Ordering::SeqCst);
+        {
+            let mut state = self.state();
+            if *state != Capture::Idle {
+                return Err(Fault::new("busy", "Happy Bot is already listening."));
+            }
+            *state = Capture::Listening;
+        }
         let result = self.run(c);
-        self.active.store(false, Ordering::SeqCst);
-        result
+        if std::mem::take(&mut *self.state()) == Capture::Discard {
+            Ok(Self::discarded())
+        } else {
+            result
+        }
     }
     fn discarded() -> Value {
         json!({"text":"","discarded":true})
@@ -206,15 +215,15 @@ impl Listener {
         let command = recorder()?;
         let (frames, power) = {
             let _audio = sounds::AUDIO.blocking_lock();
-            if !self.stop.load(Ordering::SeqCst) {
+            if *self.state() == Capture::Listening {
                 c.handle.block_on(sounds::cue_held(c.ui, "mic_ready"));
             }
-            if self.stop.load(Ordering::SeqCst) {
+            if *self.state() != Capture::Listening {
                 return Ok(Self::discarded());
             }
             self.record(command, c.capture)?
         };
-        if self.discard.load(Ordering::SeqCst) {
+        if *self.state() == Capture::Discard {
             return Ok(Self::discarded());
         }
         let ui = c.ui.clone();
@@ -241,7 +250,6 @@ impl Listener {
                     format!("The microphone could not be opened: {e}"),
                 )
             })?;
-        self.recorder.store(child.id() as i32, Ordering::SeqCst);
         let mut stdout = child.stdout.take().unwrap();
         let chunk_bytes = (RATE as f64 * CHUNK_SECONDS) as usize * 2;
         let (mut frames, mut quietest, mut spoken, mut quiet) =
@@ -249,9 +257,26 @@ impl Listener {
         let mut speech_power = 0.;
         let started = Instant::now();
         let mut chunk = vec![0; chunk_bytes];
-        while !self.stop.load(Ordering::SeqCst) {
+        while *self.state() == Capture::Listening {
             let mut filled = 0;
+            let heard = spoken as f64 * CHUNK_SECONDS >= MIN_SPEECH_SECONDS - 1e-9;
+            let limit = if heard {
+                MAX_SECONDS
+            } else {
+                WAIT_FOR_SPEECH_SECONDS
+            };
             while filled < chunk_bytes {
+                // A stalled device may never produce the next chunk. Let the
+                // recording thread own and reap the child even on cancellation.
+                if *self.state() != Capture::Listening || started.elapsed().as_secs_f64() >= limit {
+                    break;
+                }
+                let fd = PollFd::new(stdout.as_fd(), PollFlags::POLLIN);
+                match poll(&mut [fd], 50u16) {
+                    Ok(0) | Err(Errno::EINTR) => continue,
+                    Err(_) => break,
+                    Ok(_) => (),
+                }
                 match stdout.read(&mut chunk[filled..]) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => filled += n,
@@ -275,18 +300,14 @@ impl Listener {
             } else {
                 quiet += 1;
             }
-            let elapsed = started.elapsed().as_secs_f64();
             let heard = spoken as f64 * CHUNK_SECONDS >= MIN_SPEECH_SECONDS - 1e-9;
             if (heard && quiet as f64 * CHUNK_SECONDS >= QUIET_SECONDS - 1e-9)
-                || elapsed >= MAX_SECONDS
-                || (!heard && elapsed >= WAIT_FOR_SPEECH_SECONDS)
                 || filled < chunk_bytes
             {
                 break;
             }
         }
         let group = Pid::from_raw(child.id() as i32);
-        self.recorder.store(0, Ordering::SeqCst);
         let _ = killpg(group, Signal::SIGTERM);
         let grace = Instant::now() + Duration::from_secs(2);
         while child.try_wait().ok().flatten().is_none() && Instant::now() < grace {
@@ -297,7 +318,7 @@ impl Listener {
         if !frames.is_empty() {
             capture(false);
         }
-        let discard = self.discard.load(Ordering::SeqCst);
+        let discard = *self.state() == Capture::Discard;
         if frames.is_empty() && !discard {
             return Err(Fault::new(
                 "no_microphone",
@@ -329,7 +350,7 @@ impl Listener {
             let started = Instant::now();
             let mut last = Instant::now();
             loop {
-                if self.stop.load(Ordering::SeqCst) {
+                if *self.state() != Capture::Listening {
                     break;
                 }
                 let waited = if phrases.is_empty() {
@@ -354,7 +375,7 @@ impl Listener {
             (c.capture)(false);
             Ok::<_, Fault>(phrases)
         })?;
-        if self.discard.load(Ordering::SeqCst) {
+        if *self.state() == Capture::Discard {
             return Ok(Self::discarded());
         }
         if phrases.is_empty() {
@@ -370,6 +391,18 @@ impl Listener {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stop_applies_only_to_the_current_listener_and_cannot_revoke_discard() {
+        let listener = Listener::default();
+        assert!(!listener.stop(true));
+        assert!(*listener.state() == Capture::Idle);
+        *listener.state() = Capture::Listening;
+        assert!(listener.stop(false));
+        assert!(*listener.state() == Capture::Finish);
+        assert!(listener.stop(true));
+        assert!(listener.stop(false));
+        assert!(*listener.state() == Capture::Discard);
+    }
     #[test]
     fn quiet_speech_is_normalized_with_a_peak_limit() {
         let quiet: Vec<u8> = [300i16, -300]
