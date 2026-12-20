@@ -66,7 +66,16 @@ class Model(BaseHTTPRequestHandler):
             send({"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": name, "arguments": json.dumps(args)}}]}, "tool_calls")
 
         try:
-            if request == "Reply with the word Ready.":
+            if Path("eval-fixture").exists() and "Dry run:" in body["messages"][0]["content"]:
+                if body["messages"][-1]["role"] == "tool":
+                    send({"content": "The result is 42."}, "stop")
+                elif request == "What time is it?":
+                    tool("current_time", {})
+                elif request.startswith("Find documents"):
+                    tool("list_directory", {})  # Missing path. This must fail.
+                else:
+                    send({"content": "No tools."}, "stop")
+            elif request == "Reply with the word Ready.":
                 send({"content": "Ready"}, "stop")
             elif str(request).startswith("Call get_weather"):
                 tool("get_weather", {"city": "Paris", "units": {"system": "metric"}})
