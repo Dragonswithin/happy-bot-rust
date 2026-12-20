@@ -514,7 +514,8 @@ ColumnLayout {
                                 showRoutingHint: !section.guided && !!section.routerName && section.routerName !== row.modelData
                                 engine: rowEngine.available
                                 ownServer: row.entry?.own_server === true
-                                spent: section.costs[row.modelData]?.cost > 0 ? Number(section.costs[row.modelData].cost).toFixed(2) : ""
+                                spent: section.costs[row.modelData]?.cost === null ? Messages.i18n("Unknown")
+                                    : section.costs[row.modelData]?.cost > 0 ? Number(section.costs[row.modelData].cost).toFixed(2) : ""
                             }
                         }
                     }

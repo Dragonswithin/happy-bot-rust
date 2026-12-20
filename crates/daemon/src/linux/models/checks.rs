@@ -1,5 +1,5 @@
 //! Synthetic provider checks. No model-supplied tool in these tests is ever run.
-use super::super::{accounting, provider};
+use super::super::provider;
 use super::{Fault, Model, Result, Value, json};
 use std::time::Instant;
 
@@ -42,14 +42,13 @@ struct Test<'a> {
 }
 impl Test<'_> {
     async fn ask(&self, messages: &[Value], tools: &[Value]) -> Result {
-        accounting::check(self.name, self.model)?;
         let mut timing = Timing {
             start: Instant::now(),
             first: 0,
         };
         let reply = tokio::time::timeout(
             std::time::Duration::from_secs(90),
-            provider::complete(self.model, messages, tools, &mut timing),
+            provider::complete(self.name, self.model, messages, tools, &mut timing),
         )
         .await
         .map_err(|_| Fault::new("timeout", "The model took too long to answer the test."))??;
@@ -57,7 +56,9 @@ impl Test<'_> {
         message["reply_ms"] = elapsed(timing.start).into();
         message["first_text_ms"] = timing.first.into();
         message["input_tokens"] = reply.usage.input_tokens.into();
-        accounting::record(self.name, self.model, reply.usage)?;
+        if let Some(warning) = reply.warning {
+            return Err(Fault::failed(warning));
+        }
         Ok(message)
     }
     async fn check(

@@ -15,6 +15,10 @@ pub(super) struct Usage {
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
     pub cache_write_tokens: u64,
+    #[serde(skip)]
+    pub input_reported: bool,
+    #[serde(skip)]
+    pub output_reported: bool,
 }
 impl std::ops::AddAssign for Usage {
     fn add_assign(&mut self, other: Self) {
@@ -27,6 +31,8 @@ impl std::ops::AddAssign for Usage {
 pub(super) struct Reply {
     pub message: Value,
     pub usage: Usage,
+    pub cost: Option<f64>,
+    pub warning: Option<&'static str>,
     pub truncated: bool,
     /// The provider's stop reason; empty when it sent none.
     pub stop: String,
@@ -150,12 +156,13 @@ impl Sink for () {
 }
 /// One request whose reply must hold an answer or valid tool calls.
 pub(super) async fn complete(
+    name: &str,
     model: &Model,
     messages: &[Value],
     tools: &[Value],
     emit: &mut impl Sink,
 ) -> Result<Reply> {
-    let reply = converse(model, messages, tools, emit).await?;
+    let reply = converse(name, model, messages, tools, emit).await?;
     let calls = reply.message["tool_calls"].as_array();
     if calls.is_some_and(|c| c.iter().any(|c| c.get("arguments_error").is_some())) {
         return Err(Fault::invalid("The model supplied invalid tool arguments."));
@@ -170,6 +177,7 @@ pub(super) async fn complete(
 /// One chat request: an empty reply and calls with unreadable arguments
 /// (`arguments_error`) are returned for the agent loop to handle.
 pub(super) async fn converse(
+    name: &str,
     model: &Model,
     messages: &[Value],
     tools: &[Value],
@@ -181,6 +189,7 @@ pub(super) async fn converse(
         "anthropic" => "messages",
         _ => return Err(Fault::invalid("Choose a supported model provider.")),
     };
+    let mut charge = super::accounting::Charge::begin(name, model)?;
     super::managed::ensure(super::managed::CHAT, &model.base_url).await?;
     let mut body = body::build(model, messages, tools);
     let response = loop {
@@ -212,5 +221,20 @@ pub(super) async fn converse(
             return Err(network::status(res.status()));
         }
     };
-    stream::consume(response, model, emit).await
+    charge.accepted();
+    let mut reply = stream::consume(response, model, emit).await?;
+    let cost = charge.finish(model, reply.usage).await;
+    match cost {
+        Ok(Some(cost)) => reply.cost = Some(cost),
+        Ok(None) => {
+            reply.warning = Some(if model.capped() {
+                "The provider did not report full token usage. Cost is unknown. Further requests to this model are paused because its monthly limit cannot be checked."
+            } else {
+                "The provider did not report full token usage. Cost is unknown."
+            });
+        }
+        Err(e) if model.priced() => return Err(e),
+        Err(_) => reply.warning = Some("Could not save token usage."),
+    }
+    Ok(reply)
 }

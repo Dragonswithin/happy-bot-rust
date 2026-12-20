@@ -75,6 +75,7 @@ QtObject {
                 fix.result = data.text || "";
                 fix.replaces = data.replaces === true;
                 fix.model = data.model || "";
+                fix.problem = data.warning || "";
             }
         }, function(data) {
             if (sequence === fix.sequence) {

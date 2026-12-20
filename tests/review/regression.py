@@ -535,10 +535,12 @@ def h12():
                     require(answered(first) and not answered(second) and
                             bot.api("/spend")["total_cost"] > 0.02, "Control did not trip cap")
                     continue
-                spent = bot.api("/spend")["total_cost"]
-                notice = any(event["type"] == "notice" for event in first + second)
-                expect(not (answered(first) and answered(second) and spent == 0 and not notice),
-                       "Two paid-model requests completed with zero cost and no warning.")
+                spent = bot.api("/spend")
+                notice = any(event["type"] == "notice" and "unknown" in event["message"]
+                             for event in first)
+                expect(answered(first) and not answered(second) and notice and
+                       spent["total_cost"] is None and spent["models"]["Demo"].get("unreported_requests") == 1,
+                       "Missing usage must warn, mark costs unknown and suspend capped requests.")
 
 
 def h13():

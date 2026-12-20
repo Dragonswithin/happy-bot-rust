@@ -186,6 +186,76 @@ fn chunks_are_live_stop_is_independent_and_deleted_chats_stay_deleted() {
     assert_eq!(d.get("/conversations")["conversations"], json!([]));
 }
 #[test]
+fn missing_usage_is_not_zero_and_suspends_capped_requests_after_restart() {
+    let (server, root, mut c) = mock();
+    c["models"]["bot"]["monthly_cap"] = json!(1);
+    let mut d = launch(root, c);
+    for usage in [
+        json!({"prompt_tokens":0,"completion_tokens":0}),
+        json!({"prompt_tokens":20}),
+    ] {
+        let stream = ask(&d, json!({"message":"test"}));
+        let (mut peer, _) = request(&server);
+        let row =
+            json!({"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}],"usage":usage});
+        write!(peer, "data: {row}\n\ndata: [DONE]\n\n").unwrap();
+        let events = stream.collect::<Vec<_>>();
+        let done = events.last().unwrap();
+        assert_eq!(done["stop"], "answered", "{events:?}");
+        let spent = d.get("/spend");
+        if usage.get("completion_tokens").is_some() {
+            assert_eq!(done["cost"], 0.);
+            assert_eq!(spent["total_cost"], 0.);
+            assert!(spent["models"]["bot"]["unreported_requests"].is_null());
+        } else {
+            assert!(done["cost"].is_null());
+            assert!(done["charges"][0]["cost"].is_null());
+            assert!(spent["total_cost"].is_null());
+            assert_eq!(spent["models"]["bot"]["unreported_requests"], 1);
+            assert!(events.iter().any(
+                |e| e["type"] == "notice" && e["message"].as_str().unwrap().contains("paused")
+            ));
+        }
+    }
+    d.stop();
+    let fresh = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    assert_eq!(
+        fresh.get("/health")["models"][0]["accounting_unknown"],
+        true
+    );
+    let refused = ask(&fresh, json!({"message":"One more"})).next().unwrap();
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("spending is unknown"),
+        "{refused}"
+    );
+}
+#[test]
+fn overlapping_and_interrupted_capped_requests_cannot_reuse_the_last_balance() {
+    let (server, root, mut c) = mock();
+    c["models"]["bot"]["monthly_cap"] = json!(1);
+    let d = launch(root, c);
+    let mut first = ask(&d, json!({"message":"First"}));
+    let id = first.next().unwrap()["conversation_id"].take();
+    let (mut peer, _) = request(&server);
+    let row = json!({"choices":[{"delta":{"content":"partial"}}]});
+    write!(peer, "data: {row}\n\n").unwrap();
+    first.find(|e| e["type"] == "text_delta").unwrap();
+    let simultaneous = ask(&d, json!({"message":"Second"})).last().unwrap();
+    assert_eq!(simultaneous["code"], "busy", "{simultaneous}");
+    d.post("/cancel", json!({"conversation_id":id}), 200);
+    assert_eq!(first.last().unwrap()["stop"], "cancelled");
+    for _ in 0..100 {
+        if d.get("/spend")["models"]["bot"]["unreported_requests"] == 1 {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("The interrupted request did not mark its spending as unknown");
+}
+#[test]
 fn charge_once_block_new_requests_over_cap_and_reopen_after_restart() {
     let (server, root, mut c) = mock();
     c["models"]["bot"]["monthly_cap"] = json!(0.00015);

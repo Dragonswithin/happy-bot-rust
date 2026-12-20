@@ -103,7 +103,7 @@ pub(super) fn worded(p: &Pictures, prompt: &str, lettering: bool) -> String {
 /// The reply of the user's first private chat model to one short question,
 /// without its thinking; `None` when none answers.
 async fn ask_private(c: &Config, instructions: &str, words: &str, tokens: i64) -> Option<String> {
-    for model in c.models.values().filter(|m| m.private()) {
+    for (name, model) in c.models.iter().filter(|(_, m)| m.private()) {
         let mut quiet = model.clone();
         quiet.thinking = "off".into();
         if tokens > 0 {
@@ -114,7 +114,7 @@ async fn ask_private(c: &Config, instructions: &str, words: &str, tokens: i64) -
             json!({"role":"user","text":words}),
         ];
         let mut sink = ();
-        let asked = provider::complete(&quiet, &messages, &[], &mut sink);
+        let asked = provider::complete(name, &quiet, &messages, &[], &mut sink);
         if let Ok(Ok(reply)) = tokio::time::timeout(Duration::from_secs(180), asked).await {
             static THINK: LazyLock<regex::Regex> = LazyLock::new(|| {
                 regex::Regex::new(r"(?s)<think>.*?</think>").expect("static pattern")
@@ -265,7 +265,7 @@ pub(super) async fn generate(
             } else {
                 let amount = reported.unwrap_or(p.price);
                 if amount > 0. {
-                    accounting::add(&ledger_name(&p), amount, None)?;
+                    accounting::add_picture(&ledger_name(&p), amount)?;
                 }
                 amount
             };

@@ -62,20 +62,24 @@ impl Stream {
         }
         let read = number(&v["cache_read_input_tokens"]);
         let write = number(&v["cache_creation_input_tokens"]);
-        if v.get("input_tokens").is_some() || v.get("prompt_tokens").is_some() {
-            self.usage.input_tokens =
-                number(&v["input_tokens"]).max(number(&v["prompt_tokens"])) + read + write;
+        let count = |a: &str, b: &str| {
+            v[a].as_u64()
+                .or_else(|| v[b].as_u64())
+                .filter(|n| *n <= 1_000_000_000)
+        };
+        if let Some(tokens) = count("input_tokens", "prompt_tokens") {
+            self.usage.input_reported = true;
+            self.usage.input_tokens = tokens + read + write;
             self.usage.cache_write_tokens = write.min(self.usage.input_tokens);
             self.usage.cache_read_tokens = read
                 .max(number(&v["prompt_tokens_details"]["cached_tokens"]))
                 .max(number(&v["input_tokens_details"]["cached_tokens"]))
                 .min(self.usage.input_tokens - self.usage.cache_write_tokens);
         }
-        self.usage.output_tokens = self
-            .usage
-            .output_tokens
-            .max(number(&v["completion_tokens"]))
-            .max(number(&v["output_tokens"]));
+        if let Some(tokens) = count("completion_tokens", "output_tokens") {
+            self.usage.output_reported = true;
+            self.usage.output_tokens = self.usage.output_tokens.max(tokens);
+        }
     }
     fn finish_reason(&mut self, reason: &Value) {
         if reason.as_str().is_some_and(|s| !s.is_empty()) {
@@ -364,6 +368,8 @@ impl Stream {
         Ok(Reply {
             message,
             usage: self.usage,
+            cost: None,
+            warning: None,
             truncated: self.truncated,
             stop: self.stop,
         })

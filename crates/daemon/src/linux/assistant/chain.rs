@@ -62,11 +62,17 @@ pub(super) fn usable(c: &Config, chosen: &str) -> Result<(Vec<String>, Vec<Strin
         };
         if c.agent.local_only && !m.private() {
             skipped.push(format!("{name} (online, and local only is on)"));
-        } else if m.capped() && crate::linux::accounting::check(&name, m).is_err() {
-            skipped.push(format!(
-                "{name} (it reached its monthly limit of {})",
-                m.monthly_cap
-            ));
+        } else if let Err(e) = crate::linux::accounting::check(&name, m) {
+            if e.code == "budget" {
+                skipped.push(format!(
+                    "{name} (it reached its monthly limit of {})",
+                    m.monthly_cap
+                ));
+            } else {
+                skipped.push(format!(
+                    "{name} (monthly spending is unknown, so the limit cannot be checked)"
+                ));
+            }
         } else {
             chain.push(name);
         }

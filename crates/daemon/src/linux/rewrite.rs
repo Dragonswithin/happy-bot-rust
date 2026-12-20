@@ -18,7 +18,7 @@
 //! with a hint. The request awaits the model on the async runtime.
 use super::{
     Session, accounting,
-    api::{self, Fault, Input, Result},
+    api::{Fault, Input, Result},
     provider,
 };
 use happy_bot_core::schema::{Config, ContextPolicy, Model};
@@ -253,15 +253,13 @@ async fn rewrite(c: &Config, text: &str, style: &str, instruction: &str) -> Resu
     let mut problems = vec![];
     for (name, mut model) in models {
         model.thinking = "off".into();
-        let reply = match provider::complete(&model, &messages, &[], &mut ()).await {
+        let reply = match provider::complete(&name, &model, &messages, &[], &mut ()).await {
             Ok(reply) => reply,
             Err(e) => {
                 problems.push(format!("{name}: {}", e.message));
                 continue;
             }
         };
-        let (alias, priced, usage) = (name.clone(), model.clone(), reply.usage);
-        let _ = api::blocking(move || accounting::record(&alias, &priced, usage)).await;
         if reply.truncated {
             problems.push(format!("{name}: the answer was incomplete"));
             continue;
@@ -283,7 +281,11 @@ async fn rewrite(c: &Config, text: &str, style: &str, instruction: &str) -> Resu
         } else {
             result
         };
-        return Ok(json!({"ok":true,"text":text,"model":name,"replaces":replaces}));
+        let mut result = json!({"ok":true,"text":text,"model":name,"replaces":replaces});
+        if let Some(warning) = reply.warning {
+            result["warning"] = warning.into();
+        }
+        return Ok(result);
     }
     Err(refuse(format!(
         "No AI could do it ({}).",

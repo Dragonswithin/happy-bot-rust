@@ -35,7 +35,8 @@ SettingsSection {
                     page: section.page
                     name: row.modelData
                     online: !/^https?:\/\/(127\.[0-9.]+|localhost|\[::1\])(:|\/|$)/.test(section.page.settings?.models[name]?.base_url || "")
-                    spent: section.costs[name]?.cost > 0 ? Number(section.costs[name].cost).toFixed(2) : ""
+                    spent: section.costs[name]?.cost === null ? Messages.i18n("Unknown")
+                        : section.costs[name]?.cost > 0 ? Number(section.costs[name].cost).toFixed(2) : ""
                     ownServer: section.page.settings?.models[name]?.own_server === true
                 }
             }

@@ -80,7 +80,7 @@ pub(super) struct Turn {
     cues: cues::Cues,
     usage: Usage,
     requests: usize,
-    cost: f64,
+    cost: Option<f64>,
     charges: Vec<Value>,
 }
 pub(super) enum Next {
@@ -119,7 +119,7 @@ impl Turn {
             cues: cues::Cues::new(false, false, 0),
             usage: Usage::default(),
             requests: 0,
-            cost: 0.,
+            cost: Some(0.),
             charges: vec![],
         }
     }
@@ -216,7 +216,7 @@ impl Turn {
             meter["model"] = name.clone().into();
             self.emit(meter.clone()).await?;
         }
-        let response = provider::converse(m, &messages, specs, self).await?;
+        let response = provider::converse(&name, current, &messages, specs, self).await?;
         self.requests += 1;
         self.usage += response.usage;
         let usage = response.usage;
@@ -225,20 +225,12 @@ impl Turn {
             meter["estimated"] = false.into();
             self.emit(meter).await?;
         }
-        let alias = name.clone();
-        let model = m.clone();
-        let recorded =
-            api::blocking(move || Ok(json!(accounting::record(&alias, &model, usage)?))).await;
-        let cost = match recorded {
-            Ok(n) => n.as_f64().unwrap_or_default(),
-            Err(_) if !m.priced() => {
-                self.emit(json!({"type":"notice","message":"Could not save token usage."}))
-                    .await?;
-                0.
-            }
-            Err(e) => return Err(e),
-        };
-        self.cost += cost;
+        let cost = response.cost;
+        self.cost = self.cost.zip(cost).map(|(total, n)| total + n);
+        if let Some(warning) = response.warning {
+            self.emit(json!({"type":"notice","message":warning}))
+                .await?;
+        }
         self.charges
             .push(json!({"model":name,"model_id":m.model,"cost":cost,"usage":usage}));
         Ok(response)

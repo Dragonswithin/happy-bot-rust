@@ -25,6 +25,12 @@ impl MonthlyCosts {
         let Some(record) = self.0.as_ref()?.get(name) else {
             return Some(0.0);
         };
+        if record
+            .get("unreported_requests")
+            .is_some_and(|n| n.as_u64() != Some(0))
+        {
+            return None;
+        }
         let cost = record
             .get("cost")?
             .as_f64()
@@ -47,6 +53,12 @@ mod tests {
         assert_eq!(month.cost("new"), Some(0.0));
         assert_eq!(MonthlyCosts::read(bytes, "2026-11").cost("good"), None);
         assert_eq!(MonthlyCosts::read(bytes, "2027-01").cost("good"), Some(0.0));
+    }
+    #[test]
+    fn unreported_requests_keep_a_known_subtotal_from_becoming_the_limit_check() {
+        let month = MonthlyCosts::read(br#"{"now":{"pending":{"cost":0.02,"unreported_requests":1},"zero":{"cost":0,"unreported_requests":0}}}"#, "now");
+        assert_eq!(month.cost("pending"), None);
+        assert_eq!(month.cost("zero"), Some(0.0));
     }
     #[test]
     fn matches_python_six_decimal_rounding() {

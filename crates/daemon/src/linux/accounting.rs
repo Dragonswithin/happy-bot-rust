@@ -7,9 +7,76 @@ use super::{
 };
 use happy_bot_core::schema::Model;
 use serde_json::{Number, Value, json};
-use std::{path::PathBuf, sync::Mutex};
+use std::{collections::BTreeSet, path::PathBuf, sync::Mutex};
 
 static LEDGER: Mutex<()> = Mutex::new(());
+static ACTIVE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Only one capped request per alias may use the last known balance.
+/// Keep the slot through the ledger write even if the client disconnects.
+struct Slot(String);
+impl Drop for Slot {
+    fn drop(&mut self) {
+        ACTIVE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
+pub(super) struct Charge {
+    name: String,
+    slot: Option<Slot>,
+    accepted: bool,
+}
+impl Charge {
+    pub fn begin(name: &str, model: &Model) -> Result<Self> {
+        let slot = if model.capped() {
+            if !ACTIVE.lock().map_err(|_| bad())?.insert(name.into()) {
+                return Err(Fault::new(
+                    "busy",
+                    "This model is still accounting for a previous request. Please try again shortly.",
+                ));
+            }
+            let slot = Slot(name.into());
+            check(name, model)?;
+            Some(slot)
+        } else {
+            None
+        };
+        Ok(Self {
+            name: name.into(),
+            slot,
+            accepted: false,
+        })
+    }
+    pub fn accepted(&mut self) {
+        self.accepted = true;
+    }
+    pub async fn finish(mut self, model: &Model, usage: Usage) -> Result<Option<f64>> {
+        let unknown = model.priced() && !(usage.input_reported && usage.output_reported);
+        let cost = (!unknown).then(|| price(model, usage));
+        self.accepted = false;
+        tokio::task::spawn_blocking(move || {
+            write(&self.name, cost, Some(usage))?;
+            Ok(cost)
+        })
+        .await
+        .map_err(|_| bad())?
+    }
+}
+impl Drop for Charge {
+    fn drop(&mut self) {
+        // A provider accepted the request but the stream was interrupted.
+        // Its final usage may have been lost. Do not guess a zero charge.
+        if self.accepted
+            && let Some(slot) = self.slot.take()
+        {
+            tokio::task::spawn_blocking(move || {
+                let _ = write(&slot.0, None, None);
+            });
+        }
+    }
+}
 fn bad() -> Fault {
     Fault::new(
         "storage",
@@ -79,12 +146,10 @@ fn price(m: &Model, u: Usage) -> f64 {
             * u.cache_write_tokens as f64)
         / 1e6
 }
-pub(super) fn record(name: &str, model: &Model, u: Usage) -> Result<f64> {
-    let cost = price(model, u);
-    add(name, cost, Some(u))?;
-    Ok(cost)
+pub(super) fn add_picture(name: &str, cost: f64) -> Result<()> {
+    write(name, Some(cost), None)
 }
-pub(super) fn add(name: &str, cost: f64, usage: Option<Usage>) -> Result<()> {
+fn write(name: &str, cost: Option<f64>, usage: Option<Usage>) -> Result<()> {
     let _guard = LEDGER.lock().map_err(|_| bad())?;
     let (path, month, mut ledger) = read()?;
     let row = ledger[&month]
@@ -92,7 +157,7 @@ pub(super) fn add(name: &str, cost: f64, usage: Option<Usage>) -> Result<()> {
         .ok_or_else(bad)?
         .entry(name)
         .or_insert_with(|| json!({"input_tokens":0,"output_tokens":0,"cost":0.0}));
-    row["cost"] = round(amount(row)? + cost, 6)?.into();
+    row["cost"] = round(amount(row)? + cost.unwrap_or_default(), 6)?.into();
     let mut count = |key: &str, value: u64| -> Result<()> {
         let old = row
             .get(key)
@@ -101,7 +166,9 @@ pub(super) fn add(name: &str, cost: f64, usage: Option<Usage>) -> Result<()> {
         row[key] = old.checked_add(value).ok_or_else(bad)?.into();
         Ok(())
     };
-    if let Some(u) = usage {
+    if cost.is_none() {
+        count("unreported_requests", 1)?;
+    } else if let Some(u) = usage {
         count("input_tokens", u.input_tokens)?;
         count("output_tokens", u.output_tokens)?;
         if u.cache_read_tokens + u.cache_write_tokens > 0 {
@@ -135,13 +202,24 @@ fn valid_month(key: &str) -> bool {
         && matches!(month.parse::<u8>(), Ok(1..=12))
 }
 pub(super) fn summary() -> Result {
-    let (_, month, ledger) = read()?;
-    let models = &ledger[&month];
+    let (_, month, mut ledger) = read()?;
+    let models = &mut ledger[&month];
     let mut total = 0.;
-    for entry in models.as_object().ok_or_else(bad)?.values() {
+    let mut complete = true;
+    for entry in models.as_object_mut().ok_or_else(bad)?.values_mut() {
         total += amount(entry)?;
+        if entry
+            .get("unreported_requests")
+            .is_some_and(|v| v.as_u64() != Some(0))
+        {
+            complete = false;
+            entry["known_cost"] = entry["cost"].take();
+            entry["cost"] = Value::Null;
+        }
     }
-    Ok(json!({"ok":true,"month":month,"total_cost":round(total,4)?,"models":models}))
+    Ok(
+        json!({"ok":true,"month":month,"total_cost":complete.then_some(round(total,4)?),"models":models}),
+    )
 }
 pub(super) fn clear_past() -> Result {
     let _guard = LEDGER.lock().map_err(|_| bad())?;
@@ -174,7 +252,8 @@ mod tests {
                     input_tokens: 1_000_000,
                     cache_read_tokens: 400_000,
                     cache_write_tokens: 100_000,
-                    output_tokens: 250_000
+                    output_tokens: 250_000,
+                    ..Default::default()
                 }
             ),
             4.7
