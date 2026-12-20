@@ -601,6 +601,8 @@ echo "Sample document"''')
                 (bot.home / "done").touch()
             second = reply.result(timeout=12)
             if update["ok"]:
+                # This is an intentional restoration of the previous models.
+                settings["_revision"] = bot.settings()["_revision"]
                 bot.put(settings)
             followup = bot.ask("Third", conversation_id=cid)
             terminal = any(e["type"] in ("error", "done") for e in second)

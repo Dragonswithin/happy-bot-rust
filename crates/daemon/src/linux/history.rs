@@ -286,8 +286,28 @@ struct Index {
     active: BTreeMap<String, Active>,
     watching: BTreeMap<String, (String, Instant)>,
 }
-#[derive(Default)]
-pub(super) struct Archive(Mutex<Index>);
+#[derive(Default, Clone)]
+pub(super) struct Archive(Arc<Mutex<Index>>);
+
+/// Keep the claim tied to the lifetime of the turn, including a failed
+/// handoff from the blocking pool. Never release a newer turn with this ID.
+pub(super) struct Claim {
+    archive: Archive,
+    id: String,
+    pub cancel: Arc<Notify>,
+}
+impl Drop for Claim {
+    fn drop(&mut self) {
+        let mut index = self.archive.0.lock().unwrap_or_else(|e| e.into_inner());
+        if index
+            .active
+            .get(&self.id)
+            .is_some_and(|active| Arc::ptr_eq(&self.cancel, &active.cancel))
+        {
+            index.active.remove(&self.id);
+        }
+    }
+}
 impl Index {
     fn get(&self, id: &str) -> Result<Chat> {
         if let Some(chat) = self.memory.get(id) {
@@ -477,7 +497,7 @@ impl Archive {
     pub fn get(&self, id: &str) -> Result<Chat> {
         self.lock()?.get(id)
     }
-    pub fn claim(&self, id: &str, text: &str, ephemeral: bool) -> Result<(Chat, Arc<Notify>)> {
+    pub fn claim(&self, id: &str, text: &str, ephemeral: bool) -> Result<(Chat, Claim)> {
         let mut index = self.lock()?;
         if index.active.contains_key(id) || index.active.len() >= 12 {
             return Err(Fault::new(
@@ -509,7 +529,12 @@ impl Archive {
             },
         );
         chat.record(json!({"type":"user","text":text}));
-        Ok((chat, cancel))
+        let claim = Claim {
+            archive: self.clone(),
+            id: chat.id.clone(),
+            cancel,
+        };
+        Ok((chat, claim))
     }
     pub fn finish(&self, mut chat: Chat, days: i64) -> Result<()> {
         let mut index = self.lock()?;
@@ -651,6 +676,14 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dropping_an_unfinished_turn_releases_its_claim() {
+        let archive = Archive::default();
+        let (_, claim) = archive.claim("", "interrupted", true).unwrap();
+        assert!(archive.busy());
+        drop(claim);
+        assert!(!archive.busy());
+    }
     #[test]
     fn replay_joins_text_and_skips_progress_and_provider_history() {
         let mut chat = Chat::new(&"🦀".repeat(82)).unwrap();

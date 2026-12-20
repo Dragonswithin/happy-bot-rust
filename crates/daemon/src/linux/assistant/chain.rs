@@ -57,7 +57,9 @@ pub(super) fn usable(c: &Config, chosen: &str) -> Result<(Vec<String>, Vec<Strin
     let mut chain = vec![];
     let mut skipped = vec![];
     for name in names {
-        let m = &c.models[&name];
+        let Some(m) = c.models.get(&name) else {
+            continue;
+        };
         if c.agent.local_only && !m.private() {
             skipped.push(format!("{name} (online, and local only is on)"));
         } else if m.capped() && crate::linux::accounting::check(&name, m).is_err() {
@@ -125,14 +127,19 @@ enum Held {
 impl Turn {
     pub(super) async fn run(
         &mut self,
+        config: &Config,
         mut chain: Vec<String>,
         skipped: Vec<String>,
     ) -> Result<Value> {
-        let settings = self.session.settings();
-        let config = &settings.value;
+        let unavailable = || {
+            Fault::new(
+                "conflict",
+                "The selected model is no longer available. Please try again.",
+            )
+        };
         self.connected = tools::Connected::load(&self.session, self.dry).await;
         if chain.len() > 1 && config.auto_rank_models {
-            let first = &config.models[&chain[0]];
+            let first = config.models.get(&chain[0]).ok_or_else(unavailable)?;
             let mut specs = tools::registry(config, first, self.buttons, self.dry, &[]);
             self.connected.extend(&mut specs);
             let need = Need {
@@ -152,34 +159,29 @@ impl Turn {
         } else {
             None
         };
-        let first = chain[0].clone();
+        let first = chain.first().cloned().ok_or_else(unavailable)?;
+        let selected = config.models.get(&first).ok_or_else(unavailable)?;
         let candidates = if router.as_deref() == Some(first.as_str()) {
             chain[1..].to_vec()
         } else {
             vec![]
         };
-        let mut specs = tools::registry(
-            config,
-            &config.models[&first],
-            self.buttons,
-            self.dry,
-            &candidates,
-        );
+        let mut specs = tools::registry(config, selected, self.buttons, self.dry, &candidates);
         self.connected.extend(&mut specs);
         self.emit(json!({"type":"start","conversation_id":self.chat.id,"title":self.chat.title,"created":self.chat.created,"model":first,"tools":specs.iter().map(|s|&s["name"]).collect::<Vec<_>>(),"warnings":self.connected.warnings})).await?;
         for reason in &skipped {
             self.emit(json!({"type":"notice","message":format!("Skipped {reason}.")}))
                 .await?;
         }
-        let base = &config.models[&first].base_url;
+        let base = &selected.base_url;
         if loopback(base) && model_busy(base).await {
             self.emit(json!({"type":"notice","message":"The model is busy with another program; your request will start when it is free."})).await?;
         }
-        let mut private_turn = self.chat.model.is_empty() && config.models[&first].private();
+        let mut private_turn = self.chat.model.is_empty() && selected.private();
         let mut delegated_from = None;
         while !chain.is_empty() {
             let name = chain.remove(0);
-            let m = &config.models[&name];
+            let m = config.models.get(&name).ok_or_else(unavailable)?;
             // A timeout, capability mismatch or routing tool must not silently
             // move a private transcript or its attachments to a hosted model.
             if private_turn && !m.private() {
@@ -209,7 +211,7 @@ impl Turn {
             if let Held::Delegate(target) = &held {
                 chain.sort_by_key(|n| n != target);
             }
-            let following = chain[0].clone();
+            let following = chain.first().cloned().ok_or_else(unavailable)?;
             let message = match held {
                 Held::Delegate(_) => {
                     delegated_from = Some(name.clone());
@@ -262,7 +264,7 @@ impl Turn {
             let offered: &[Value] = if summary_only { &[] } else { &specs };
             let reply = match self.request(m, offered, hint, None).await {
                 Ok(reply) => reply,
-                Err(e) if e.code == "cancelled" => return Err(e),
+                Err(e) if matches!(e.code, "cancelled" | "conflict") => return Err(e),
                 Err(e) if hand_over || hold_first_error && !self.progressed => {
                     return Ok(Err(Held::Error(e)));
                 }

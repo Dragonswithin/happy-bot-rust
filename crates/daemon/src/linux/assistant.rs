@@ -167,18 +167,19 @@ impl Turn {
     ) -> Result<provider::Reply> {
         let name = self.model.clone();
         let c = &self.session.settings().value;
-        if !c.models.get(&name).is_some_and(|current| {
+        let Some(current) = c.models.get(&name).filter(|current| {
             m.base_url == current.base_url
                 && m.model == current.model
                 && m.provider == current.provider
                 && m.own_server == current.own_server
-        }) {
+                && (!c.agent.local_only || current.private())
+        }) else {
             return Err(Fault::new(
                 "conflict",
                 "Model settings changed during this request. Please try again.",
             ));
-        }
-        accounting::check(&name, &c.models[&name])?;
+        };
+        accounting::check(&name, current)?;
         let more = context::Additions {
             walkthrough: self.walkthrough,
             router: self.router,
@@ -253,7 +254,8 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
             .take(MAX_MESSAGE_CHARS)
             .collect();
     }
-    let config = &session.settings().value;
+    let snapshot = session.settings();
+    let config = &snapshot.value;
     let chosen = r.arg("model").to_owned();
     let (mut chain, skipped) = chain::usable(config, &chosen)?;
     let workspace = if let Some(path) = r.body.get("workspace") {
@@ -282,8 +284,16 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
             "An attachment changed after preview. Remove it and attach it again.",
         ));
     }
+    // Extraction can block on an external reader. Never reroute attachments
+    // to a replacement model while that reader is running.
+    if !files.previews.is_empty() && !Arc::ptr_eq(&snapshot, &session.settings()) {
+        return Err(Fault::new(
+            "conflict",
+            "Settings changed while preparing the attachments. Review them and try again.",
+        ));
+    }
     if !files.images.is_empty() {
-        chain.retain(|name| config.models[name].vision);
+        chain.retain(|name| config.models.get(name).is_some_and(|m| m.vision));
         if chain.is_empty() {
             return Err(Fault::new(
                 "attachment",
@@ -295,7 +305,7 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     let id = r.arg("conversation_id").to_owned();
     let ephemeral = r.flag("ephemeral");
     let request = message.clone();
-    let (mut chat, cancel) =
+    let (mut chat, claim) =
         api::blocking(move || owner.archive.claim(&id, &request, ephemeral)).await?;
     chat.temporary |= config.history_days <= 0;
     if let Some(workspace) = workspace {
@@ -332,9 +342,9 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     }
     let terminal = tokio::select! {
         biased;
-        _=cancel.notified()=>turn.done("cancelled"),
+        _=claim.cancel.notified()=>turn.done("cancelled"),
         _=tx.closed()=>turn.done("cancelled"),
-        output=turn.run(chain,skipped)=>output.unwrap_or_else(|e|error(e,&turn.model))
+        output=turn.run(config,chain,skipped)=>output.unwrap_or_else(|e|error(e,&turn.model))
     };
     // Tools may have been interrupted between a complete model reply and the
     // last result. Make the archive a valid next request without replaying calls.
@@ -345,13 +355,14 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     let id = turn.chat.id.clone();
     let title = turn.chat.title.clone();
     let owner = session.clone();
-    let saved = api::blocking(move || {
+    let saved = tokio::task::spawn_blocking(move || {
+        let _claim = claim;
         owner
             .archive
             .finish(turn.chat, owner.settings().value.history_days)
     })
     .await;
-    if saved.is_err() {
+    if !matches!(saved, Ok(Ok(()))) {
         let _ = send(
             &tx,
             &json!({"type":"notice","message":"This chat could not be saved to disk."}),
@@ -411,7 +422,14 @@ fn events(session: Arc<Session>, r: Input) -> mpsc::Receiver<Value> {
         let ephemeral = r.flag("ephemeral");
         let background = r.flag("background");
         let ui = session.settings().value.ui.clone();
-        if let Err(e) = serve(session, r, tx.clone()).await {
+        let result = tokio::spawn(serve(session, r, tx.clone()))
+            .await
+            .unwrap_or_else(|_| {
+                Err(Fault::failed(
+                    "The request was interrupted. Review any actions before retrying.",
+                ))
+            });
+        if let Err(e) = result {
             let event = error(e, "");
             cues::Cues::new(!ephemeral, background, 0).after(&ui, &event);
             let _ = send(&tx, &event).await;
