@@ -88,6 +88,16 @@ TEST
         done
         "$1" >activity.log 2>&1 &
         children+=($!)
+        # Let the initial activity finish starting before Plasma loads the panel.
+        for ((i=0; i<100; ++i)); do
+            if qdbus6 org.kde.ActivityManager /ActivityManager/Activities \
+                    org.kde.ActivityManager.Activities.CurrentActivity 2>/dev/null | grep -q .; then
+                break
+            fi
+            sleep .05
+        done
+        ((i < 100)) || { echo "Timed out waiting for the private activity"; exit 1; }
+        sleep .7
         QT_LOGGING_RULES="qml.warning=true" plasmashell --no-respawn >plasma.log 2>&1 &
         children+=($!)
         for ((i=0; i<200; ++i)); do
@@ -98,6 +108,7 @@ TEST
         grep -q "PANEL-FOCUS result true true true true" plasma.log
         flock -w 2 "$XDG_RUNTIME_DIR/happy-bot-rust-update.lock" true
     ' _ "$activity" >session.log 2>&1; then
+        grep -F PANEL-FOCUS plasma.log >&2 || true
         tail -n 12 ./*.log >&2
         exit 1
     fi
