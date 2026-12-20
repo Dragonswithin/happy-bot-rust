@@ -81,6 +81,14 @@ pub fn ask(client: &Client, args: &[String]) -> Result<()> {
                     &json!({"id":event["id"],"decision":decision}),
                 )?;
             }
+            "done" if event["incomplete"] == true || !event["unconfirmed_call_id"].is_null() => {
+                last_error = Some(
+                    event["message"]
+                        .as_str()
+                        .unwrap_or("Incomplete reply.")
+                        .to_owned(),
+                );
+            }
             "error" => {
                 last_error = Some(
                     event["message"]
@@ -93,11 +101,11 @@ pub fn ask(client: &Client, args: &[String]) -> Result<()> {
         }
         Ok(())
     })?;
+    if !json && !text.is_empty() && !text.ends_with('\n') {
+        println!();
+    }
     if let Some(err) = last_error {
         return Err(err.into());
-    }
-    if !json && !text.ends_with('\n') {
-        println!();
     }
     if data["notify"] == true && !text.is_empty() {
         std::process::Command::new("notify-send")

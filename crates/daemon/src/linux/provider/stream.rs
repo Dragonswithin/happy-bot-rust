@@ -146,8 +146,15 @@ impl Stream {
                         }
                     }
                 }
-                self.truncated =
-                    kind == "response.incomplete" || response["status"] == "incomplete";
+                if kind == "response.incomplete" || response["status"] == "incomplete" {
+                    self.truncated = true;
+                    self.stop = match text(&response["incomplete_details"]["reason"]) {
+                        "max_output_tokens" => "max_output_tokens",
+                        "content_filter" => "content_filter",
+                        _ => "incomplete",
+                    }
+                    .into();
+                }
                 self.finished = true;
                 self.done = true;
             }
@@ -443,6 +450,41 @@ mod tests {
             base_url: "http://localhost:7777/v1".into(),
             ..Default::default()
         }
+    }
+    #[test]
+    fn incomplete_text_retains_its_reason_and_never_authorizes_a_call() {
+        for (provider, event, reason) in [
+            (
+                "openai_compatible",
+                json!({"choices":[{"message":{"content":"partial"},"finish_reason":"length"}]}),
+                "length",
+            ),
+            (
+                "anthropic",
+                json!({"type":"message","content":[{"type":"text","text":"partial"}],"stop_reason":"max_tokens"}),
+                "max_tokens",
+            ),
+            (
+                "openai_responses",
+                json!({"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"text":"partial"}]}]}}),
+                "max_output_tokens",
+            ),
+            (
+                "openai_responses",
+                json!({"type":"response","status":"incomplete","output":[{"type":"message","content":[{"text":"partial"}]}]}),
+                "incomplete",
+            ),
+        ] {
+            let mut stream = Stream::default();
+            stream.piece(event).unwrap();
+            let reply = stream.reply(&model(provider)).unwrap();
+            assert!(reply.truncated);
+            assert_eq!(reply.stop, reason);
+            assert_eq!(reply.message["text"], "partial");
+        }
+        let mut stream = Stream::default();
+        stream.piece(json!({"choices":[{"message":{"tool_calls":[{"id":"a","function":{"name":"remember","arguments":{}}}]},"finish_reason":"content_filter"}]})).unwrap();
+        assert!(stream.reply(&model("openai_compatible")).is_err());
     }
     #[test]
     fn interleaved_functions_need_valid_complete_arguments_and_finish() {

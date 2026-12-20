@@ -695,6 +695,26 @@ fn private_stores_and_links_are_not_task_files() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "# preserve\n");
 }
 #[test]
+fn a_nonempty_partial_answer_stays_partial_in_history() {
+    let (server, root, config) = mock();
+    let d = launch(root, config);
+    for reason in ["length", "content_filter"] {
+        let mut stream = ask(&d, json!({"message":"Tell me a story"}));
+        let id = stream.next().unwrap()["conversation_id"].take();
+        let (mut peer, _) = request(&server);
+        let row = json!({"choices":[{"delta":{"content":"Once upon a"},"finish_reason":reason}]});
+        write!(peer, "data: {row}\n\ndata: [DONE]\n\n").unwrap();
+        let done = stream.last().unwrap();
+        assert_eq!(done["stop"], reason);
+        assert_eq!(done["incomplete"], true);
+        assert!(!done["message"].as_str().unwrap().is_empty());
+        let chat = d.get(&format!("/conversation?id={}", id.as_str().unwrap()));
+        let events = chat["events"].as_array().unwrap();
+        assert!(events.iter().any(|e| e["text"] == "Once upon a"));
+        assert_eq!(events.last().unwrap()["stop"], reason);
+    }
+}
+#[test]
 fn an_empty_reply_is_retried_once_then_reported() {
     let (server, root, c) = mock();
     let d = launch(root, c);

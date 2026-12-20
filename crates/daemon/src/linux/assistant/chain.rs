@@ -18,8 +18,8 @@
 //! recovery hint (only a report of outcomes, without tools, once something
 //! ran), then ends as `no_answer`. When the steps run out, one closing
 //! request without tools asks for a report, and its failure is ignored.
-//! Cancellation is handled by the caller dropping this future
-//! (`assistant::serve`), which closes unanswered calls.
+//! Cancellation is handled by `assistant::serve`, which drains committed
+//! writes and closes unanswered calls.
 use super::{Turn, json};
 use crate::linux::{
     api::{Fault, Result},
@@ -303,6 +303,9 @@ impl Turn {
             }
             self.chat.messages.push(reply.message);
             self.answered |= !text.trim().is_empty();
+            if reply.truncated {
+                return Ok(Ok(self.incomplete(&reply.stop)));
+            }
             if calls.is_empty() {
                 return Ok(Ok(self.done("answered")));
             }
@@ -324,8 +327,25 @@ impl Turn {
             self.chat
                 .messages
                 .push(json!({"role":"assistant","text":reply.message["text"]}));
+            if reply.truncated {
+                return Ok(Ok(self.incomplete(&reply.stop)));
+            }
         }
         Ok(Ok(self.done("step_limit")))
+    }
+
+    fn incomplete(&self, reason: &str) -> Value {
+        let mut done = self.done(reason);
+        done["incomplete"] = true.into();
+        done["message"] = match reason {
+            "length" | "max_tokens" | "max_output_tokens" => {
+                "The reply reached the model’s output limit. Ask it to continue."
+            }
+            "content_filter" => "The provider stopped this reply with a content filter.",
+            _ => "The provider stopped before the reply was complete.",
+        }
+        .into();
+        done
     }
 
     /// An error from Happy Bot's own engine that says it got stuck becomes

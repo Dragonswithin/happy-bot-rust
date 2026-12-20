@@ -480,6 +480,10 @@ pub(super) async fn background(session: Arc<Session>, body: Value) -> Result<Str
     while let Some(event) = events.recv().await {
         match event["type"].as_str().unwrap_or_default() {
             "text_delta" => text.push_str(event["text"].as_str().unwrap_or_default()),
+            "done" if event["incomplete"] == true => {
+                text.push_str("\n\n");
+                text.push_str(event["message"].as_str().unwrap_or("Incomplete reply."));
+            }
             "approval_required" => {
                 let _ = session.gate.resolve(&Input {
                     method: axum::http::Method::POST,

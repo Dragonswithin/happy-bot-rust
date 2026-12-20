@@ -85,6 +85,14 @@ TestCase {
         compare(result.settings.models.Demo.routing_profile.tools, "verified")
         compare(result.settings.model_order.length, 1)
     }
+    function test_incomplete_reply() {
+        const detail = "The provider stopped this reply."
+        session.replay([{type:"text_delta", text:"First half"},
+                        {type:"done", stop:"length", incomplete:true, message:detail}])
+        compare(session.entries.get(0).text, "First half")
+        compare(session.entries.get(1).kind, "notice")
+        compare(session.entries.get(1).text, detail)
+    }
     function test_stop() {
         verify(session.ask("Stop me"))
         tryVerify(() => session.conversationId !== "" && session.entries.count > 1)

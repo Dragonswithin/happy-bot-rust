@@ -89,6 +89,8 @@ class Model(BaseHTTPRequestHandler):
                     send({"content": previous[-1]["content"]}, "stop")
             elif request == "Tell me the report number.":
                 send({"content": "4242"}, "stop")
+            elif request == "Partial reply fixture":
+                send({"content": "Only the first half"}, "length")
             elif request == "Save a preference" and body["messages"][-1]["role"] != "tool":
                 tool("remember", {"fact": "I like mint tea"})
             elif request == "Offer choices":

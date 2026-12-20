@@ -1323,7 +1323,9 @@ Item {
                     ? Messages.i18n("%1 · %2 tokens · %3", event.model, Number(tokens).toLocaleString(Qt.locale(), "f", 0), event.cost.toFixed(4))
                     : Messages.i18n("%1 · %2 tokens", event.model, Number(tokens).toLocaleString(Qt.locale(), "f", 0)));
             }
-            if (event.stop === "cancelled") {
+            if (event.incomplete === true) {
+                appendEntry("notice", event.message || Messages.i18n("The reply is incomplete."));
+            } else if (event.stop === "cancelled") {
                 if (event.unconfirmed_call_id) {
                     setEntryStage(event.unconfirmed_call_id, "cancelled", null, event.message);
                 }

@@ -29,6 +29,12 @@ settings = cli("settings")["settings"]
 url = settings["models"]["Demo"]["base_url"]
 assert run("endpoint").strip().startswith("http://127.0.0.1:")
 assert cli("model", "probe", url)["models"][0]["id"] == "demo"
+partial = subprocess.run(["happy-bot", "ask", "--ephemeral", "Partial reply fixture"],
+                         capture_output=True, text=True, timeout=10)
+assert partial.returncode and partial.stdout.strip() == "Only the first half", partial
+assert "output limit" in partial.stderr, partial.stderr
+events = run("ask", "--json", "--ephemeral", "Partial reply fixture", fails=True)
+assert json.loads(events.splitlines()[-1])["stop"] == "length"
 cli("model", "add", "Extra", "--url", url, "--header", "x-fixture=" + header,
     "--key-stdin", "--vision", input_text=key + "\n")
 assert cli("model", "list")["active_model"] == "Extra"
