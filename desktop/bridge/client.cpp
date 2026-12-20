@@ -12,7 +12,11 @@
 #include <QTimer>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QWindow>
 #include <qqml.h>
+#ifdef HAPPY_BOT_KWAYLAND
+#include <KWayland/Client/surface.h>
+#endif
 
 class Request : public QObject {
     Q_OBJECT
@@ -122,6 +126,18 @@ class Presentation : public QObject {
     QMimeDatabase types;
 public:
     QString home() const { return QDir::homePath(); }
+    Q_INVOKABLE void commitLayer(QWindow *window) const {
+        if (!window || !window->isVisible())
+            return;
+#ifdef HAPPY_BOT_KWAYLAND
+        using KWayland::Client::Surface;
+        if (auto *surface = Surface::fromWindow(window)) {
+            surface->commit(Surface::CommitFlag::None);
+            return;
+        }
+#endif
+        window->requestUpdate();
+    }
     Q_INVOKABLE QString fileIcon(const QString &name) const {
         return types.mimeTypeForFile(name, QMimeDatabase::MatchExtension).iconName();
     }

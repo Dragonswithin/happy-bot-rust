@@ -52,7 +52,7 @@ jobs:
           dnf -y --setopt=install_weak_deps=False install \
             rust cargo gcc gcc-c++ make cmake perl-core pkgconf-pkg-config \
             python3 git-core bubblewrap ripgrep procps-ng util-linux-core findutils diffutils dbus-daemon jq \
-            qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland qt6-qtsvg \
+            qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland qt6-qtsvg kwayland-devel \
             libplasma plasma5support layer-shell-qt kf6-kirigami kf6-ksvg kf6-kcmutils \
             kf6-kdeclarative breeze-icon-theme dejavu-sans-fonts fontconfig
       - uses: actions/checkout@v4

@@ -23,20 +23,20 @@ jobs:
             image: archlinux:latest
             setup: |
               pacman -Syu --noconfirm --needed base-devel rust cmake perl python git \
-                qt6-base qt6-declarative qt6-svg qt6-wayland
+                qt6-base qt6-declarative qt6-svg qt6-wayland kwayland
           - name: fedora-44
             image: registry.fedoraproject.org/fedora:44
             setup: |
               dnf -y --setopt=install_weak_deps=False install rust cargo gcc gcc-c++ make \
                 cmake perl-core python3 git-core findutils qt6-qtbase-devel \
-                qt6-qtdeclarative-devel qt6-qtwayland qt6-qtsvg
+                qt6-qtdeclarative-devel qt6-qtwayland qt6-qtsvg kwayland-devel
           - name: debian-13
             image: rust:1.99-trixie
             setup: |
               apt-get update
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
                 cmake python3 git qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools \
-                qt6-wayland libqt6svg6
+                qt6-wayland libqt6svg6 kwayland-dev
     container: ${{ matrix.image }}
     steps:
       - name: Dependencies
@@ -46,7 +46,7 @@ jobs:
       # reads the commit with git.
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: cargo build --release --workspace --locked
-      - run: PROFILE=release desktop/build.sh
+      - run: PROFILE=release desktop/build.sh -DCMAKE_REQUIRE_FIND_PACKAGE_KWayland=ON
       - run: scripts/package.sh dist
       - uses: actions/upload-artifact@v4
         with:

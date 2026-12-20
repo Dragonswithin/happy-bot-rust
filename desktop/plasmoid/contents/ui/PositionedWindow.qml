@@ -5,6 +5,7 @@
 import QtQuick
 import QtQuick.Window
 import org.kde.layershell as LayerShell
+import "HappyBot/Bridge" as Bridge
 
 /**
  * The window shared by the popup (ResultsPopup.qml) and the floating Happy Bot
@@ -31,8 +32,8 @@ import org.kde.layershell as LayerShell
  *
  * A layer change is double-buffered: the compositor applies it with the
  * surface's next commit. A resting window has nothing new to draw when a
- * chooser or Settings closes, so `behind` changing draws a frame; without it
- * the floating Happy Bot stayed on the bottom layer, under every window.
+ * chooser or Settings closes. Commit the pending layer after the binding
+ * below runs, even if the renderer skips the frame.
  */
 Window {
     id: window
@@ -61,7 +62,8 @@ Window {
     color: "transparent"
     flags: Qt.FramelessWindowHint
     readonly property bool behind: openChoosers > 0 || settingsInFront
-    onBehindChanged: Qt.callLater(window.update)
+    readonly property Bridge.Presentation surface: Bridge.Presentation {}
+    onBehindChanged: Qt.callLater(function() { window.surface.commitLayer(window); })
     LayerShell.Window.layer: behind ? LayerShell.Window.LayerBottom : LayerShell.Window.LayerTop
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop
         | (keepRightEdge ? LayerShell.Window.AnchorRight : LayerShell.Window.AnchorLeft)

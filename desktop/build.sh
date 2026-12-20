@@ -3,7 +3,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 build=${CARGO_TARGET_DIR:-$root/target}/${PROFILE:-debug}
-cmake -S "$root/desktop" -B "$build/qt" -DCMAKE_BUILD_TYPE=Release
+cmake -S "$root/desktop" -B "$build/qt" -DCMAKE_BUILD_TYPE=Release "$@"
 cmake --build "$build/qt" --parallel
 # Install to a clean staging tree. Files removed from the applet must never
 # leak into the next immutable release or a test of the portable build.

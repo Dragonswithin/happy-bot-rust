@@ -98,8 +98,12 @@ archive_runs() {
     local built host missing core
     [[ $(uname -m) == "$(sed -n 's/^arch=//p' "$root/release.txt")" ]] ||
         fail "This archive is for $(sed -n 's/^arch=//p' "$root/release.txt") computers."
-    missing=$(ldd "$1/libexec/happy-bot-ui" "$1/bin/happy-bot-daemon" \
-        "$1/$package/contents/ui/HappyBot/Bridge/libhappybotbridge.so" 2>&1 |
+    local -a libraries=("$1/libexec/happy-bot-ui" "$1/bin/happy-bot-daemon"
+        "$1/$package/contents/portable/HappyBot/Bridge/libhappybotbridge.so")
+    if [[ :${XDG_CURRENT_DESKTOP:-}: == *:KDE:* ]]; then
+        libraries+=("$1/$package/contents/ui/HappyBot/Bridge/libhappybotbridge.so")
+    fi
+    missing=$(ldd "${libraries[@]}" 2>&1 |
         awk '/=> not found/ {print $1}' | sort -u | tr '\n' ' ')
     if ldd "$1/libexec/happy-bot-ui" "$1/bin/happy-bot-daemon" 2>&1 | grep -q "version .* not found"; then
         fail 'This archive was built for a newer distribution release. Use the archive for yours.'

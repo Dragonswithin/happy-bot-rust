@@ -1278,11 +1278,13 @@ under every window. The Rust port drops the window to the bottom layer while
 its Settings window is open (`settingsInFront`, not in the original), so
 Settings is not covered. A layer-shell layer change is double-buffered and
 applies with the surface's next commit, and the resting button drew nothing
-new when Settings closed, so it never went back on top. `PositionedWindow`
-now draws a frame whenever `behind` changes, which also fixes the same case
-for file choosers. `tests/desktop/floating-layer.sh` runs a nested KWin and
-checks the layer at start, with Settings open and after Settings closes; it
-fails without the fix.
+new when Settings closed, so it never went back on top. A redraw request
+alone left the button stuck on top in the review. The Plasma bridge now
+commits the pending state through KWayland after the layer binding changes
+for Settings or a file chooser. `tests/desktop/floating-layer.sh` queries
+virtual KWin over a private bus. With animations off, Rivet and Native both
+followed layers 3 → 1 → 3 through opening and closing Settings with Qt Quick
+software rendering and Mesa software OpenGL.
 
 ### Panel, tray and floating behavior · 19 December 2026
 
