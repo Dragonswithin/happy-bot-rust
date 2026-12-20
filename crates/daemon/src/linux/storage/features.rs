@@ -254,7 +254,49 @@ fn same_owner_and_modes(source: &Path, copy: &Path) -> bool {
     }
     true
 }
-fn move_directory(alias: &Path, previous: &Path, dest: &Path) -> Result<()> {
+/// Hold the original directory or link until every anchor and the locations
+/// file are committed. Rollback exchanges names, without another data copy.
+struct Switch {
+    alias: PathBuf,
+    original: Option<(tempfile::TempDir, PathBuf)>,
+    old_target: Option<PathBuf>,
+    new_target: Option<PathBuf>,
+    committed: bool,
+}
+impl Switch {
+    fn commit(mut self) {
+        self.committed = true;
+        if let Some(old) = &self.old_target
+            && fs::remove_dir_all(old).is_err()
+        {
+            eprintln!("A previous feature directory could not be removed.");
+        }
+    }
+}
+impl Drop for Switch {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        if let Some((dir, path)) = self.original.take() {
+            if exchange(&path, &self.alias).is_err() {
+                let retained = dir.keep();
+                eprintln!(
+                    "Could not restore a moved folder. Original retained in {}.",
+                    retained.display()
+                );
+                return;
+            }
+        } else if fs::remove_file(&self.alias).is_err() {
+            return;
+        }
+        if let Some(new) = &self.new_target {
+            let _ = fs::remove_dir_all(new);
+        }
+    }
+}
+
+fn move_directory(alias: &Path, previous: &Path, dest: &Path) -> Result<Option<Switch>> {
     let name = alias.file_name().unwrap_or_default().to_string_lossy();
     if alias.is_symlink()
         && alias.canonicalize().ok().as_deref() == Some(dest)
@@ -262,10 +304,10 @@ fn move_directory(alias: &Path, previous: &Path, dest: &Path) -> Result<()> {
         && fs::read_dir(dest).is_ok()
         && dest != alias
     {
-        return Ok(()); // published before an interruption
+        return Ok(None); // published before an interruption
     }
     if dest == alias && !alias.is_symlink() {
-        return Ok(());
+        return Ok(None);
     }
     if alias.is_symlink()
         && (alias.canonicalize().ok().as_deref() != Some(previous) || !previous.is_dir())
@@ -294,13 +336,6 @@ fn move_directory(alias: &Path, previous: &Path, dest: &Path) -> Result<()> {
         return Err(fail(format!("{} is not a directory.", alias.display())));
     }
     let parent = dest.parent().ok_or_else(store::storage)?;
-    for stale in fs::read_dir(parent).into_iter().flatten().flatten() {
-        if stale.file_name().to_string_lossy().starts_with(STAGING)
-            && stale.file_type().is_ok_and(|t| t.is_dir())
-        {
-            let _ = fs::remove_dir_all(stale.path());
-        }
-    }
     let stage = tempfile::Builder::new()
         .prefix(STAGING)
         .tempdir_in(parent)
@@ -338,30 +373,38 @@ fn move_directory(alias: &Path, previous: &Path, dest: &Path) -> Result<()> {
             ));
         }
     }
-    if dest == alias {
+    let old_target = (previous != alias && alias.is_symlink()).then(|| previous.to_owned());
+    let original = if dest == alias {
         exchange(&copy, alias)?;
+        Some((stage, copy))
     } else {
-        moving::rename(&copy, dest)?;
-        let linked = if alias.symlink_metadata().is_err() {
-            symlink(dest, alias).map_err(|_| store::storage())
-        } else {
-            let swap = tempfile::tempdir_in(alias.parent().unwrap_or(alias))
+        let swap = if alias.symlink_metadata().is_ok() {
+            let dir = tempfile::tempdir_in(alias.parent().ok_or_else(store::storage)?)
                 .map_err(|_| store::storage())?;
-            let link = swap.path().join("old");
+            let link = dir.path().join("old");
             symlink(dest, &link).map_err(|_| store::storage())?;
-            exchange(&link, alias)
+            Some((dir, link))
+        } else {
+            None
         };
-        if let Err(e) = linked {
-            if alias.canonicalize().ok().as_deref() != Some(dest) {
-                let _ = fs::remove_dir_all(dest);
-            }
+        moving::rename(&copy, dest)?;
+        let publish = match &swap {
+            Some((_, link)) => exchange(link, alias),
+            None => symlink(dest, alias).map_err(|_| store::storage()),
+        };
+        if let Err(e) = publish {
+            let _ = fs::remove_dir_all(dest);
             return Err(e);
         }
-    }
-    if previous != alias && previous != dest && previous.is_dir() {
-        let _ = fs::remove_dir_all(previous);
-    }
-    Ok(())
+        swap
+    };
+    Ok(Some(Switch {
+        alias: alias.to_owned(),
+        original,
+        old_target,
+        new_target: (dest != alias).then(|| dest.to_owned()),
+        committed: false,
+    }))
 }
 
 fn gather_files(kind: &str) -> Result<()> {
@@ -482,7 +525,8 @@ impl Drop for Paused {
     }
 }
 
-fn apply_one(c: &Config, kind: &str, entry: &Value, paused: &mut Paused) -> Result<String> {
+fn apply_one(c: &Config, kind: &str, saved: &mut Records, paused: &mut Paused) -> Result<()> {
+    let entry = &saved[kind];
     let pending = entry["pending"].as_str().unwrap_or_default();
     let value = checked(c, kind, pending)?["folder"]
         .as_str()
@@ -504,32 +548,30 @@ fn apply_one(c: &Config, kind: &str, entry: &Value, paused: &mut Paused) -> Resu
     }
     paused.quiet(kind)?;
     gather_files(kind)?;
-    let mut done: Vec<PathBuf> = vec![];
+    let mut changed = Vec::new();
     for alias in anchors(kind) {
-        if let Err(e) = move_directory(
+        if let Some(switch) = move_directory(
             &alias,
             &target(previous, kind, &alias),
             &target(&value, kind, &alias),
-        ) {
-            for back in done.iter().rev() {
-                let _ = move_directory(
-                    back,
-                    &target(&value, kind, back),
-                    &target(previous, kind, back),
-                );
-            }
-            return Err(e);
+        )? {
+            changed.push(switch);
         }
-        done.push(alias);
+    }
+    let mut updated = saved.clone();
+    updated[kind] = json!({"folder": value});
+    save(&updated)?;
+    *saved = updated;
+    for change in changed {
+        change.commit();
     }
     if value.is_empty() && file_kind(kind) {
         return_files(kind);
     }
-    Ok(value)
+    Ok(())
 }
 
-/// Apply every scheduled feature move. Never fails: a kind that cannot move
-/// keeps its store and records why.
+/// Keep the original store on failure. Record why when storage is available.
 pub(super) fn apply(c: &Config) -> Result<()> {
     let _guard = LOCATIONS.lock().map_err(|_| store::storage())?;
     let mut saved = records()?;
@@ -539,25 +581,23 @@ pub(super) fn apply(c: &Config) -> Result<()> {
         .cloned()
         .collect();
     for kind in kinds {
-        let entry = saved[&kind].clone();
-        if entry.get("pending").is_none() {
+        if saved[&kind].get("pending").is_none() {
             continue;
         }
         let mut paused = Paused::default();
-        let result = apply_one(c, &kind, &entry, &mut paused);
+        let result = apply_one(c, &kind, &mut saved, &mut paused);
         let failed = paused.resume();
         let mut errors = vec![];
-        match result {
-            Ok(folder) => saved[&kind] = json!({"folder":folder}),
-            Err(e) => errors.push(e.message),
+        if let Err(e) = result {
+            errors.push(e.message);
         }
         if !failed.is_empty() {
             errors.push(format!("Could not restart {}.", failed.join(", ")));
         }
         if !errors.is_empty() {
             saved[&kind]["error"] = errors.join(" ").into();
+            save(&saved)?;
         }
-        save(&saved)?;
     }
     Ok(())
 }

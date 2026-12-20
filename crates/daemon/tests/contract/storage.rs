@@ -379,3 +379,36 @@ esac"#
         assert!(commands.contains("start happy-bot-radicale.service"));
     }
 }
+
+#[test]
+fn existing_stores_keep_their_original_names_if_locations_cannot_be_committed() {
+    use std::os::unix::fs::MetadataExt;
+    let root = make_root();
+    let speech = root.path().join("data/happy-bot/features");
+    let config = root.path().join("config/happy-bot");
+    let drive = root.path().join("drive");
+    let dirs = [speech.join("whisper"), speech.join("wake")];
+    for dir in &dirs {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("data"), "unmoved").unwrap();
+    }
+    let ids = dirs.each_ref().map(|d| d.metadata().unwrap().ino());
+    let mut d = launch(root, json!({}));
+    d.post("/storage", json!({"kind":"speech","folder":drive}), 200);
+    d.stop();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o500)).unwrap();
+    let mut next = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o700)).unwrap();
+    for (dir, id) in dirs.iter().zip(ids) {
+        assert!(!dir.is_symlink());
+        assert_eq!(dir.metadata().unwrap().ino(), id);
+        assert_eq!(fs::read_to_string(dir.join("data")).unwrap(), "unmoved");
+    }
+    next.stop();
+    let again = Daemon::start(std::mem::replace(&mut next.root, make_root()));
+    assert_eq!(again.get("/storage?kind=speech")["folder"], json!(drive));
+    for dir in &dirs {
+        assert!(dir.is_symlink());
+        assert_eq!(fs::read_to_string(dir.join("data")).unwrap(), "unmoved");
+    }
+}
