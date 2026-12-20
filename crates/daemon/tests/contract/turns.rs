@@ -1121,6 +1121,19 @@ fn backups_read_only_saved_revisions_and_exclude_temporary_conversations() {
     let mut settings = d.get("/settings")["settings"].take();
     settings["history_days"] = json!(30);
     d.save(settings, 200);
+    d.post(
+        "/conversations/pin",
+        json!({"id":temporary,"pinned":true}),
+        200,
+    );
+    assert_eq!(d.get("/conversations")["conversations"][0]["pinned"], true);
+    assert_eq!(backup(), json!([]));
+    assert!(
+        !d.root
+            .path()
+            .join(format!("data/happy-bot/conversations/{temporary}.json"))
+            .exists()
+    );
     turn(&temporary, "Still temporary");
     assert_eq!(backup(), json!([]));
     let (saved, _) = turn("", "Persisted");
@@ -1137,6 +1150,14 @@ fn backups_read_only_saved_revisions_and_exclude_temporary_conversations() {
             .any(|e| e["type"] == "notice" && e.to_string().contains("could not be saved"))
     );
     assert_eq!(backup(), original);
+    let mut settings = d.get("/settings")["settings"].take();
+    settings["history_days"] = json!(0);
+    d.save(settings, 200);
+    let mut settings = d.get("/settings")["settings"].take();
+    settings["history_days"] = json!(30);
+    d.save(settings, 200);
+    d.post("/conversations/pin", json!({"id":saved,"pinned":true}), 200);
+    assert_eq!(backup(), json!([]));
 }
 
 #[test]

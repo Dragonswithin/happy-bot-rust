@@ -18,7 +18,7 @@ and M21. Each row describes the outcome and an additional check where applicable
 | H04 | Reject stale revisions. Queue edits on each page and reapply disjoint changes after a fresh read | Rapid controls, two windows and a conflicting writer |
 | H05 | Serialize location changes through initialization and the final metadata save | Four simultaneous choices and a restart |
 | H06 | Roll back unsuccessful initialization, including partial links and pending locations | Rejected history destination released before restart |
-| H07 | Build full backups from persisted chats, preserving the saved revision | Disabled retention, saved and unsaved revisions, failed save |
+| H07 | Build full backups from persisted chats, preserving the saved revision | Disabled retention, pin after re-enabling history, saved and unsaved revisions, failed save |
 | H08 | Filter chats before staging and reconcile accepted imports after releasing the archive lock | Routine units, photo sources, pinned and expired chats, failed retention cleanup and retry |
 | H09 | Wait for committed tool writes on cancellation and retain the result. Report uncertainty when necessary | Cancellation before commitment and during a delayed service change |
 | H10 | Resolve Reply-To, recipients and subject before asking and bind approval to the prepared message | Simulated mailbox, explicit override, refusal and changed source |

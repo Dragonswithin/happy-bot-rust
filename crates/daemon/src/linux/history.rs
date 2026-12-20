@@ -404,6 +404,10 @@ impl Index {
             for active in self.active.values_mut() {
                 active.temporary = true;
             }
+            // Include unsaved revisions left in memory after a disk error.
+            for chat in self.memory.values_mut() {
+                chat.temporary = true;
+            }
         }
         let retention = Retention::new(days);
         for id in self.ids()? {
@@ -652,7 +656,7 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
                 found => found?,
             };
             chat.pinned = pin;
-            if s.settings().value.history_days > 0 {
+            if !chat.temporary && s.settings().value.history_days > 0 {
                 chat.save()?;
             }
             if let Some(c) = index.memory.get_mut(id) {
