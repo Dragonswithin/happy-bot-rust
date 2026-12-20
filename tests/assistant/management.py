@@ -56,6 +56,24 @@ def save(profile):
         operation="request", method="PUT", path="/settings", body={"settings": profile})))
 
 
+# Compare the CLI's effective default with an actual unqualified turn.
+profile = cli("settings")["settings"]
+original_auto = profile["auto_rank_models"]
+profile["active_model"] = "Demo"
+profile["model_order"] = ["Demo", "Extra"]
+profile["models"]["Extra"]["chat_router"] = True
+for auto, first in ((True, "Extra"), (False, "Demo")):
+    profile["auto_rank_models"] = auto
+    profile = save(profile)["settings"]
+    listing = cli("model", "list")
+    assert listing["configured_order"] == ["Demo", "Extra"], listing
+    events = run("ask", "--json", "--ephemeral", "Tell me the report number.").splitlines()
+    assert listing["active_model"] == listing["model_order"][0] == json.loads(events[0])["model"] == first
+profile["auto_rank_models"] = original_auto
+profile["models"]["Extra"]["chat_router"] = False
+save(profile)
+
+
 # Rehearse an unavailable service manager in this private session. Doctor
 # must distinguish missing unit files from the saved routine definition.
 manager = Path("bin/systemctl")

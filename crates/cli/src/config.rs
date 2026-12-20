@@ -141,10 +141,20 @@ fn model_add(c: &Client, name: &str, mut args: &[String]) -> Result<Value> {
 fn model(c: &Client, args: &[String]) -> Result<Value> {
     match args {
         [action] if action == "list" => {
-            let doc = settings(c)?;
-            Ok(
-                json!({"ok":true,"model_order":doc["model_order"],"active_model":doc["active_model"],"models":doc["models"]}),
-            )
+            let reply = get(c, "/settings")?;
+            let doc = &reply["settings"];
+            let order = reply["ranked_models"]
+                .as_array()
+                .or_else(|| doc["model_order"].as_array())
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            Ok(json!({
+                "ok":true,
+                "model_order":order,
+                "active_model":order.first().and_then(Value::as_str).unwrap_or_default(),
+                "configured_order":doc["model_order"],
+                "models":doc["models"]
+            }))
         }
         [action, url, rest @ ..] if action == "probe" => {
             let secret = match rest {
