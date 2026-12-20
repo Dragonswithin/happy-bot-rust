@@ -41,6 +41,10 @@ pub(super) struct Chat {
     events: Vec<Value>,
     #[serde(default)]
     pub context_usage: Value,
+    // A conversation that included a turn with retention off stays in
+    // memory even if the user later enables history for new conversations.
+    #[serde(skip)]
+    pub temporary: bool,
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
 }
@@ -106,6 +110,7 @@ impl Chat {
             messages: vec![],
             events: vec![],
             context_usage: Value::Null,
+            temporary: false,
             other: Default::default(),
         })
     }
@@ -238,6 +243,7 @@ struct Active {
     cancel: Arc<Notify>,
     discard: bool,
     ephemeral: bool,
+    temporary: bool,
     pin: Option<bool>,
 }
 // Search needs titles and timestamps. Keep only those fields for stored
@@ -274,7 +280,12 @@ impl Index {
         Chat::from_disk(id)
     }
     fn ids(&self) -> Result<BTreeSet<String>> {
-        let mut ids: BTreeSet<_> = self.memory.keys().cloned().collect();
+        let mut ids = self.stored_ids()?;
+        ids.extend(self.memory.keys().cloned());
+        Ok(ids)
+    }
+    fn stored_ids(&self) -> Result<BTreeSet<String>> {
+        let mut ids = BTreeSet::new();
         let dir = directory()?;
         if !dir.try_exists().map_err(|_| store::storage())? {
             return Ok(ids);
@@ -336,6 +347,11 @@ impl Index {
         Ok(items)
     }
     fn prune(&mut self, days: i64) -> Result<()> {
+        if days <= 0 {
+            for active in self.active.values_mut() {
+                active.temporary = true;
+            }
+        }
         let cutoff = store::now() - days as f64 * 86400.;
         for id in self.ids()? {
             if days > 0 && self.active.contains_key(&id) {
@@ -472,6 +488,7 @@ impl Archive {
                 cancel: cancel.clone(),
                 discard: false,
                 ephemeral,
+                temporary: false,
                 pin: None,
             },
         );
@@ -490,8 +507,9 @@ impl Archive {
             chat.pinned = pin;
         }
         chat.updated = store::now();
-        let save = if days > 0 { chat.save() } else { Ok(()) };
-        if days <= 0 || save.is_err() {
+        chat.temporary |= days <= 0 || active.temporary;
+        let save = if chat.temporary { Ok(()) } else { chat.save() };
+        if chat.temporary || save.is_err() {
             index.memory.insert(chat.id.clone(), chat);
         } else {
             index.memory.remove(&chat.id);

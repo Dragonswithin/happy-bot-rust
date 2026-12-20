@@ -711,3 +711,55 @@ fn the_third_identical_call_in_a_row_is_skipped() {
     );
     assert_eq!(events.last().unwrap()["stop"], "answered");
 }
+
+#[test]
+fn backups_read_only_saved_revisions_and_exclude_temporary_conversations() {
+    let (server, root, mut config) = mock();
+    config["history_days"] = json!(0);
+    let d = launch(root, config);
+    let turn = |id: &str, text: &str| {
+        let mut response = ask(&d, json!({"conversation_id":id,"message":text}));
+        let id = response.next().unwrap()["conversation_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (s, _) = request(&server);
+        answer(s, text);
+        let events: Vec<_> = response.collect();
+        assert_eq!(events.last().unwrap()["stop"], "answered");
+        (id, events)
+    };
+    let backup = || d.get("/export")["data"]["conversations"].take();
+    let (temporary, _) = turn("", "Temporary content");
+    assert_eq!(backup(), json!([]));
+    let dest = d.root.path().join("chosen.md");
+    d.post(
+        "/conversations/export",
+        json!({"path":dest,"id":temporary}),
+        200,
+    );
+    assert!(
+        fs::read_to_string(&dest)
+            .unwrap()
+            .contains("Temporary content")
+    );
+    let mut settings = d.get("/settings")["settings"].take();
+    settings["history_days"] = json!(30);
+    d.save(settings, 200);
+    turn(&temporary, "Still temporary");
+    assert_eq!(backup(), json!([]));
+    let (saved, _) = turn("", "Persisted");
+    let original = backup();
+    assert_eq!(original.as_array().unwrap().len(), 1);
+    assert_eq!(original[0]["id"], saved);
+    let dir = d.root.path().join("data/happy-bot/conversations");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let (_, events) = turn(&saved, "Unsaved after write failure");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|e| e["type"] == "notice" && e.to_string().contains("could not be saved"))
+    );
+    assert_eq!(backup(), original);
+}

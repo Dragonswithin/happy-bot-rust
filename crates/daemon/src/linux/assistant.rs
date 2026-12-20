@@ -297,6 +297,7 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     let request = message.clone();
     let (mut chat, cancel) =
         api::blocking(move || owner.archive.claim(&id, &request, ephemeral)).await?;
+    chat.temporary |= config.history_days <= 0;
     if let Some(workspace) = workspace {
         chat.workspace = workspace;
     }

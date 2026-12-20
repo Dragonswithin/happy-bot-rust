@@ -11,10 +11,18 @@ fn invalid() -> Fault {
 fn export(s: &Session) -> Result {
     let index = s.archive.lock()?;
     let mut conversations = vec![];
-    let settings = json!(s.settings().value);
+    let snapshot = s.settings();
+    let settings = json!(snapshot.value);
     let mut size = settings.to_string().len() + 4096;
-    for id in index.ids()? {
-        let chat = index.get(&id).map_err(|_| {
+    // The session view also contains temporary chats and unsaved revisions
+    // after a disk failure. A full backup includes only persisted versions.
+    let stored = if snapshot.value.history_days > 0 {
+        index.stored_ids()?
+    } else {
+        BTreeSet::new()
+    };
+    for id in stored {
+        let chat = Chat::from_disk(&id).map_err(|_| {
             Fault::failed("A conversation could not be read. The backup was not created.")
         })?;
         let value = json!(chat);
