@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared by the reference and rewrite smoke tests. Some distros put the Qt 5
 # runner first on PATH, so prefer explicitly versioned Qt 6 locations.
 find_qt_runner() {
