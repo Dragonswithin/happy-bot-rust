@@ -163,6 +163,7 @@ ResultsView {
         focusInput(true)
     }
     onAskRequested: text => ask(text)
+    onInputTextChanged: if (session?.messageError) session.messageError = ""
     function ask(text) {
         if (!text || session.busy || session.loadingChatId) return
         picker.reset()

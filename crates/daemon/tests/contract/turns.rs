@@ -85,6 +85,42 @@ pub(super) fn ask(d: &Daemon, args: Value) -> impl Iterator<Item = Value> + use<
         })
 }
 #[test]
+fn long_unicode_requests_are_complete_or_rejected_even_in_dry_runs() {
+    let (server, root, config) = mock();
+    let d = launch(root, config);
+    let allowed = format!("{}END", "🦀".repeat(19_997));
+    for dry in [false, true] {
+        let mut refused = ask(&d, json!({"message":format!("{allowed}!"),"dry_run":dry}));
+        let error = refused.next().unwrap();
+        assert_eq!(error["type"], "error");
+        assert!(error["message"].as_str().unwrap().contains("20,000"));
+        assert!(refused.next().is_none());
+        let stream = ask(&d, json!({"message":allowed,"dry_run":dry}));
+        let (peer, body) = request(&server);
+        let messages = body["messages"].as_array().unwrap();
+        assert!(
+            messages.last().unwrap()["content"]
+                .as_str()
+                .unwrap()
+                .starts_with(&allowed)
+        );
+        assert_eq!(
+            messages[0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Dry run:"),
+            dry
+        );
+        answer(peer, "OK");
+        assert_eq!(stream.last().unwrap()["stop"], "answered");
+    }
+    let history = d.get("/export")["data"]["conversations"].take();
+    assert_eq!(history.as_array().unwrap().len(), 2);
+    for chat in history.as_array().unwrap() {
+        assert_eq!(chat["messages"][0]["text"], allowed);
+    }
+}
+#[test]
 fn private_failure_requires_permission_before_hosted_handoff() {
     let (server, root, mut config) = mock();
     config["models"]["Hosted"] = json!({"model":"paid","provider":"openai_compatible",

@@ -26,9 +26,9 @@ use tokio::sync::mpsc;
 mod chain;
 mod cues;
 
-/// A request is cut to this many characters (`ask_stream.MAX_MESSAGE_CHARS`).
+/// Maximum Unicode scalar values in the trimmed user message.
 const MAX_MESSAGE_CHARS: usize = 20000;
-/// Put before a dry run's request; only look-up tools are offered.
+/// A dry run adds instructions for this turn without modifying the user's text.
 const DRY_RUN_PREFIX: &str = "Dry run: do not change anything (only look-up tools are available). Look up what you need, then list exactly the steps you would take for this request, one per line:\n";
 type Events = mpsc::Sender<Value>;
 async fn send(tx: &Events, event: &Value) -> Result<()> {
@@ -200,11 +200,15 @@ impl Turn {
             &self.files,
             &more,
         )?;
-        if !hint.is_empty()
-            && let Value::String(system) = &mut messages[0]["text"]
-        {
-            system.push_str("\n\n");
-            system.push_str(hint);
+        if let Value::String(system) = &mut messages[0]["text"] {
+            if self.dry {
+                system.push_str("\n\n");
+                system.push_str(DRY_RUN_PREFIX.trim_end());
+            }
+            if !hint.is_empty() {
+                system.push_str("\n\n");
+                system.push_str(hint);
+            }
         }
         if let Some(closing) = closing {
             messages.push(json!({"role":"user","text":closing}));
@@ -243,20 +247,14 @@ impl Turn {
 
 async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     let started = Instant::now();
-    let mut message = r
-        .arg("message")
-        .trim()
-        .chars()
-        .take(MAX_MESSAGE_CHARS)
-        .collect::<String>();
+    let message = r.arg("message").trim();
     if message.is_empty() {
         return Err(Fault::invalid("message is required"));
     }
-    if r.flag("dry_run") {
-        message = format!("{DRY_RUN_PREFIX}{message}")
-            .chars()
-            .take(MAX_MESSAGE_CHARS)
-            .collect();
+    if message.chars().nth(MAX_MESSAGE_CHARS).is_some() {
+        return Err(Fault::invalid(
+            "Messages can contain up to 20,000 characters. Shorten this message or split it into parts.",
+        ));
     }
     let snapshot = session.settings();
     let config = &snapshot.value;
@@ -308,7 +306,7 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     let owner = session.clone();
     let id = r.arg("conversation_id").to_owned();
     let ephemeral = r.flag("ephemeral");
-    let request = message.clone();
+    let request = message.to_owned();
     let (mut chat, claim) =
         api::blocking(move || owner.archive.claim(&id, &request, ephemeral)).await?;
     chat.temporary |= config.history_days <= 0;

@@ -190,6 +190,7 @@ Item {
     readonly property string stagingKey: chatParked ? "" : conversationId
     readonly property var staged: stagedByChat[stagingKey] || []
     property string attachmentError: ""
+    property string messageError: ""
     property int stageRevision: 0
     property bool checkingFiles: false
     property string sentDraft: ""
@@ -1104,12 +1105,24 @@ Item {
         session.refreshContextUsage();
     }
 
+    function messageFits(text) {
+        // Rust counts Unicode scalars. A supplementary character occupies
+        // two UTF-16 units in the composer.
+        return text.length <= 20000 || (text.length <= 40000
+            && text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, ".").length <= 20000)
+    }
+
     /** Sends one request to the assistant. Returns false if it was not sent. */
     function ask(message) {
         let text = (message || "").trim();
         if (!text || session.checkingFiles || session.incompatibleImage || session.busy || session.helpPending || session.loadingChatId) {
             return false;
         }
+        if (!messageFits(text)) {
+            session.messageError = Messages.i18n("Messages can contain up to 20,000 characters. Shorten this message or split it into parts.")
+            return false
+        }
+        session.messageError = ""
         session.sentFiles = session.staged.slice()
         session.sentKey = session.stagingKey
         session.sentDraft = text

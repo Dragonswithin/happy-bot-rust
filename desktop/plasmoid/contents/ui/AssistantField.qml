@@ -26,6 +26,9 @@ import org.kde.plasma.extras as PlasmaExtras
  */
 PlasmaExtras.SearchField {
     id: root
+    // The default limit is 32,767 UTF-16 units. Keep pasted drafts intact,
+    // including up to 20,000 supplementary characters, for validation.
+    maximumLength: 2147483647
     // Its buttons sit `buttonInset` inside the border, clear of its rounded outline, and the field is tall enough
     // for them to stay a fingertip (Look.touchTarget) there.
     readonly property int buttonInset: Math.max(2, Math.round(Kirigami.Units.smallSpacing * 0.75))

@@ -826,7 +826,7 @@ AssistantSurface {
                 Layout.column: 1
                 Layout.columnSpan: 3
                 Layout.fillWidth: true
-                visible: view.conversationVisible && hasContent
+                visible: !!view.session.messageError || (view.conversationVisible && hasContent)
                 session: view.session
             }
 

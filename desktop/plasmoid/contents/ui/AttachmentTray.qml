@@ -10,7 +10,7 @@ import org.kde.kirigami as Kirigami
 ColumnLayout {
     id: tray
     required property var session
-    readonly property bool hasContent: !!session.staged?.length || !!session.attachmentError || !!session.checkingFiles
+    readonly property bool hasContent: !!session.staged?.length || !!session.messageError || !!session.attachmentError || !!session.checkingFiles
 
     ListView {
         id: files
@@ -66,14 +66,17 @@ ColumnLayout {
             }
         }
     }
-    // Only an attachment error can be closed; "Checking…" and the vision note go away by themselves.
+    // The attachment check and vision note clear themselves.
     ClosableMessage {
         objectName: "attachmentMessage"
         Layout.fillWidth: true
         type: tray.session.checkingFiles ? Kirigami.MessageType.Information : Kirigami.MessageType.Warning
-        message: tray.session.attachmentError || (tray.session.incompatibleImage ? Messages.i18n("Choose a model with vision or remove the image.")
+        message: tray.session.messageError || tray.session.attachmentError || (tray.session.incompatibleImage ? Messages.i18n("Choose a model with vision or remove the image.")
             : tray.session.checkingFiles ? Messages.i18n("Checking attachments…") : "")
-        showCloseButton: !!tray.session.attachmentError
-        onDismissed: tray.session.attachmentError = ""
+        showCloseButton: !!tray.session.messageError || !!tray.session.attachmentError
+        onDismissed: {
+            if (tray.session.messageError) tray.session.messageError = ""
+            else tray.session.attachmentError = ""
+        }
     }
 }

@@ -148,6 +148,21 @@ Item {
             tryVerify(() => tasks.tasks[0].done && tasks.tasks[0].id === id)
             session.stopFinding()
         }
+        function test_messageLimitKeepsDraft() {
+            const allowed = "🦀".repeat(19999) + "!"
+            verify(session.messageFits(allowed))
+            const over = allowed + "?"
+            page.setInput(over)
+            page.ask(over)
+            compare(page.inputText.length, over.length)
+            verify(page.inputText === over)
+            compare(session.busy, false)
+            compare(session.entries.count, 0)
+            verify(session.messageError.includes("20,000"))
+            tryCompare(findChild(page, "attachmentMessage"), "visible", true)
+            page.setInput("shorter")
+            compare(session.messageError, "")
+        }
         function test_transcript() {
             page.ask("Hello from the window")
             tryCompare(session, "busy", false, 6000)
