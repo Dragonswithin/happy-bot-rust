@@ -74,6 +74,13 @@ Item {
             compare(setup.info.url, base)
             verify(setup.info.own_server)
             tryVerify(() => findChild(setup, "picturesOn").visible)
+            const original = setup.info
+            setup.info = Object.assign({}, original, {own_server:false, monthly_cap:10, spent:null})
+            const spending = findChild(setup, "pictureSpending")
+            tryVerify(() => spending.visible && spending.text.includes("unknown") && spending.text.includes("paused"))
+            setup.info = Object.assign({}, setup.info, {spent:0})
+            tryVerify(() => spending.text.includes("0.00") && !spending.text.includes("unknown"))
+            setup.info = original
             click(setup, "avoidText")
             tryCompare(wizard, "reported", "Saved.", 4000)
             // "Saved." can arrive before the page re-reads the setting.

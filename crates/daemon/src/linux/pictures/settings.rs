@@ -188,7 +188,12 @@ pub(super) fn view(c: &Config) -> Value {
         map.remove("api_key");
     }
     v["has_key"] = (!p.api_key.is_empty()).into();
-    v["spent"] = if p.enabled { making::month_cost(p) } else { 0. }.into();
+    v["spent"] = if p.enabled {
+        making::month_cost(p)
+    } else {
+        Some(0.)
+    }
+    .into();
     v
 }
 /// The saved section with the options in `body` that change only themselves.

@@ -217,11 +217,16 @@ ColumnLayout {
             text: Messages.i18n("Picture making is on, with %1.", setup.serviceName())
         }
         QQC2.Label {
+            objectName: "pictureSpending"
             visible: !setup.info?.own_server
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             opacity: 0.8
-            text: (setup.info?.monthly_cap || 0) > 0
+            text: setup.info?.spent === null
+                ? (setup.info?.monthly_cap || 0) > 0
+                    ? Messages.i18n("This month’s spending is unknown. Picture generation is paused until Happy Bot can check your limit.")
+                    : Messages.i18n("This month’s spending is unknown.")
+                : (setup.info?.monthly_cap || 0) > 0
                 ? Messages.i18n("This month: %1 of your %2 limit.", Number(setup.info?.spent || 0).toFixed(2), Number(setup.info.monthly_cap).toFixed(2))
                 : Messages.i18n("This month: %1 (no limit set).", Number(setup.info?.spent || 0).toFixed(2))
         }

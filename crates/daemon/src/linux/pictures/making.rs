@@ -65,10 +65,8 @@ pub(super) fn ledger_name(p: &Pictures) -> String {
     };
     format!("pictures:{}:{model}", p.service)
 }
-pub(super) fn month_cost(p: &Pictures) -> f64 {
-    platform::monthly_costs()
-        .cost(&ledger_name(p))
-        .unwrap_or_default()
+pub(super) fn month_cost(p: &Pictures) -> Option<f64> {
+    platform::monthly_costs().cost(&ledger_name(p))
 }
 /// Why the family-safe word check refuses `prompt`, or "" when it may be drawn.
 pub(super) fn refusal(prompt: &str) -> String {
@@ -243,11 +241,15 @@ pub(super) async fn generate(
     }
     let inputs = edit.iter().map(|i| input(i)).collect::<Result<Vec<_>>>()?;
     let cap = p.monthly_cap;
-    if cap > 0. && month_cost(p) >= cap {
-        return Err(Fault::invalid(format!(
-            "Pictures from this service reached this month's spending limit ({cap:.2}). Raise the limit in the setup wizard's Image generation step, or wait for next month."
-        )));
-    }
+    accounting::check_limit(&ledger_name(p), cap).map_err(|error| {
+        if error.code == "budget" {
+            Fault::invalid(format!(
+                "Pictures from this service reached this month's spending limit ({cap:.2}). Raise the limit in the setup wizard's Image generation step, or wait for next month."
+            ))
+        } else {
+            error
+        }
+    })?;
     let made = services::make(p, &worded(p, &prompt, lettering), dims, &inputs).await?;
     let (p, size, edited) = (p.clone(), size.to_owned(), !inputs.is_empty());
     let days = c.history_days.min(s.settings().value.history_days);

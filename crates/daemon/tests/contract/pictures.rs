@@ -398,6 +398,36 @@ fn other_services_limits_and_local_only() {
     );
     drop(d);
 
+    // Unknown spending on this service blocks it, unrelated records do not.
+    let d = launch(config.clone(), |root| {
+        let ledger = json!({month.clone():{"pictures:openai:default":{"cost":"unknown"}}});
+        fs::write(root.join("data/happy-bot/spend.json"), ledger.to_string()).unwrap();
+    });
+    assert!(slow_get(&d, "/pictures")["spent"].is_null());
+    d.post(
+        "/pictures/make",
+        json!({"prompt":"a fox","as_written":true}),
+        200,
+    );
+    let unknown = finished(&d, "/pictures/make");
+    assert!(
+        unknown["error"]
+            .as_str()
+            .unwrap()
+            .contains("spending ledger"),
+        "{unknown}"
+    );
+    let path = d.root.path().join("data/happy-bot/spend.json");
+    fs::write(
+        &path,
+        json!({month:{"other":{"cost":"unknown"}}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(slow_get(&d, "/pictures")["spent"], 0.);
+    fs::write(&path, "{}").unwrap();
+    assert_eq!(slow_get(&d, "/pictures")["spent"], 0.);
+    drop(d);
+
     // Local Only turns an online service off, and the tool is no longer offered.
     let mut local = config;
     local["agent"] = json!({"local_only":true});
