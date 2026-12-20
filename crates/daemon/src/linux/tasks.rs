@@ -7,7 +7,7 @@ use super::{
     platform::{self, DesktopPlatform},
     reminders, store,
 };
-use chrono::{Days, Local, Months, NaiveDate, NaiveTime};
+use chrono::{DateTime, Days, Local, Months, NaiveDate, NaiveTime, Utc};
 use happy_bot_core::schema::Config;
 use regex::Regex;
 use serde::Serialize;
@@ -252,16 +252,32 @@ impl Task {
             self.due = Local::now().date_naive().to_string();
             self.defaulted = true;
         }
-        if !self.reminder.is_empty()
-            && (self.due.is_empty()
-                || self.reminder.len() != 5
-                || NaiveTime::parse_from_str(&self.reminder, "%H:%M").is_err())
-        {
-            return Err(Fault::invalid(
-                "A reminder needs a due date and a local time in HH:MM format.",
-            ));
-        }
         Ok(())
+    }
+    pub(super) fn reminder_time(&self) -> Result<Option<DateTime<Utc>>> {
+        if self.reminder.is_empty() {
+            return Ok(None);
+        }
+        let title = self.text.chars().take(80).collect::<String>();
+        let invalid = || {
+            Fault::invalid(format!(
+                "The reminder for “{title}” needs a due date and a local time in HH:MM format."
+            ))
+        };
+        let day = date(&self.due).map_err(|_| invalid())?;
+        let time = NaiveTime::parse_from_str(&self.reminder, "%H:%M")
+            .ok()
+            .filter(|_| self.reminder.len() == 5)
+            .ok_or_else(invalid)?;
+        // A repeated wall-clock time fires once, on its first occurrence,
+        // consistent with standalone reminders.
+        let instant = reminders::first_instant(day.and_time(time)).ok_or_else(|| {
+            Fault::invalid(format!(
+                "The local time {} {} does not exist. Choose another reminder time for “{title}”.",
+                self.due, self.reminder
+            ))
+        })?;
+        Ok(Some(instant.with_timezone(&Utc)))
     }
     fn successor(&mut self, tasks: &[Task], lines: &mut Vec<String>) -> Result<()> {
         let start = date(&self.due)?;
@@ -272,6 +288,7 @@ impl Task {
         next.successor.clear();
         next.done = false;
         next.due = due.to_string();
+        next.reminder_time()?;
         lines.push(next.line(""));
         for old in tasks.iter().filter(|t| t.parent == self.id) {
             let mut child = old.clone();
@@ -284,6 +301,7 @@ impl Task {
                     .ok_or_else(|| Fault::invalid("The new subtask date is out of range."))?;
                 child.due = date(&day.to_string())?.to_string();
             }
+            child.reminder_time()?;
             lines.push(child.line(""))
         }
         Ok(())
@@ -372,6 +390,9 @@ fn update(lines: &mut Vec<String>, tasks: &[Task], action: &str, a: &Value) -> R
         }
         _ => return Err(Fault::invalid("Unknown task action.")),
     }
+    if action != "complete" {
+        task.reminder_time()?;
+    }
     if action == "create" {
         lines.push(task.line(""))
     } else {
@@ -426,9 +447,7 @@ impl Sheet {
 }
 fn sync(items: &[Task]) -> String {
     reminders::sync_tasks(items)
-        .err()
-        .map(|e| format!("Task reminder scheduling: {}", e.message))
-        .unwrap_or_default()
+        .unwrap_or_else(|e| format!("Task reminder scheduling: {}", e.message))
 }
 pub(super) fn route(s: &Session, r: &Input) -> Result {
     let _lock = documents::EDIT.lock().map_err(|_| store::storage())?;
@@ -455,7 +474,7 @@ pub(super) fn scheduled(s: &Session, id: &str, stamp: &str) -> Result<Option<Str
         .find(|t| t.id == id && !t.done && format!("{} {}", t.due, t.reminder) == stamp);
     Ok(wanted.map(|t| t.text))
 }
-pub(super) fn resync(s: &Session) -> Result<()> {
+pub(super) fn resync(s: &Session) -> Result<String> {
     let _lock = documents::EDIT.lock().map_err(|_| store::storage())?;
     let sheet = Sheet::open(&s.settings().value, false)?;
     reminders::sync_tasks(&parse(&sheet.lines))

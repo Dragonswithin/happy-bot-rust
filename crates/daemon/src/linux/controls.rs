@@ -107,7 +107,10 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
             let msg = super::documents::restore(&entry)?;
             undo::mark(&entry["id"])?;
             if tool.ends_with("_todo") {
-                super::tasks::resync(s)?
+                let warning = super::tasks::resync(s).unwrap_or_else(|e| e.message);
+                if !warning.is_empty() {
+                    return Ok(format!("{msg}\n{warning}"));
+                }
             }
             return Ok(msg);
         }

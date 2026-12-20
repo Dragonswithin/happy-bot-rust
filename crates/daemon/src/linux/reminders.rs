@@ -43,6 +43,15 @@ fn save(items: &[Item]) -> Result<()> {
     CHANGED.notify_one();
     Ok(())
 }
+/// Fire once at the earlier instant when the wall clock repeats. Compare
+/// instants explicitly as zone rules can produce the two offsets in either order.
+pub(super) fn first_instant(local: NaiveDateTime) -> Option<DateTime<Local>> {
+    match Local.from_local_datetime(&local) {
+        chrono::LocalResult::None => None,
+        chrono::LocalResult::Single(t) => Some(t),
+        chrono::LocalResult::Ambiguous(a, b) => Some(a.min(b)),
+    }
+}
 fn when(a: &Value, now: DateTime<Local>) -> Result<DateTime<Utc>> {
     let invalid = || {
         Fault::invalid("Give one local time (YYYY-MM-DD HH:MM or HH:MM) or a number of minutes.")
@@ -73,9 +82,7 @@ fn when(a: &Value, now: DateTime<Local>) -> Result<DateTime<Utc>> {
     } else {
         NaiveDateTime::parse_from_str(&text, "%Y-%m-%d %H:%M").map_err(|_| invalid())?
     };
-    let time = Local
-        .from_local_datetime(&local)
-        .earliest()
+    let time = first_instant(local)
         .ok_or_else(|| Fault::invalid("That local time does not exist. Choose another time."))?;
     if time <= now {
         return Err(Fault::invalid("Choose a future time."));
@@ -155,7 +162,7 @@ pub(super) fn route(r: &Input) -> Result {
         json!({"ok":true,"reminders":read()?.iter().filter(|i|i.task.is_none()).map(|i|json!({"id":i.id,"when":local(i,"%Y-%m-%d %H:%M"),"text":i.text,"kind":i.kind})).collect::<Vec<_>>()}),
     )
 }
-pub(super) fn sync_tasks(tasks: &[super::tasks::Task]) -> Result<()> {
+pub(super) fn sync_tasks(tasks: &[super::tasks::Task]) -> Result<String> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
     let current = read()?;
     let mut queue: Vec<_> = current
@@ -164,13 +171,17 @@ pub(super) fn sync_tasks(tasks: &[super::tasks::Task]) -> Result<()> {
         .cloned()
         .collect();
     let now = Utc::now();
-    for t in tasks.iter().filter(|v| !v.done && !v.reminder.is_empty()) {
+    let mut warnings = Vec::new();
+    for t in tasks.iter().filter(|v| !v.done) {
+        let when = match t.reminder_time() {
+            Ok(Some(when)) => when,
+            Ok(None) => continue,
+            Err(problem) => {
+                warnings.push(problem.message);
+                continue;
+            }
+        };
         let stamp = format!("{} {}", t.due, t.reminder);
-        let local = NaiveDateTime::parse_from_str(&stamp, "%Y-%m-%d %H:%M")
-            .ok()
-            .and_then(|d| Local.from_local_datetime(&d).earliest())
-            .ok_or_else(|| Fault::invalid("A task reminder needs a valid date and time."))?;
-        let when = local.with_timezone(&Utc);
         let task = Some((t.id.clone(), stamp));
         if when > now || current.iter().any(|v| v.task == task) {
             queue.push(Item {
@@ -186,7 +197,7 @@ pub(super) fn sync_tasks(tasks: &[super::tasks::Task]) -> Result<()> {
     if queue != current {
         save(&queue)?
     }
-    Ok(())
+    Ok(warnings.join("\n"))
 }
 fn scheduled() -> Result<Vec<Item>> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;

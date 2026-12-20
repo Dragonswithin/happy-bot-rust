@@ -570,6 +570,69 @@ fn reminder_cancel_restart_delivery_and_sound_preview() {
 }
 
 #[test]
+fn task_times_validate_dst_before_commit_and_skip_only_bad_legacy_reminders() {
+    let root = make_root();
+    let path = root.path().join("checklist.md");
+    let queue = root.path().join("data/happy-bot/reminders.json");
+    fs::write(
+        root.path().join("config/happy-bot/config.json"),
+        json!({"personal":{"todo_file":path}}).to_string(),
+    )
+    .unwrap();
+    let mut cmd = command(root.path(), "0");
+    cmd.env("TZ", "America/Los_Angeles");
+    let d = Daemon::start_command(root, cmd);
+    let invalid = d.post(
+        "/tasks",
+        json!({"action":"create","text":"Spring gap","due":"2096-03-11","reminder":"02:30"}),
+        400,
+    );
+    assert!(
+        invalid["error"]
+            .as_str()
+            .unwrap()
+            .contains("does not exist"),
+        "{invalid}"
+    );
+    assert!(!path.exists());
+    let repeat = d.post("/tasks",json!({"action":"create","text":"Daily","due":"2096-03-10","reminder":"02:30","repeat":"daily"}),200);
+    let original = fs::read(&path).unwrap();
+    d.post(
+        "/tasks",
+        json!({"action":"complete","id":repeat["task"]["id"]}),
+        400,
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    d.post(
+        "/tasks",
+        json!({"action":"edit","id":repeat["task"]["id"],"reminder":"03:30"}),
+        200,
+    );
+    d.post(
+        "/tasks",
+        json!({"action":"complete","id":repeat["task"]["id"]}),
+        200,
+    );
+    let mut contents = fs::read_to_string(&path).unwrap();
+    contents.push_str(
+        "- [ ] Old gap (due 2096-03-11) <!-- happy-bot-task {\"reminder\":\"02:30\"} -->\n",
+    );
+    fs::write(&path, contents).unwrap();
+    let autumn = d.post(
+        "/tasks",
+        json!({"action":"create","text":"Fall back","due":"2096-11-04","reminder":"01:30"}),
+        200,
+    );
+    assert!(
+        autumn["warning"].as_str().unwrap().contains("Old gap"),
+        "{autumn}"
+    );
+    let saved: Value = serde_json::from_slice(&fs::read(&queue).unwrap()).unwrap();
+    assert_eq!(saved.as_array().unwrap().len(), 2, "{saved}");
+    assert_eq!(saved[0]["when"], "2096-03-11T10:30:00Z");
+    assert_eq!(saved[1]["when"], "2096-11-04T08:30:00Z");
+}
+#[test]
 fn tasks_repeat_reminders_and_undo_are_bound_to_actual_content() {
     let (server, root, mut c) = mock();
     let file = root.path().join("personal").join("My tasks.md");
