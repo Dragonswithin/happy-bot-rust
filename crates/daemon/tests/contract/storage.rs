@@ -237,3 +237,67 @@ fn feature_stores_move_before_the_next_start() {
     // Conversations still open through the trusted link.
     assert_eq!(next.get("/conversations")["ok"], true);
 }
+
+#[test]
+fn concurrent_feature_choices_survive_restart() {
+    let mut d = launch(make_root(), json!({}));
+    let drive = d.root.path().join("drive");
+    fs::create_dir(&drive).unwrap();
+    let choices = ["history", "voices", "search", "speech"];
+    let barrier = std::sync::Barrier::new(choices.len());
+    thread::scope(|scope| {
+        let (d, drive, barrier) = (&d, &drive, &barrier);
+        for kind in &choices {
+            scope.spawn(move || {
+                barrier.wait();
+                d.post("/storage", json!({"kind":kind,"folder":drive}), 200);
+            });
+        }
+    });
+    d.stop();
+    let next = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    for kind in choices {
+        assert_eq!(
+            next.get(&format!("/storage?kind={kind}"))["folder"],
+            json!(drive)
+        );
+    }
+    assert_eq!(next.get("/conversations")["ok"], true);
+}
+
+#[test]
+fn bad_records_and_partial_initialization_leave_existing_choices_intact() {
+    let mut d = launch(make_root(), json!({}));
+    let drive = d.root.path().join("drive");
+    d.post("/storage", json!({"kind":"history","folder":drive}), 200);
+    let state = d
+        .root
+        .path()
+        .join("config/happy-bot/feature-locations.json");
+    let original = fs::read(&state).unwrap();
+    for bad in [r#"{"history":"bad"}"#, "{", "[]"] {
+        fs::write(&state, bad).unwrap();
+        d.post("/storage", json!({"kind":"voices","folder":drive}), 422);
+        assert_eq!(fs::read_to_string(&state).unwrap(), bad);
+        assert!(!d.root.path().join("data/happy-bot/voices").is_symlink());
+    }
+    fs::write(&state, &original).unwrap();
+    let folder = drive.join(format!("HappyBotData-{}/speech", nix::unistd::getuid()));
+    fs::create_dir(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::create_dir(folder.join("wake")).unwrap();
+    d.post("/storage", json!({"kind":"speech","folder":drive}), 400);
+    assert!(!folder.join("whisper").exists());
+    assert!(folder.join("wake").is_dir());
+    let alias = d.root.path().join("data/happy-bot/features/whisper");
+    assert!(!alias.is_symlink());
+    assert_eq!(fs::read(&state).unwrap(), original);
+    fs::remove_dir(folder.join("wake")).unwrap();
+    fs::create_dir(&alias).unwrap();
+    fs::write(alias.join("keep"), "unmoved").unwrap();
+    d.stop();
+    let next = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    assert!(!alias.is_symlink());
+    assert_eq!(next.get("/conversations")["ok"], true);
+    assert!(next.get("/storage?kind=speech")["scheduled"].is_null());
+}

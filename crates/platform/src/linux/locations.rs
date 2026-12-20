@@ -18,6 +18,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub const STATE_LIMIT: u64 = 1024 * 1024;
 pub const DIRECTORIES: &[(&str, &[&str])] = &[
     ("history", &["conversations"]),
     ("generated", &["pictures"]),
@@ -100,7 +101,7 @@ pub fn valid_link(kind: &str, alias: &Path) -> bool {
     if !known(kind) || !anchors(kind).iter().any(|p| p == alias) {
         return false;
     }
-    let Ok(raw) = happy_bot_core::read_regular(&state_file(), 1024 * 1024) else {
+    let Ok(raw) = happy_bot_core::read_regular(&state_file(), STATE_LIMIT) else {
         return false;
     };
     let Ok(data) = serde_json::from_slice::<Value>(&raw) else {
@@ -113,8 +114,11 @@ pub fn valid_link(kind: &str, alias: &Path) -> bool {
         return false;
     };
     let dest = target(folder, kind, alias);
-    fs::read_link(alias).is_ok_and(|link| link == dest)
-        && dest.canonicalize().is_ok_and(|v| v == dest)
+    fs::read_link(alias).is_ok_and(|link| link == dest) && valid_target(&dest)
+}
+/// Apply the reader's exact destination checks before publishing a moved store.
+pub fn valid_target(dest: &Path) -> bool {
+    dest.canonicalize().is_ok_and(|v| v == dest)
         && dest
             .symlink_metadata()
             .is_ok_and(|m| m.is_dir() && m.uid() == uid() && m.mode() & 0o077 == 0)

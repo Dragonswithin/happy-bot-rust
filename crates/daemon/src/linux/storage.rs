@@ -413,5 +413,7 @@ pub(super) async fn route(s: Arc<Session>, r: &Input) -> Result {
 /// Apply feature moves scheduled for this start. Runs before any store opens
 /// and never fails the start: problems are saved for the storage screen.
 pub(super) fn before_start(c: &Config) {
-    features::apply(c)
+    if let Err(e) = features::apply(c) {
+        eprintln!("Could not apply storage choices. {}", e.message);
+    }
 }

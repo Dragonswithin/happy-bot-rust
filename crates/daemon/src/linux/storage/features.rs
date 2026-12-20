@@ -28,6 +28,7 @@ use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, symlink},
     process::Command,
+    sync::Mutex,
 };
 
 const STAGING: &str = ".happy-bot-move-";
@@ -35,17 +36,47 @@ const STAGING: &str = ".happy-bot-move-";
 fn fail(message: impl Into<String>) -> Fault {
     Fault::invalid(message)
 }
-fn records() -> serde_json::Map<String, Value> {
-    match store::json(&state_file(), json!({})) {
-        Ok(Value::Object(map)) => map
-            .into_iter()
-            .filter(|(k, v)| locations::known(k) && v.is_object())
-            .collect(),
-        _ => Default::default(),
-    }
+// A single daemon owns this file. Atomic replacement protects readers but
+// the complete read/initialize/save transaction must also exclude other writers.
+static LOCATIONS: Mutex<()> = Mutex::new(());
+type Records = serde_json::Map<String, Value>;
+
+fn unreadable() -> Fault {
+    Fault::new(
+        "storage",
+        "Cannot read feature-locations.json. Check its permissions or restore it from a backup before changing storage. The original file has been kept.",
+    )
 }
-fn save(records: &serde_json::Map<String, Value>) -> Result<()> {
-    store::save(&state_file(), &Value::Object(records.clone()))
+fn records() -> Result<Records> {
+    let Some(bytes) =
+        store::bytes(&state_file(), locations::STATE_LIMIT).map_err(|_| unreadable())?
+    else {
+        return Ok(Records::new());
+    };
+    let records: Records = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
+    // Preserve unknown kinds from other versions. Never try to move them.
+    for (_, entry) in records.iter().filter(|(k, _)| locations::known(k)) {
+        let fields = entry.as_object().ok_or_else(unreadable)?;
+        for key in ["folder", "pending"] {
+            if let Some(value) = fields.get(key) {
+                let path = value.as_str().ok_or_else(unreadable)?;
+                if !path.is_empty() && !Path::new(path).is_absolute() {
+                    return Err(unreadable());
+                }
+            }
+        }
+        if fields.contains_key("pending") && !entry["filesystem"].is_string() {
+            return Err(unreadable());
+        }
+    }
+    Ok(records)
+}
+fn save(records: &Records) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(records).map_err(|_| store::storage())?;
+    if bytes.len() as u64 > locations::STATE_LIMIT {
+        return Err(store::storage());
+    }
+    store::replace(&state_file(), &bytes)
 }
 fn identity(dir: &Path) -> String {
     drives::mount(&existing(dir).canonicalize().unwrap_or_default()).identity()
@@ -58,7 +89,10 @@ fn fresh(kind: &str, paths: &[PathBuf]) -> bool {
 }
 
 pub(super) fn describe(kind: &str) -> Result {
-    let saved = records();
+    let saved = {
+        let _guard = LOCATIONS.lock().map_err(|_| store::storage())?;
+        records()?
+    };
     let entry = saved.get(kind).cloned().unwrap_or_else(|| json!({}));
     let paths = anchors(kind);
     let files = originals(kind);
@@ -120,34 +154,47 @@ fn destination_parent(folder: &str, kind: &str) -> Result<PathBuf> {
         kind,
     )
 }
-fn initialize(kind: &str, value: &str, paths: &[PathBuf]) -> Result<bool> {
+fn initialize(kind: &str, value: &str, paths: &[PathBuf], saved: &Records) -> Result<()> {
     destination_parent(value, kind)?;
-    if paths
-        .iter()
-        .any(|p| target(value, kind, p).symlink_metadata().is_ok())
-    {
-        return Err(fail(
-            "A feature folder already exists there. Choose an empty destination.",
-        ));
-    }
-    for path in paths {
-        store::mkdir(path.parent().unwrap_or(path)).map_err(|_| store::storage())?;
-        let dest = target(value, kind, path);
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&dest)
-            .map_err(|_| store::storage())?;
-        if symlink(&dest, path).is_err() {
-            let _ = fs::remove_dir(&dest);
-            return Ok(false);
+    let mut created = Vec::new();
+    let result =
+        (|| {
+            for path in paths {
+                store::mkdir(path.parent().ok_or_else(store::storage)?)
+                    .map_err(|_| store::storage())?;
+                let dest = target(value, kind, path);
+                fs::DirBuilder::new().mode(0o700).create(&dest).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    fail("A feature folder already exists there. Choose an empty destination.")
+                } else {
+                    store::storage()
+                }
+            })?;
+                if !locations::valid_target(&dest) || symlink(&dest, path).is_err() {
+                    let _ = fs::remove_dir(&dest);
+                    return Err(fail(
+                        "Could not create the feature folder. Check the location and try again.",
+                    ));
+                }
+                created.push((path, dest));
+            }
+            save(saved)
+        })();
+    if result.is_err() {
+        for (path, dest) in created.into_iter().rev() {
+            // Never unlink a replacement or recursively delete data.
+            if fs::read_link(path).is_ok_and(|link| link == dest) && fs::remove_file(path).is_ok() {
+                let _ = fs::remove_dir(dest);
+            }
         }
     }
-    Ok(true)
+    result
 }
 
 /// `POST /storage` for a feature kind. `value` is canonical (or empty).
 pub(super) fn schedule(kind: &str, value: &str) -> Result {
-    let mut saved = records();
+    let _guard = LOCATIONS.lock().map_err(|_| store::storage())?;
+    let mut saved = records()?;
     let entry = saved.entry(kind.to_owned()).or_insert_with(|| json!({}));
     if entry["folder"].as_str().unwrap_or_default() == value {
         if let Some(map) = entry.as_object_mut() {
@@ -168,15 +215,15 @@ pub(super) fn schedule(kind: &str, value: &str) -> Result {
     let first = !value.is_empty()
         && entry.get("pending").is_some()
         && entry["folder"].as_str().unwrap_or_default().is_empty();
-    save(&saved)?;
     let paths = anchors(kind);
-    if first && fresh(kind, &paths) && initialize(kind, value, &paths)? {
+    if first && fresh(kind, &paths) {
         saved.insert(kind.to_owned(), json!({"folder":value}));
-        save(&saved)?;
+        initialize(kind, value, &paths, &saved)?;
         return Ok(
             json!({"state":"done","message":"New files will be saved in the selected location."}),
         );
     }
+    save(&saved)?;
     Ok(json!({"state":"done","message":"Storage choice saved."}))
 }
 
@@ -456,12 +503,14 @@ fn apply_one(c: &Config, kind: &str, entry: &Value) -> Result<String> {
 
 /// Apply every scheduled feature move. Never fails: a kind that cannot move
 /// keeps its store and records why.
-pub(super) fn apply(c: &Config) {
-    let mut saved = records();
-    if !saved.values().any(|e| e.get("pending").is_some()) {
-        return;
-    }
-    let kinds: Vec<String> = saved.keys().cloned().collect();
+pub(super) fn apply(c: &Config) -> Result<()> {
+    let _guard = LOCATIONS.lock().map_err(|_| store::storage())?;
+    let mut saved = records()?;
+    let kinds: Vec<String> = saved
+        .keys()
+        .filter(|k| locations::known(k))
+        .cloned()
+        .collect();
     for kind in kinds {
         let entry = saved[&kind].clone();
         if entry.get("pending").is_none() {
@@ -473,6 +522,7 @@ pub(super) fn apply(c: &Config) {
             }
             Err(e) => saved[&kind]["error"] = e.message.into(),
         }
-        let _ = save(&saved);
+        save(&saved)?;
     }
+    Ok(())
 }
