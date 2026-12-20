@@ -56,6 +56,10 @@ jobs:
       - run: cargo build --release --workspace --locked
       - run: PROFILE=release desktop/build.sh -DCMAKE_REQUIRE_FIND_PACKAGE_KWayland=ON
       - run: scripts/package.sh dist
+      - name: Verify the packaged commit
+        run: |
+          commit=$(tar -xOzf dist/*.tar.gz --wildcards '*/release.txt' | sed -n 's/^commit=//p')
+          test "$commit" = "$(git rev-parse --short=12 "$GITHUB_SHA")"
       - run: tests/install.sh dist/*.tar.gz
       - uses: actions/upload-artifact@v4
         with:
@@ -63,7 +67,7 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
   publish:
-    if: success() && startsWith(github.ref, 'refs/tags/v')
+    if: success() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [verify, archive]
     runs-on: ubuntu-latest
     permissions:

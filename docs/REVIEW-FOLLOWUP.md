@@ -62,7 +62,7 @@ and M21. Each row describes the outcome and an additional check where applicable
 | T01 | Share profile and calendar setup with visual checks. Reject unhealthy daemons and unexpected status or shape changes | Three profiles, 62 GETs each, and negative checks for a broken comparison |
 | T02 | Inject public lookup fixtures only in the test harness | Optimized tests in a namespace with loopback only |
 | T03 | Give the copy-mode fixture an explicit starting mode | Workspace tests under umasks 022 and 077 |
-| T04 | Require checks for the exact tag commit and successful rehearsal of each delivered archive | Workflow dependency assertions, deliberate test failure and local archive exercises |
+| T04 | Publish only pushed tags after checks for that commit and successful rehearsal of each archive | Workflow dependency assertions, deliberate test failure, mismatched manifests and local archive exercises |
 | Q01 | Apply changes from the latest accepted profile outside the write and archive locks | Settings writes, imports, routine edits and retry after manager failure |
 | Q02 | Use the typed settings defaults as the single source | Missing file, empty object, partial legacy profiles and reference fixtures |
 | Q03 | Separate setup and tuning steps and use typed DAV and search result conversions | Local engine, calendar and title search tests |

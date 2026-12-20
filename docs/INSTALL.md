@@ -100,9 +100,10 @@ A release archive holds one build for one distribution family, made by
 [`scripts/package.sh`](../scripts/package.sh). The Qt window and the Plasma widget's
 plugin link the distribution's own Qt, so take the archive named for your distribution
 (Arch and its derivatives, Fedora, or Debian 13). The [release workflow](../.github/workflows/release.yml)
-builds them in containers of those distributions. Publication for a `v*` tag requires
-the checks for that commit, including network-isolated optimized tests and a
-successful install, rollback and removal rehearsal for each archive. Unpack the
+builds them in containers of those distributions. Manual runs produce artifacts only.
+Publication requires a pushed `v*` tag, checks for that commit, matching archive
+manifests, network-isolated optimized tests and a successful install, rollback
+and removal rehearsal for each archive. Unpack the
 matching archive and run its installer as your desktop user in a Wayland login.
 
 ```sh
