@@ -27,6 +27,30 @@ TestCase {
         compare(chosen.signalArguments[0][0].id, first.id)
         compare(results.queued, "")
     }
+    function test_enterAfterQuickCorrection() {
+        client.fileHits = [first, second]
+        client.searching = false
+        results.query = "taxi"
+        results.edited("taxi")
+        results.query = "tax"
+        results.edited("tax")
+        results.accept("tax")
+        compare(chosen.count, 1)
+        compare(chosen.signalArguments[0][0].id, first.id)
+        compare(results.queued, "")
+        wait(250)
+        compare(client.searching, false)
+        compare(chosen.count, 1)
+    }
+    function test_enterAfterTrailingSpace() {
+        client.fileHits = [first, second]
+        client.searching = false
+        results.edited("tax ")
+        results.accept("tax ")
+        compare(chosen.count, 1)
+        compare(chosen.signalArguments[0][0].id, first.id)
+        compare(results.queued, "")
+    }
     function test_preserveSelectionAcrossSources() {
         client.fileHits = [first, second]
         results.move(1)

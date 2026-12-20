@@ -67,10 +67,14 @@ Item {
         selected = explicitAsk || next < 0 ? "" : identity(session.hits[next])
     }
     function accept(text) {
+        text = text.trim()
         if (!active || text !== query) return
+        delay.stop()
+        queued = ""
         if (explicitAsk && text) { ask(text); return }
-        if (text && (delay.running || session.searching || session.searchedText !== text)) {
-            delay.stop()
+        // A quick correction can return to a completed query before the
+        // timer fires. No new searchingChanged signal will arrive for it.
+        if (text && (session.searching || session.searchedText !== text)) {
             queued = text
             if (session.searchedText !== text) session.search(text)
             return
