@@ -2,6 +2,7 @@
 // endpoint discovery, credentials, transport, validation and activation.
 #include <QClipboard>
 #include <QDir>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QGuiApplication>
@@ -14,6 +15,11 @@
 #include <QUrl>
 #include <QWindow>
 #include <qqml.h>
+#ifdef Q_OS_LINUX
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 #ifdef HAPPY_BOT_KWAYLAND
 #include <KWayland/Client/surface.h>
 #endif
@@ -147,6 +153,61 @@ public:
     }
 };
 
+// The installer takes the exclusive side of the same lock as daemon turns.
+// Only the open file description matters. No draft data leaves the UI.
+class UpdateGuard : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool needed READ needed WRITE setNeeded NOTIFY neededChanged)
+    Q_PROPERTY(bool blocked READ blocked NOTIFY blockedChanged)
+    QFile lock;
+    QTimer retry;
+    bool requested = false;
+
+    void refresh() {
+#ifdef Q_OS_LINUX
+        if (!requested && !blocked()) {
+            lock.close();
+            return;
+        }
+        if (!lock.isOpen()) {
+            const QString dir = qEnvironmentVariable("XDG_RUNTIME_DIR");
+            if (!QDir::isAbsolutePath(dir))
+                return;
+            const auto path = QFile::encodeName(dir + QStringLiteral("/happy-bot-rust-update.lock"));
+            const int fd = ::open(path.constData(), O_CLOEXEC | O_NOFOLLOW | O_WRONLY | O_CREAT | O_APPEND, 0600);
+            if (fd < 0 || !lock.open(fd, QIODevice::Append, QFileDevice::AutoCloseHandle)) {
+                if (fd >= 0) ::close(fd);
+                qWarning("Could not open the Happy Bot update lock");
+                return;
+            }
+        }
+        const bool wasBlocked = blocked();
+        if (::flock(lock.handle(), LOCK_SH | LOCK_NB) == 0) {
+            retry.stop();
+            if (!requested) lock.close();
+        } else {
+            // A switch is already under way. Keep a newly opened composer
+            // disabled until the new daemon or the restored one is ready.
+            retry.start(250);
+        }
+        if (blocked() != wasBlocked) emit blockedChanged();
+#endif
+    }
+public:
+    UpdateGuard() { connect(&retry, &QTimer::timeout, this, &UpdateGuard::refresh); }
+    bool needed() const { return requested; }
+    bool blocked() const { return retry.isActive(); }
+    void setNeeded(bool value) {
+        if (requested == value) return;
+        requested = value;
+        refresh();
+        emit neededChanged();
+    }
+signals:
+    void neededChanged();
+    void blockedChanged();
+};
+
 class Locations : public QObject {
     Q_OBJECT
     Q_PROPERTY(QUrl home READ home CONSTANT)
@@ -169,6 +230,7 @@ class ClientPlugin : public QQmlExtensionPlugin {
 public:
     void registerTypes(const char *uri) override {
         qmlRegisterType<Request>(uri, 1, 0, "Request");
+        qmlRegisterType<UpdateGuard>(uri, 1, 0, "UpdateGuard");
         qmlRegisterSingletonType<Locations>(uri, 1, 0, "Locations",
             [](QQmlEngine *, QJSEngine *) -> QObject * { return new Locations; });
         qmlRegisterType<Presentation>(uri, 1, 0, "Presentation");

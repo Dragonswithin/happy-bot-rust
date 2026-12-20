@@ -97,8 +97,25 @@ case $2 in
 esac
 SH
 chmod +x "$HOME/.local/bin/systemctl"
+# The app, panel and active turns take this lock. Neither an update nor
+# rollback can replace the service or the previous release under an editor.
+(
+    exec 7>>"$XDG_RUNTIME_DIR/happy-bot-rust-update.lock"
+    flock -s 7
+    for mode in --from-build --rollback; do
+        if "$installer" "$mode" 2>/tmp/error; then exit 1; fi
+        grep -q 'Update deferred' /tmp/error
+        [[ ! -e /tmp/restarts && $(readlink "$store/current") == "$first" ]]
+        [[ $(readlink "$store/previous") == "$second" ]]
+    done
+    if "$installer" --from-build --no-start 2>/tmp/error; then exit 1; fi
+    grep -q 'installed daemon is running' /tmp/error
+)
+# Simulate a daemon upgrade from a release without login markers.
+rm -f "$XDG_RUNTIME_DIR/happy-bot/login-routines-ran"
 if "$installer" --from-build 2>/tmp/error; then exit 1; fi
 grep -q 'previous Rust build is running again' /tmp/error
+[[ $(stat -c %a "$XDG_RUNTIME_DIR/happy-bot/login-routines-ran") == 600 ]]
 [[ $(cat /tmp/restarts) == "$(printf '%s\n%s' "$second" "$first")" ]]
 [[ $(readlink "$store/current") == "$first" && $(readlink "$store/previous") == "$second" ]]
 cp "/build/desktop/share/applications/$id.desktop" desktop/share/applications/

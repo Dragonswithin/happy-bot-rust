@@ -11,6 +11,14 @@ ResultsView {
     property bool shown: visible && !!Window.window?.visible
     property bool opening: false
     readonly property bool settingsVisible: settings.item?.visible ?? false
+    // A parked chat or a hidden task editor can still have unsent work.
+    // Protect a visible page from before the first keystroke.
+    readonly property bool holdsUpdate: shown || settingsVisible || firstRunWizardOpen
+        || inputText.length > 0 || hasPageDraft || helpVisible || fixVisible
+        || session.busy || session.listening || session.checkingFiles
+        || Object.keys(session.chatDrafts).length > 0 || Object.keys(session.stagedByChat).length > 0
+    readonly property Bridge.UpdateGuard updateGuard: Bridge.UpdateGuard { needed: page.holdsUpdate }
+    enabled: !updateGuard.blocked
     readonly property alias settingsWindow: settings.item
     readonly property bool explicitAsk: picker.explicitAsk
     selectedIndex: picker.index

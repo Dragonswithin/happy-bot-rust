@@ -46,6 +46,7 @@ ColumnLayout {
     property var editing: []
     property bool asWritten: false
     readonly property bool working: job.state === "working"
+    readonly property bool hasDraft: words.text.length > 0 || editing.length > 0
     readonly property var styles: [
         {id: "", label: Messages.i18n("No particular style")},
         {id: "a photograph", label: Messages.i18n("Photo")},

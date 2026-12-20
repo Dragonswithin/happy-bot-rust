@@ -8,6 +8,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import "messages.js" as Messages
 import "barInput.js" as BarInput
+import "HappyBot/Bridge" as Bridge
 
 PlasmoidItem {
     id: root
@@ -25,6 +26,9 @@ PlasmoidItem {
     readonly property string barText: barMode && fullRepresentationItem ? fullRepresentationItem.text.trim() : ""
     property bool wantsInput: false
     property bool barFocused: false
+    readonly property Bridge.UpdateGuard barGuard: Bridge.UpdateGuard {
+        needed: root.wantsInput || root.barFocused || root.barText.length > 0
+    }
 
     // As the original: the mascot's current pose (images/tray, desktop/tray-poses.py), or without the
     // mascot the microphone while recording.
@@ -125,6 +129,7 @@ PlasmoidItem {
 
     fullRepresentation: PanelBar {
         id: panelBar
+        enabled: !root.barGuard.blocked
         nativeLook: !session.ui.robot_mascot
         accent: root.assistantAccent
         robotStyle: root.robotStyle

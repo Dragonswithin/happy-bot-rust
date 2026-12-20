@@ -56,6 +56,16 @@ the graphical login. No root service is installed. The installer checks the exec
 and process ID against the status reply. Reinstalling a healthy unchanged build leaves
 the daemon running. A new daemon loses the previous session's in-memory recents.
 
+An update or rollback waits for an idle session. If it says the update is
+deferred, finish active turns and background jobs, save or clear unsent work
+in the app and the panel, close the editors, then retry. Drafts stay in the
+window. The installer checks a shared lock and reads no draft content.
+Temporary chats and picture previews last only for the current daemon session.
+Save anything you want to keep before a restart. When upgrading a running
+build that predates these checks, verify that all work is saved first and add
+`--legacy-idle` to the install command. This flag cannot override a busy lock.
+Use `--no-start` only for a separate staging home and runtime.
+
 In a Plasma Wayland session, the installer adds a missing field beside a recognized
 launcher. An existing field stays where the user placed it. The installer also places
 `krunner/dbusplugins/happy-bot.desktop` under the XDG data directory, refusing a

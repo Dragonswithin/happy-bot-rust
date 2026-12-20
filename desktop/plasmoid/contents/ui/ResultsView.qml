@@ -111,6 +111,7 @@ AssistantSurface {
     readonly property string assistantIcon: Look.assistantIcon(useRobotMascot, robotStyle)
     property bool fieldAtBottom: false
     readonly property alias inputText: field.text
+    readonly property bool hasPageDraft: !!tasksPage.draft || picturesPage.hasDraft
     property int selectedIndex: -1
     property int widthInGridUnits: 30
     property int heightInGridUnits: 26

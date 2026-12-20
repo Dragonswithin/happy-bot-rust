@@ -1,5 +1,6 @@
 """Request KWin's stacking information over the fixture bus without a journal."""
 from contextlib import ExitStack, contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -97,6 +98,16 @@ def check(label, expected, settings):
     raise AssertionError(f"{label} expected layer {expected}, saw {rows}")
 
 
+def update_possible():
+    path = Path(os.environ["XDG_RUNTIME_DIR"]) / "happy-bot-rust-update.lock"
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+
+
 with ExitStack() as stack:
     observer = Observer(dbus.service.BusName(NAME, bus), "/")
     os.environ["WAYLAND_DISPLAY"] = "hb-layer"
@@ -109,8 +120,11 @@ with ExitStack() as stack:
     check("start", 3, False)
     # Allow the initial dock animation to finish before we open the window.
     time.sleep(1)
+    wait_for(update_possible)
     subprocess.run([build / "happy-bot", "app", "settings"], check=True, stdout=subprocess.DEVNULL)
     check("settings-open", 1, True)
+    assert not update_possible(), "an update would close an open editor"
     snapshot(close=True)
     check("settings-closed", 3, False)
+    wait_for(update_possible)
     print("PASS floating Happy Bot changes layer on a resting surface")

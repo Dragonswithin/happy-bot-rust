@@ -16,6 +16,7 @@ config=${XDG_CONFIG_HOME:-$HOME/.config}
 service=$config/systemd/user/$unit
 mode=build
 start=1
+legacy_idle=0
 
 fail() { echo "happy-bot install: $*" >&2; exit 1; }
 if [[ " $* " == *" --uninstall "* ]]; then
@@ -30,7 +31,8 @@ for arg in "$@"; do
             mode=${arg#--}
             ;;
         --no-start) start=0 ;;
-        *) fail 'Usage: scripts/install.sh [--from-build | --rollback] [--no-start] | --uninstall [--purge] [--dry-run]' ;;
+        --legacy-idle) legacy_idle=1 ;;
+        *) fail 'Usage: scripts/install.sh [--from-build | --rollback] [--no-start] [--legacy-idle] | --uninstall [--purge] [--dry-run]' ;;
     esac
 done
 if [[ -f "$root/release.txt" && -d "$root/app" ]]; then
@@ -164,6 +166,58 @@ for file in bin/happy-bot bin/happy-bot-daemon bin/happy-bot-app libexec/happy-b
     [[ -x "$store/$next/$file" ]] || fail "Build cannot run $file"
 done
 
+# Hold this through both the service restart and the panel/app handoff.
+# Daemon writes, active turns and UI editors have the shared side. No draft
+# text is read by the installer or written to the lock file.
+old_ui=
+preflight() {
+    local runtime=${XDG_RUNTIME_DIR:-} pid health lock
+    [[ -n "$current" && "$current" != "$next" ]] || return 0
+    if ((!start)); then
+        if [[ -n "$runtime" && -f "$runtime/happy-bot/daemon.json" ]]; then
+            pid=$(jq -er '.pid | numbers' "$runtime/happy-bot/daemon.json") ||
+                fail 'Cannot check this runtime. Use a separate staging home and runtime.'
+            if [[ /proc/$pid/exe -ef "$store/$current/bin/happy-bot-daemon" ]]; then
+                fail 'Use --no-start only in a staging home. The installed daemon is running.'
+            fi
+        fi
+        return 0
+    fi
+    [[ "$runtime" == /* && -d "$runtime" && -O "$runtime" ]] || fail 'Cannot check this desktop session.'
+    lock=$runtime/happy-bot-rust-update.lock
+    [[ ! -L $lock && ( ! -e $lock || ( -f $lock && -O $lock ) ) ]] || fail 'Unrecognized update lock.'
+    exec 8>>"$lock"
+    flock -n 8 || fail 'Update deferred. Finish active requests, save drafts and close Happy Bot editors first.'
+    if [[ -r "$runtime/happy-bot-rust-ui.lock" ]]; then
+        pid=$(head -n 1 -- "$runtime/happy-bot-rust-ui.lock")
+        if [[ $pid =~ ^[1-9][0-9]*$ && -e /proc/$pid/exe ]]; then
+            [[ /proc/$pid/exe -ef "$store/$current/libexec/happy-bot-ui" ]] ||
+                fail 'Another Happy Bot window is running. Close it before switching builds.'
+            old_ui=$pid
+        fi
+    fi
+    pid=$(systemctl --user show "$unit" -p MainPID --value) || fail 'Cannot check the running service.'
+    if [[ $pid =~ ^[1-9][0-9]*$ ]]; then
+        [[ /proc/$pid/exe -ef "$store/$current/bin/happy-bot-daemon" ]] ||
+            fail 'The running session belongs to a different build.'
+        health=$(env -u HAPPY_BOT_DAEMON_URL "$store/$current/bin/happy-bot" status) ||
+            fail 'Cannot check the running session for work in progress.'
+        jq -e --argjson pid "$pid" '.pid == $pid and .status == "idle" and
+            (.active_turns // 0) == 0 and .pending_work != true' <<<"$health" >/dev/null ||
+            fail 'Update deferred. Wait for Happy Bot to finish its current work.'
+    elif [[ "$pid" != 0 ]]; then
+        fail 'Cannot identify the running session.'
+    fi
+    if (( !legacy_idle )) && { [[ -n $old_ui ]] || [[ $pid != 0 ]]; } &&
+        ! grep -q 'Bridge.UpdateGuard' "$store/$current/$package/contents/ui/AssistantPage.qml"; then
+        fail 'This older build cannot report unsaved work. Finish all turns and drafts before retrying with --legacy-idle.'
+    fi
+    # A changed build in the same login must not replay login routines.
+    local marker=$runtime/happy-bot/login-routines-ran
+    if [[ $pid != 0 && ! -e $marker ]]; then (set -C; : > "$marker"); fi
+}
+preflight
+
 switch_release() {
     local release=$1 tmp
     mkdir -p "$(dirname "$service")"
@@ -191,15 +245,18 @@ session_ready() {
     local pid
     pid=$(systemctl --user show "$unit" -p MainPID --value) || return 1
     [[ "$pid" =~ ^[1-9][0-9]*$ && /proc/$pid/exe -ef "$store/current/bin/happy-bot-daemon" ]] &&
-        "$prefix/bin/happy-bot" status 2>/dev/null |
-            jq -e --argjson pid "$pid" '.pid == $pid and .status == "idle"' >/dev/null
+        env -u HAPPY_BOT_DAEMON_URL "$prefix/bin/happy-bot" status 2>/dev/null |
+            jq -e --argjson pid "$pid" '.pid == $pid and (.status == "idle" or .status == "busy")' >/dev/null
 }
 start_session() {
     local n
     systemctl --user daemon-reload || return 1
     systemctl --user enable "$unit" || return 1
     # Rechecking an unchanged release should preserve the session's recent files.
-    if [[ "$current" == "$next" ]] && session_ready; then return 0; fi
+    if [[ "$current" == "$next" ]]; then
+        if session_ready; then return 0; fi
+        [[ $(systemctl --user show "$unit" -p MainPID --value) == 0 ]] || return 1
+    fi
     systemctl --user restart "$unit" || return 1
     for ((n=0; n<100; ++n)); do
         if session_ready; then return 0; fi
@@ -228,14 +285,11 @@ fi
 # install so its tray icon and floating Happy Bot are there, on the new release.
 # It gets its own transient user unit, so this shell does not own it.
 start_app() {
-    local lock=${XDG_RUNTIME_DIR:-}/happy-bot-rust-ui.lock pid n
-    if [[ -n ${XDG_RUNTIME_DIR:-} && -r $lock ]]; then
-        pid=$(head -n 1 -- "$lock")
-        if [[ "$pid" =~ ^[1-9][0-9]*$ && $(readlink "/proc/$pid/exe" 2>/dev/null) == */libexec/happy-bot-ui ]]; then
-            [[ "$current" == "$next" ]] && return 0
-            kill "$pid" 2>/dev/null || true
-            for ((n=0; n<50; ++n)); do [[ -e /proc/$pid ]] || break; sleep .1; done
-        fi
+    local n
+    if [[ -n "$old_ui" && /proc/$old_ui/exe -ef "$store/$current/libexec/happy-bot-ui" ]]; then
+        kill "$old_ui" 2>/dev/null || true
+        for ((n=0; n<50; ++n)); do [[ -e /proc/$old_ui/exe ]] || break; sleep .1; done
+        [[ ! -e /proc/$old_ui/exe ]] || return 1
     fi
     systemd-run --user --collect --quiet --unit="app-$id-ui-$(date +%s%N)" \
         "$prefix/bin/happy-bot" app start
