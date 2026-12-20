@@ -302,6 +302,9 @@ async fn serve() -> Result<()> {
     // as long as the data needs, so this read has no time limit.
     let pending = config.clone();
     tokio::task::spawn_blocking(move || {
+        if undo::recover().is_err() {
+            eprintln!("Some undo snapshots could not be checked.");
+        }
         if let Ok(profile) = preferences::Profile::load(&pending, &platform::home()) {
             storage::before_start(&profile.read().value)
         }

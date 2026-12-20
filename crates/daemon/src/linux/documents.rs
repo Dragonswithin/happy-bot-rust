@@ -6,6 +6,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
     fs,
     io::Write,
     os::unix::fs::{MetadataExt, PermissionsExt},
@@ -14,7 +15,7 @@ use std::{
 };
 pub(super) static EDIT: Mutex<()> = Mutex::new(());
 pub(super) const LIMIT: u64 = 16 * 1024 * 1024;
-const BACKUP_LIMIT: u64 = 5000000;
+pub(super) const BACKUP_LIMIT: u64 = 5000000;
 fn changed() -> Fault {
     Fault::new(
         "conflict",
@@ -59,7 +60,7 @@ pub(super) fn read(path: &Path) -> Result<Option<Vec<u8>>> {
 fn backups() -> PathBuf {
     platform::runtime_root().join("document-undo")
 }
-pub(super) fn clear_backups() -> Result<()> {
+pub(super) fn prune_backups(keep: &HashSet<&str>) -> Result<()> {
     let dir = backups();
     if !dir.exists() {
         return Ok(());
@@ -69,7 +70,10 @@ pub(super) fn clear_backups() -> Result<()> {
     }
     for item in fs::read_dir(dir).map_err(|_| store::storage())? {
         let item = item.map_err(|_| store::storage())?;
-        if item.file_name().to_str().is_some_and(backup_name)
+        if item
+            .file_name()
+            .to_str()
+            .is_some_and(|name| backup_name(name) && !keep.contains(name))
             && item.file_type().is_ok_and(|t| t.is_file())
         {
             fs::remove_file(item.path()).map_err(|_| store::storage())?;
@@ -79,6 +83,15 @@ pub(super) fn clear_backups() -> Result<()> {
 }
 fn backup_name(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+pub(super) fn discard_backup(token: &str) {
+    if backup_name(token)
+        && !backups().is_symlink()
+        && let Err(e) = fs::remove_file(backups().join(token))
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("Could not reclaim an old document backup.");
+    }
 }
 pub(super) fn commit(
     path: &Path,
@@ -148,7 +161,7 @@ pub(super) fn commit(
     };
     if let Err(e) = save() {
         if let Some(token) = backup {
-            let _ = fs::remove_file(backups().join(token));
+            discard_backup(&token);
         }
         return Err(e);
     }
@@ -158,7 +171,19 @@ pub(super) fn commit(
         } else {
             "file_created"
         };
-        undo::record(kind,summary,json!({"tool":tool,"path":path,"before":before.map(store::hash),"after":store::hash(after),"backup":backup})).map_err(|_|Fault::failed("Saved the document, but could not record undo. Review the file before making more changes."))?;
+        let details = json!({
+            "tool":tool, "path":path,
+            "before":before.map(store::hash), "after":store::hash(after),
+            "backup":backup, "backup_bytes":before.map(<[u8]>::len)
+        });
+        if undo::record(kind, summary, details).is_err() {
+            if let Some(token) = backup {
+                discard_backup(&token);
+            }
+            return Err(Fault::failed(
+                "Saved the document, but could not record undo. Review the file before making more changes.",
+            ));
+        }
     }
     Ok(())
 }
@@ -187,7 +212,7 @@ pub(super) fn restore(entry: &Value) -> Result<String> {
                 return Err(changed());
             }
             commit(&path, Some(&now), &old, None)?;
-            let _ = fs::remove_file(backups().join(token));
+            discard_backup(token);
         }
         _ => return Err(changed()),
     }

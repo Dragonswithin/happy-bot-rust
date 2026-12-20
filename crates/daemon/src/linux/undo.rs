@@ -1,12 +1,14 @@
 //! Private, bounded journal shared by direct and assistant changes.
 use super::{
     api::{Fault, Result},
-    platform, store,
+    documents, platform, store,
 };
 use serde_json::{Value, json};
-use std::{path::PathBuf, sync::Mutex};
+use std::{collections::HashSet, path::PathBuf, sync::Mutex};
 
 static LOCK: Mutex<()> = Mutex::new(());
+const MAX_ENTRIES: usize = 200;
+const MAX_SNAPSHOTS: u64 = 64 * 1024 * 1024;
 fn path() -> PathBuf {
     platform::runtime_root().join("undo.jsonl")
 }
@@ -19,30 +21,79 @@ fn read() -> Result<Vec<Value>> {
         .map(|line| serde_json::from_slice(line).map_err(|_| store::storage()))
         .collect()
 }
+fn backup(entry: &Value) -> Option<&str> {
+    entry["data"]["backup"].as_str()
+}
+
+fn retained(entries: &[Value]) -> usize {
+    let mut available = MAX_SNAPSHOTS;
+    for (index, entry) in entries.iter().enumerate().rev().take(MAX_ENTRIES) {
+        if entry["undone"] == true || backup(entry).is_none() {
+            continue;
+        }
+        // Journals from previous releases did not store the size.
+        let size = entry["data"]["backup_bytes"]
+            .as_u64()
+            .unwrap_or(documents::BACKUP_LIMIT);
+        let Some(rest) = available.checked_sub(size) else {
+            return index + 1;
+        };
+        available = rest;
+    }
+    entries.len().saturating_sub(MAX_ENTRIES)
+}
 fn write(entries: &[Value]) -> Result<()> {
+    let (expired, keep) = entries.split_at(retained(entries));
     let mut bytes = Vec::new();
-    for item in entries.iter().skip(entries.len().saturating_sub(200)) {
+    for item in keep {
         serde_json::to_writer(&mut bytes, item).map_err(|_| store::storage())?;
         bytes.push(b'\n');
     }
     if bytes.len() > 8 * 1024 * 1024 {
         return Err(store::storage());
     }
-    store::replace(&path(), &bytes)
+    store::replace(&path(), &bytes)?;
+    if !expired.is_empty() {
+        let live: HashSet<_> = keep.iter().filter_map(backup).collect();
+        for token in expired.iter().filter_map(backup) {
+            if !live.contains(token) {
+                documents::discard_backup(token);
+            }
+        }
+    }
+    Ok(())
 }
 pub(super) fn record(kind: &str, summary: &str, data: Value) -> Result<()> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
     let mut entries = read()?;
-    entries.push(json!({"id":&store::random_id()?[..12],"time":chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string(),"kind":kind,"summary":summary,"data":data,"undone":false}));
+    entries.push(json!({
+        "id": &store::random_id()?[..12],
+        "time": chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string(),
+        "kind":kind, "summary":summary, "data":data, "undone":false
+    }));
     write(&entries)
 }
+/// Run once with the session lock held, before accepting edits. This also
+/// reclaims snapshots left by older releases and interrupted commits.
+pub(super) fn recover() -> Result<()> {
+    let entries = read()?;
+    if retained(&entries) > 0 {
+        write(&entries)?;
+    }
+    let live = entries[retained(&entries)..]
+        .iter()
+        .filter(|e| e["undone"] != true)
+        .filter_map(backup)
+        .collect();
+    documents::prune_backups(&live)
+}
 pub(super) fn clear() -> Result<()> {
+    let _edit = documents::EDIT.lock().map_err(|_| store::storage())?;
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
-    super::documents::clear_backups()?;
     if path().exists() {
         std::fs::remove_file(path()).map_err(|_| store::storage())?
     }
-    Ok(())
+    documents::prune_backups(&HashSet::new())
 }
 pub(super) fn recent(limit: usize) -> Result<Vec<Value>> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
@@ -52,7 +103,9 @@ pub(super) fn recent(limit: usize) -> Result<Vec<Value>> {
         .filter(|e| e["undone"] == false)
         .take(limit)
         .map(|mut e| {
-            e.as_object_mut().unwrap().remove("data");
+            if let Some(object) = e.as_object_mut() {
+                object.remove("data");
+            }
             e
         })
         .collect())
@@ -73,4 +126,19 @@ pub(super) fn mark(id: &Value) -> Result<()> {
         write(&entries)?
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn byte_limit_can_evict_earlier_than_entry_limit() {
+        let mut records = vec![json!({"data":{"backup":"legacy"}}); 14];
+        assert_eq!(retained(&records), 1);
+        records[1]["undone"] = true.into();
+        assert_eq!(retained(&records), 0);
+        records[1]["undone"] = false.into();
+        records[1]["data"]["backup_bytes"] = json!(1024);
+        assert_eq!(retained(&records), 0);
+    }
 }

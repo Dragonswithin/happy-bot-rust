@@ -604,6 +604,49 @@ fn tasks_repeat_reminders_and_undo_are_bound_to_actual_content() {
 }
 
 #[test]
+fn undo_snapshots_follow_the_journal_and_survive_eviction() {
+    let (server, root, mut config) = mock();
+    let file = root.path().join("tasks.md");
+    config["personal"] = json!({"todo_file":file});
+    let d = launch(root, config);
+    let runtime = d.root.path().join("runtime/happy-bot");
+    let backups = runtime.join("document-undo");
+    let journal = runtime.join("undo.jsonl");
+    let add = json!({"action":"create","text":"Buy milk"});
+    for _ in 0..5 {
+        d.post("/tasks", add.clone(), 200);
+    }
+    let before = fs::read(&file).unwrap();
+    d.post("/tasks", add.clone(), 200);
+    let after = fs::read(&file).unwrap();
+    for _ in 0..199 {
+        d.post("/tasks", add.clone(), 200);
+    }
+    let log = fs::read_to_string(&journal).unwrap();
+    assert_eq!(log.lines().count(), 200);
+    assert_eq!(fs::read_dir(&backups).unwrap().count(), 200);
+    let entry: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+    fs::write(&file, after).unwrap();
+    let mut stream = ask(&d, json!({"message":"Undo the specified change"}));
+    let (mut s, _) = request(&server);
+    tool(&mut s, "undo_change", json!({"id":entry["id"]}));
+    let event = stream.find(|e| e["type"] == "approval_required").unwrap();
+    d.post(
+        "/approve",
+        json!({"id":event["id"],"decision":"allow"}),
+        200,
+    );
+    let (response, _) = request(&server);
+    answer(response, "Undone");
+    assert_eq!(stream.last().unwrap()["actions"][0]["outcome"], "done");
+    assert_eq!(fs::read(&file).unwrap(), before);
+    assert_eq!(fs::read_dir(&backups).unwrap().count(), 199);
+    fs::write(&journal, "unreadable journal").unwrap();
+    d.post("/tasks", add, 422);
+    assert_eq!(fs::read_dir(&backups).unwrap().count(), 199);
+}
+
+#[test]
 fn private_stores_and_links_are_not_task_files() {
     let (_, root, mut c) = mock();
     let file = root.path().join("other.md");
