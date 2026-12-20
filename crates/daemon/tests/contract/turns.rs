@@ -478,6 +478,36 @@ esac"#,
 }
 
 #[test]
+fn a_failed_notification_does_not_block_the_next_alarm_or_spin() {
+    let root = make_root();
+    utility(
+        &root,
+        "notify-send",
+        r#"echo "$*" >> notify
+case "$*" in *FailMe*) exit 1;; esac"#,
+    );
+    let path = root.path().join("data/happy-bot/reminders.json");
+    let queue = json!([
+        {"id":"one","kind":"reminder","text":"FailMe","when":"2020-01-01T04:00:00Z"},
+        {"id":"two","kind":"alarm","text":"Later alarm","when":"2020-01-01T04:01:00Z"}
+    ]);
+    fs::write(path, queue.to_string()).unwrap();
+    let d = Daemon::start(root);
+    let start = Instant::now();
+    loop {
+        let items = d.get("/reminders")["reminders"].take();
+        if items.as_array().unwrap().len() == 1 {
+            assert_eq!(items[0]["id"], "one");
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(4), "{items}");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let log = fs::read_to_string(d.root.path().join("notify")).unwrap();
+    assert_eq!(log.matches("FailMe").count(), 1, "{log}");
+    assert_eq!(log.matches("Later alarm").count(), 1, "{log}");
+}
+#[test]
 fn reminder_cancel_restart_delivery_and_sound_preview() {
     let (_, root, mut c) = mock();
     c["ui"] = json!({"event_sounds":{"alarm":{"enabled":true,"theme":"rivet"},"open":{"enabled":false,"theme":"rivet"}}});

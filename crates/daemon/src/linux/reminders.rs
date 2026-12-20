@@ -9,8 +9,10 @@ use chrono::{DateTime, Duration, Local, NaiveDateTime, NaiveTime, TimeZone, Utc}
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::{Duration as Delay, Instant},
 };
 use tokio::sync::Notify;
 
@@ -186,14 +188,14 @@ pub(super) fn sync_tasks(tasks: &[super::tasks::Task]) -> Result<()> {
     }
     Ok(())
 }
-fn next() -> Result<Option<Item>> {
+fn scheduled() -> Result<Vec<Item>> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
-    Ok(read()?.into_iter().next())
+    read()
 }
-fn finish(id: &str) -> Result<()> {
+fn finish(item: &Item) -> Result<()> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
     let mut queue = read()?;
-    queue.retain(|e| e.id != id);
+    queue.retain(|e| e != item);
     save(&queue)
 }
 pub(super) async fn deliver(s: &Session, kind: &str, text: &str) -> Result<()> {
@@ -217,33 +219,78 @@ pub(super) async fn deliver(s: &Session, kind: &str, text: &str) -> Result<()> {
     sounds::cue(&s.settings().value.ui, kind).await;
     Ok(())
 }
+struct Retry {
+    at: Instant,
+    // If writing the queue failed, retry only removal, never the notification.
+    delivered: bool,
+}
+
+async fn announce(s: &Arc<Session>, item: &Item) -> Result<()> {
+    let text = if let Some((id, stamp)) = item.task.clone() {
+        let session = s.clone();
+        let Some(text) =
+            super::api::blocking(move || super::tasks::scheduled(&session, &id, &stamp)).await?
+        else {
+            // The task no longer needs this reminder.
+            return Ok(());
+        };
+        text
+    } else {
+        item.text.clone()
+    };
+    deliver(s, &item.kind, &text).await
+}
+
 pub(super) async fn watch(s: Arc<Session>) {
+    const RETRY: Delay = Delay::from_secs(60);
+    let mut retries = HashMap::<String, Retry>::new();
     loop {
-        let next = tokio::task::spawn_blocking(next).await;
-        let mut wait = 60;
-        if let Ok(Ok(Some(item))) = next {
-            let remaining = (item.when - Utc::now()).num_milliseconds();
-            if remaining <= 0 {
-                let message = if let Some((id, stamp)) = item.task {
-                    let session = s.clone();
-                    super::api::blocking(move || super::tasks::scheduled(&session, &id, &stamp))
-                        .await
-                } else {
-                    Ok(Some(item.text))
-                };
-                let delivered = match message {
-                    Ok(Some(text)) => deliver(&s, &item.kind, &text).await.is_ok(),
-                    Ok(None) => true,
-                    Err(_) => false,
-                };
-                if delivered && finish(&item.id).is_ok() {
+        let mut wait = RETRY;
+        if let Ok(Ok(queue)) = tokio::task::spawn_blocking(scheduled).await {
+            let now = Instant::now();
+            let mut selected = None;
+            for item in queue {
+                if let Some(retry) = retries.get(&item.id).filter(|retry| retry.at > now) {
+                    wait = wait.min(retry.at - now);
                     continue;
                 }
-            } else {
-                wait = (remaining as u64).div_ceil(1000).min(60)
+                // The queue is sorted. The first future item bounds our sleep.
+                if let Ok(delay) = (item.when - Utc::now()).to_std()
+                    && !delay.is_zero()
+                {
+                    wait = wait.min(delay);
+                    break;
+                }
+                selected = Some(item);
+                break;
             }
+            if let Some(item) = selected {
+                let id = item.id.clone();
+                let delivered = retries.remove(&id).is_some_and(|r| r.delivered)
+                    || announce(&s, &item).await.is_ok();
+                if !delivered
+                    || !matches!(
+                        tokio::task::spawn_blocking(move || finish(&item)).await,
+                        Ok(Ok(()))
+                    )
+                {
+                    retries.insert(
+                        id,
+                        Retry {
+                            at: Instant::now() + RETRY,
+                            delivered,
+                        },
+                    );
+                }
+                // Re-read after delivery. An independent due alarm can run immediately.
+                continue;
+            }
+            retries.retain(|_, retry| retry.at > now);
         }
-        tokio::select! {_=CHANGED.notified()=>(),_=tokio::time::sleep(std::time::Duration::from_secs(wait))=>()}
+        tokio::select! {
+            _ = CHANGED.notified() => (),
+            _ = tokio::time::sleep(wait) => (),
+        }
     }
 }
 #[cfg(test)]
