@@ -64,6 +64,7 @@ mod store;
 mod system;
 mod system_tools;
 mod tasks;
+mod terminal;
 mod tools;
 mod typing;
 mod undo;

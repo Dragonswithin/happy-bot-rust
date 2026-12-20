@@ -190,6 +190,7 @@ pub(super) fn assess(ws: &str, name: &str, args: &Value) -> Result<Assessment> {
     }
     if name == "run_in_terminal" {
         terminal_privileges(line)?;
+        crate::linux::terminal::check_helpers()?;
     }
     let cwd = dir.to_string_lossy();
     Ok(if let Some(reason) = shell_risk::danger(line, &cwd) {

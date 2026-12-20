@@ -20,11 +20,48 @@ fn result(stream: &mut impl Iterator<Item = Value>) -> Value {
 }
 
 #[test]
+fn missing_terminal_recorder_is_reported_before_approval() {
+    let (server, root, mut config) = mock();
+    config["approval_policy"] = json!("changes");
+    config["agent"] = json!({"terminal":"konsole"});
+    symlink("/usr/bin/bash", root.path().join("bin/bash")).unwrap();
+    let d = launch(root, config);
+    let mut stream = ask(&d, json!({"message":"Make a marker in the terminal"}));
+    call(
+        &server,
+        "run_in_terminal",
+        json!({"command":"touch marker.txt","working_directory":d.root.path()}),
+    );
+    let event = stream
+        .find(|e| {
+            matches!(
+                e["type"].as_str(),
+                Some("approval_required" | "tool_result")
+            )
+        })
+        .unwrap();
+    assert_eq!(event["type"], "tool_result", "{event}");
+    assert_eq!(event["ok"], false);
+    assert!(
+        event["text"].as_str().unwrap().contains("script"),
+        "{event}"
+    );
+    assert!(!d.root.path().join("marker.txt").exists());
+    let (peer, _) = request(&server);
+    answer(peer, "The recorder is unavailable.");
+    stream.last();
+}
+
+#[test]
 fn commands_are_classified_run_isolated_and_declinable() {
     let (server, root, mut config) = mock();
     config["approval_policy"] = json!("changes");
     config["agent"] = json!({"terminal":"konsole"});
     for program in ["bash", "script"] {
+        assert!(
+            Path::new(&format!("/usr/bin/{program}")).is_file(),
+            "This test needs /usr/bin/{program} (Bash and util-linux script)."
+        );
         std::os::unix::fs::symlink(
             format!("/usr/bin/{program}"),
             root.path().join("bin").join(program),

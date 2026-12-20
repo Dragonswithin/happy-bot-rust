@@ -118,6 +118,7 @@ fn start_install(s: &Session, r: &Input) -> Result {
             "Happy Bot cannot install that suite; use its download page",
         ));
     }
+    super::terminal::check_helpers()?;
     let work = s
         .jobs
         .start("office", &[], json!({"suite":id,"error":""}))

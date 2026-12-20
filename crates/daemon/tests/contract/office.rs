@@ -35,6 +35,7 @@ fn launch(root: TempDir, config: Value) -> Daemon {
         "konsole",
         "while [ \"$1\" != -c ]; do shift; done\nexec /bin/bash -c \"$2\"",
     );
+    symlink("/usr/bin/bash", root.path().join("bin/bash")).unwrap();
     program(
         root.path(),
         "script",
@@ -57,6 +58,17 @@ fn saved(d: &Daemon) -> Value {
 fn part(path: &Path, name: &str) -> String {
     let mut archive = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
     std::io::read_to_string(archive.by_name(name).unwrap()).unwrap()
+}
+
+#[test]
+fn a_missing_recorder_leaves_the_office_install_idle() {
+    let d = launch(make_root(), json!({}));
+    fs::remove_file(d.root.path().join("bin/script")).unwrap();
+    let unavailable = d.post("/office/install", json!({"suite":"calligra"}), 503);
+    assert_eq!(unavailable["code"], "unavailable");
+    assert!(unavailable["error"].as_str().unwrap().contains("script"));
+    assert_eq!(d.get("/office/install")["state"], "idle");
+    assert!(!log(d.root.path(), "calls.log").contains("flatpak install"));
 }
 
 #[test]
