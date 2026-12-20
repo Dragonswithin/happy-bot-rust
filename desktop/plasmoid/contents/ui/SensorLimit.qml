@@ -8,6 +8,7 @@ import "messages.js" as Messages
 
 GridLayout {
     id: line
+    required property SensorRules rules
     required property string name
     required property string label
     required property string unit
@@ -24,7 +25,6 @@ GridLayout {
     signal adjusted(real value)
     signal reset()
     signal invalid()
-    signal reveal(Item item)
     columnSpacing: Kirigami.Units.smallSpacing
     rowSpacing: 0
     Layout.fillWidth: true
@@ -39,7 +39,7 @@ GridLayout {
         text: line.label
         checked: line.active
         onToggled: line.toggled(checked)
-        onVisualFocusChanged: if (visualFocus) line.reveal(line)
+        onVisualFocusChanged: if (visualFocus) line.rules.reveal(line)
     }
 
     ThemedControls.Slider {
@@ -58,7 +58,7 @@ GridLayout {
         stepSize: line.bounds.step
         snapMode: QQC2.Slider.SnapAlways
         Accessible.name: line.label + " " + line.unit
-        onVisualFocusChanged: if (visualFocus) line.reveal(line)
+        onVisualFocusChanged: if (visualFocus) line.rules.reveal(line)
         // Keep the thumb and the readout live but commit only on release.
         property bool moving: false
         property real preview: 0
@@ -68,7 +68,13 @@ GridLayout {
             if (value !== preview) value = preview;
             if (!pressed) finish();
         }
-        onPressedChanged: if (!pressed && moving) finish()
+        onPressedChanged: {
+            if (pressed) line.rules.pressedSlider = slider;
+            else {
+                if (line.rules.pressedSlider === slider) line.rules.pressedSlider = null;
+                if (moving) finish();
+            }
+        }
         function finish() {
             if (preview !== line.limit) line.adjusted(preview);
             moving = false;
@@ -102,7 +108,7 @@ GridLayout {
             Accessible.name: Messages.i18n("Exact value for %1 in %2", line.label, line.unit)
             inputMethodHints: Qt.ImhFormattedNumbersOnly
             savedText: String(line.displayed).replace(".", Qt.locale().decimalPoint)
-            onActiveFocusChanged: if (activeFocus) line.reveal(line)
+            onActiveFocusChanged: if (activeFocus) line.rules.reveal(line)
             onSubmitted: raw => {
                 const n = Number(raw.replace(Qt.locale().decimalPoint, "."));
                 if (!raw || !Number.isFinite(n) || Math.abs(n) > 1e12) line.invalid();
@@ -126,7 +132,7 @@ GridLayout {
         Accessible.name: line.defaultLimit == null ? Messages.i18n("Reset %1 to off", line.label)
             : Messages.i18n("Reset %1 to %2 %3", line.label, line.defaultLimit, line.unit)
         onClicked: line.reset()
-        onVisualFocusChanged: if (visualFocus) line.reveal(line)
+        onVisualFocusChanged: if (visualFocus) line.rules.reveal(line)
         AssistantToolTip {
             text: parent.Accessible.name
             visible: parent.hovered || parent.visualFocus

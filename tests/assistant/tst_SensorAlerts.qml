@@ -174,10 +174,12 @@ Item {
             open("drives", "smart:usb");
             const smart = item("sensorSlider-smart");
             verify(smart.enabled);
+            verify(smart.Accessible.name.endsWith(" error"));
             verify(item("smartAccessButton").visible);
             smart.forceActiveFocus(Qt.TabFocusReason);
             keyClick(Qt.Key_Right);
             compare(api.ui.sensor_rules["smart:usb"].error_step, 2);
+            verify(smart.Accessible.name.endsWith(" errors"));
             clickVisible(item("sensorEnabled-smart"));
             verify(!api.ui.sensor_rules["smart:usb"].enabled);
             clickVisible(item("sensorReset-smart"));
@@ -277,16 +279,18 @@ Item {
             mouseMove(slider, slider.width * 0.6, y);
             verify(slider.pressed);
             api.current = 64;
+            api.reverse = true;
             tryVerify(() => item("temperatureCurrent").text.includes("64"));
+            verify(slider.pressed);
             compare(item("sensorValue-high").text, String(slider.value));
             verify(item("temperatureSetPoints").text.includes(String(slider.value) + " °C"));
             mouseMove(slider, slider.width * 0.45, y);
             compare(api.writes.length, 0);
             mouseRelease(slider, slider.width * 0.45, y);
             compare(api.writes.length, 1);
+            compare(api.writes[0].key, "zone");
             compare(api.ui.sensor_rules.zone.high, slider.value);
             verify(slider.value < 90 && slider.value > 65);
-            api.reverse = true;
             tryVerify(() => item("sensorRow-board").mapToItem(page, 0, 0).y
                       < item("sensorRow-zone").mapToItem(page, 0, 0).y);
             waitForRendering(page);
@@ -314,6 +318,37 @@ Item {
             compare(api.ui.sensor_rules.board, undefined);
             tryVerify(() => item("sensorRow-board").mapToItem(page, 0, 0).y
                       < item("sensorRow-zone").mapToItem(page, 0, 0).y);
+        }
+        function test_saveOnBack() {
+            open("temperatures", "zone");
+            const value = item("sensorValue-high");
+            value.forceActiveFocus();
+            value.selectAll();
+            keyClick(Qt.Key_8);
+            keyClick(Qt.Key_1);
+            mouseClick(item("assistantBack"));
+            tryVerify(() => !findChild(page, "sensorValue-high"));
+            compare(api.ui.sensor_rules.zone.high, 81);
+        }
+        function test_resetKeepsOtherLimits() {
+            open("temperatures", "zone");
+            clickVisible(item("sensorEnabled-low"));
+            enter(item("sensorValue-low"), "-16.5");
+            compare(item("sensorSlider-low").value, -16.5);
+            enter(item("sensorValue-high"), "74");
+            enter(item("sensorValue-critical"), "88");
+            // Restoring 160 before 170 would put the warning above the alarm.
+            clickVisible(item("sensorReset-high"));
+            compare(api.ui.sensor_rules.zone.high, 74);
+            compare(api.ui.sensor_rules.zone.critical, 88);
+            verify(item("sensorError-zone").visible);
+            clickVisible(item("sensorReset-critical"));
+            clickVisible(item("sensorReset-high"));
+            compare(api.ui.sensor_rules.zone.low, -16.5);
+            compare(api.ui.sensor_rules.zone.critical, 170);
+            compare(api.ui.sensor_rules.zone.high, 160);
+            clickVisible(item("sensorReset-low"));
+            compare(api.ui.sensor_rules.zone, undefined);
         }
         function test_narrow() {
             page.width = 380;

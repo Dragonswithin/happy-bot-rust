@@ -10,6 +10,7 @@ QtObject {
     required property var session
     required property int driveCount
     property string expanded: ""
+    property Item pressedSlider: null
     property var pending: []
     property var errors: ({})
     property var disabledValues: ({})

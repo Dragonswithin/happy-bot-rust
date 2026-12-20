@@ -122,11 +122,12 @@ ColumnLayout {
         view.session.request("GET", "/system/overview", null, data => {
             view.refreshing = false;
             // Index-based delegates keep focus through ordinary samples.
-            // While typing, apply readings by ID and defer layout changes
-            // until the edit finishes, so a newly enumerated row can't
-            // destroy the field or take another sensor's edit.
+            // Apply readings by ID while typing or dragging. Defer layout
+            // changes so a newly enumerated row can't destroy the active
+            // editor or take another sensor's edit. A pointer drag need
+            // not have keyboard focus.
             const input = view.Window.window?.activeFocusItem;
-            if (alerts.expanded && input instanceof SensorField && input.editing) {
+            if (alerts.expanded && (alerts.pressedSlider || (input instanceof SensorField && input.editing))) {
                 for (const group of ["sensors", "drives"]) {
                     const previous = view.info.health?.[group] || [];
                     const incoming = new Map((data.health?.[group] || []).map(row => [row.id, row]));

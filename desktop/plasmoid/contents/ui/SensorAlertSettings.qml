@@ -80,6 +80,7 @@ ColumnLayout {
         model: editor.smart || editor.ignored ? 0 : Limits.keys.length
         SensorLimit {
             required property int index
+            rules: editor.rules
             name: Limits.keys[index]
             label: editor.labels[index]
             unit: editor.sensor.unit || ""
@@ -93,7 +94,6 @@ ColumnLayout {
             onAdjusted: value => editor.changeLimit(name, value, false)
             onReset: editor.changeLimit(name, defaultLimit, false)
             onInvalid: editor.invalidNumber()
-            onReveal: item => editor.rules.reveal(item)
         }
     }
 
@@ -103,9 +103,11 @@ ColumnLayout {
         visible: active
         sourceComponent: ColumnLayout {
             SensorLimit {
+                id: smartLimit
+                rules: editor.rules
                 name: "smart"
                 label: Messages.i18n("SMART alerts")
-                unit: Messages.i18n("errors")
+                unit: Messages.i18np("error", "errors", smartLimit.displayed)
                 limit: editor.rule?.error_step ?? 1
                 defaultLimit: 1
                 active: editor.rule?.enabled !== false
@@ -116,7 +118,6 @@ ColumnLayout {
                 onAdjusted: value => editor.setSmart(true, value)
                 onReset: editor.setSmart(true, 1)
                 onInvalid: editor.invalidNumber()
-                onReveal: item => editor.rules.reveal(item)
             }
             QQC2.Label {
                 Layout.fillWidth: true
