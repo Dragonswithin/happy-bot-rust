@@ -3,7 +3,8 @@
 The Rust daemon, CLI, standalone Wayland window and Plasma field now work together for
 **instant file search and open**. The [assistant checkpoint](PARITY.md) extends this
 workflow with explicit Ask and chat. This guide preserves the search milestone's
-test record. Use a disposable profile when testing chat and settings.
+test record. See [current capabilities](CAPABILITIES.md) for later changes.
+Use a disposable profile when testing chat and settings.
 
 ## Try it in isolation
 

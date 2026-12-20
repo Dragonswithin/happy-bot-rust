@@ -1,8 +1,9 @@
 # Happy Bot parity checkpoints
 
-The [porting inventory](PORTING-INVENTORY.md) lists the full target. Each checkpoint
-below describes paths that run against Rust. Loading a QML page does not establish
-that the underlying operation works. Keep KDE as the visual and behavior reference.
+Use [current capabilities](CAPABILITIES.md) for supported workflows, evidence
+and limits, and the [review follow-up](REVIEW-FOLLOWUP.md) for fixes since
+`f879c3d`. The dated notes below preserve results and open work at the time
+of each checkpoint. The [porting inventory](PORTING-INVENTORY.md) lists the target.
 
 ## Configured assistant · 12 December 2026
 

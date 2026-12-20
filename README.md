@@ -8,11 +8,11 @@ press Enter to open it. To send a question to your configured model, choose Ask.
 in the finder and missing a file both leave the model idle. The mascot opens Home. Use
 Ctrl+, for settings in the shared window or `happy-bot ask --ephemeral "Hello"` in a terminal.
 
-The [user-local preview](docs/INSTALL.md) restores the KDE interface, streamed replies,
-cancellation, chat archives, model configuration, attachments and a first set of tools.
-Several settings and tiles still need their services. Desktop control, scheduled work,
-voice and full model provisioning are among the outstanding [workflows](docs/ROADMAP.md).
-Use an isolated profile for testing. This build can write settings and conversations.
+The [user-local preview](docs/INSTALL.md) includes model setup, attachments, history,
+voice, scheduled routines and desktop actions. Many integrations have only been tested
+with simulated devices or services. Check the [capability table](docs/CAPABILITIES.md)
+before relying on a feature. Test in an isolated profile because the app writes settings
+and conversations and can perform approved actions.
 
 Linux desktop development targets **native Wayland only**. Plasma and GNOME come first.
 Sway checks for KDE assumptions. COSMIC and Hyprland have separate tests. The daemon and
@@ -20,12 +20,14 @@ command line work without a display. Windows is a later target.
 
 | Start here | What it covers |
 |---|---|
-| [Current status and search guide](docs/SEARCH.md) | What works, verification, limitations and the next work |
+| [Current capabilities](docs/CAPABILITIES.md) | Implementation, test coverage, live checks and limits |
+| [Search guide](docs/SEARCH.md) | Instant search, selection and file opening |
 | [Install and update the preview](docs/INSTALL.md) | User service, panel, checkpoint tests and rollback limits |
 | [Roadmap](docs/ROADMAP.md) | Six stages, priorities and release criteria |
 | [Wayland test plan](docs/WAYLAND.md) | Per-desktop evidence for the window, panel, shortcuts and window control |
 | [Architecture](docs/ARCHITECTURE.md) | Session design, data adoption, interface decision and dependencies |
 | [Original review](docs/REVIEW.md) and [verification](docs/VERIFICATION.md) | Baseline findings and reproduction steps at `4024ce6` |
+| [Rust review follow-up](docs/REVIEW-FOLLOWUP.md) | Changes and regression checks for the 45 findings at `f879c3d` |
 | [Porting inventory](docs/PORTING-INVENTORY.md) | Reference API, commands, tools and guest scenarios |
 
 ## Build and test

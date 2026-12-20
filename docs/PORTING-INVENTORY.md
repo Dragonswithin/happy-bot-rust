@@ -1,8 +1,8 @@
 # Porting inventory · 12 December 2026
 
 This is the scope of the [KDE reference at 82f87f3](https://github.com/Dragonswithin/happy-bot-kde/tree/82f87f383e1e76928f44fd1be10903361851c947).
-The two Rust columns distinguish the original review from the installed search preview.
-The [search guide](SEARCH.md#session-and-search-contracts) explains the supported subset.
+The two Rust columns record the original review and the first search preview.
+Consult the [capability table](CAPABILITIES.md) for current behavior and limitations.
 Use the [roadmap](ROADMAP.md) to plan the remaining work.
 The counts measure different things. One action can need several handlers and a single assistant request
 can use multiple tools. A feature earns credit when a user can complete it and a test observes the result.
@@ -27,11 +27,11 @@ in this document and the synthetic tool catalog. It has no session access.
 Use the results to prioritize tests. Some routes have partial behavior or require
 optional software. A dispatch case alone does not establish parity.
 
-At the December search and tool checkpoint, the script found 82 of 179 HTTP
-method and path combinations, 10 of 29 top-level CLI commands and 55 of 216 tool
-names. On 18 December 2026 it found all 179 routes, 29 commands and 216 tool
-names. [Checkpoint notes](PARITY.md) record the exercised behavior and what
-was verified only against fakes.
+The scan finds 179 HTTP method and path combinations, 29 top-level CLI groups
+and 214 static tool names. The other two names in the 216-entry fixture,
+`index__search` and `web__search`, are generated when configured servers offer
+`search`. [The connected-app test](../tests/assistant/connected.py) checks
+that requests reach the correct server. An actual profile can expose a different set.
 
 ## HTTP contract
 

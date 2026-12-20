@@ -1,0 +1,42 @@
+# Happy Bot Rust capabilities
+
+This is a Linux Wayland preview. The [install guide](INSTALL.md) covers the
+per-user service and rollback. The [review follow-up](REVIEW-FOLLOWUP.md)
+records fixes from the review of `f879c3d`. This table supersedes status claims
+in earlier [checkpoints](PARITY.md).
+
+The live column covers installed software in a normal login. Dates identify
+earlier checks. The test column covers disposable profiles, including actual
+compositors on virtual displays and local substitutes for external services.
+An unverified operation may still be offered in the UI.
+
+| Area | Implemented | Isolated tests | Live verification | Limits |
+|---|---|---|---|---|
+| Search and open | Plasma field, KRunner, shared window, CLI, selected file index and web role | Baloo, plocate, folders, local web service, keyboard selection, deletion and daemon restarts | Plasma, Baloo, CLI and UI requests | Uses the configured index. A miss requires explicit Ask to contact a model |
+| Windows and appearance | Home, chat, setup, settings, Native and mascot themes, floating button | Reference QML, keyboard, two scales, virtual KWin, Sway, Mutter and COSMIC | Plasma app and field | Global shortcuts, tray and window control depend on the desktop. A resting Plasma button needs the KWayland build |
+| Models and chat | Provider selection, streaming, tools, approvals, attachments, Stop, model setup and tuning | Three provider protocols, scripted tools, delayed extraction, mock local engine and downloads | Earlier hosted chat checkpoint | Provider availability, model quality and real provisioning vary. Incomplete replies retain the stop reason |
+| Spending | Counts, costs and monthly caps | Missing usage, zero usage, corrupt ledger and picture limits | No billing tests | A capped priced model pauses if usage is unknown. Check the provider for actual charges |
+| Settings and storage | Private profiles, revisions, feature locations, history, backup, import, Markdown and undo | Concurrent edits and moves, restart, failed writes, reused paths and long answers | Startup with an existing profile | Keep separate backups. A program rollback leaves data changes intact. Older clients without revisions have weaker conflict detection |
+| Photos and pictures | Folder index, Immich, generator, previews and explicit saves | Folder changes, temporary sessions, gallery actions and a local generator | Earlier Immich reads | External setup and paid generation unverified. Turning off retention keeps new picture sessions temporary. Explicitly saved files stay |
+| Routines and reminders | Scheduled jobs, login, Bluetooth, battery and display events, notifications and diagnostics | Service manager failures and retries, private D-Bus signals, display changes, bad tasks and daylight saving changes | Session service only | Requires the relevant user manager, devices and event sources. Real transitions and notification delivery unverified |
+| Mail, calendar and contacts | Configured accounts, reply drafts and confirmations, DAV events and address books | Local mail and DAV fixtures, recipient selection, cancelled events and account removal | Earlier calendar reads | No real mail sent. An unconfigured calendar offers setup |
+| Voice | Dictation, read aloud, hands-free controls and samples | Synthetic microphone, player, speech engines and wizard | Speakers, headset microphone, Piper and whisper.cpp on 19 December 2026 | Live Speech Dispatcher and hands-free remain unverified |
+| Tools and optional services | Connected servers, offline library, desktop actions, home and office tools | Local tool servers, permission checks, simulated devices, desktop programs and service failures | Earlier library and office reads | Real device changes, fresh service provisioning, GUI automation and package changes need separate validation |
+| Distribution | Per-user install, update, rollback, removal, archives and release checks | Collision refusal, active work, failed updates, archive rehearsal and offline optimized tests | Plasma on one Linux desktop | No cross-distribution release certification. Windows compile check only |
+
+## What the counts measure
+
+- `python3 scripts/port-status.py --brief` finds 179 method and path pairs,
+  29 CLI groups and 214 static tool names. The two remaining fixture names,
+  `index__search` and `web__search`, depend on configured servers. The
+  [connected-app test](../tests/assistant/connected.py) calls each and checks its destination.
+- The [wire check](../tests/wire/compare.sh) compares 62 GET endpoints per
+  profile. It excludes the long poll, checks both daemons for healthy startup
+  and verifies selected values in addition to status and JSON structure.
+- The [screen comparison](../tests/visual/compare.sh) samples the empty,
+  populated and Native profiles. It covers 95 states, with a known difference
+  on the empty calendar. Rust offers setup where the reference reports an
+  internal error. The [Wayland plan](WAYLAND.md) lists additional desktop checks.
+
+The [inventory](PORTING-INVENTORY.md) defines the reference surface. The
+[roadmap](ROADMAP.md) lists the remaining release criteria.

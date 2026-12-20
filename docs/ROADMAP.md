@@ -1,12 +1,10 @@
 # Happy Bot rewrite roadmap
 
-**Feature parity with Happy Bot KDE is ported; release verification is not done.**
-Every reference HTTP route, CLI group and tool has a Rust implementation, and Ken
-runs the Rust build as his live Happy Bot. The shared screens match the original in the
-visual harness, and the model request, tool offering and connected apps match it on a
-copy of a live profile. Much of the behavior is still proven only against fakes and
-containers. [PARITY.md](PARITY.md) records the evidence and the agreed differences, and
-[HANDOFF.md](HANDOFF.md) lists what still needs real hardware, accounts or desktops.
+**The Rust preview is in use on Plasma.** The [capability table](CAPABILITIES.md)
+distinguishes working paths, tests with simulated services, live checks and outstanding
+verification. The [porting inventory](PORTING-INVENTORY.md) tracks entry points.
+[Parity checkpoints](PARITY.md) and the [December handoff](HANDOFF.md) preserve
+earlier results.
 
 This plan follows [the six stages in the architecture](ARCHITECTURE.md#port-order) and the
 [KDE product decisions](https://github.com/Dragonswithin/happy-bot-kde/blob/82f87f383e1e76928f44fd1be10903361851c947/docs/ROADMAP.md#decisions).
@@ -46,10 +44,10 @@ without KDE libraries. Record any differences and missing controls before callin
 |---|---|---|
 | 1. Session and settings | Read path verified on synthetic profiles | Reliable private discovery and compatible read-only adoption of existing configuration |
 | 2. Instant search and open | Working development build | File opens from a real input field without starting an assistant turn |
-| 3. Configured assistant | Ported from the reference request, chain and tool loop; live with a hosted model | A configured model and tools stream, cancel, ask, remember and respect privacy and cost limits |
-| 4. Desktop actions | All tools ported; checked against fakes and mock services | Authorized changes independently verified in throwaway desktops |
-| 5. Features and shared application | Every screen and feature ported and matched in the visual harness; real accounts and other desktops unverified | One complete setup, app and Plasma experience with optional integrations |
-| 6. Distribution and migration | User-local installer with rollback, live on Ken's Plasma desktop; next stage | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
+| 3. Configured assistant | Chat and tools run with configured providers. See the provider tests and billing limits | A configured model and tools stream, cancel, ask, remember and respect privacy and cost limits |
+| 4. Desktop actions | Tested primarily with simulated devices and services | Authorized changes independently verified in throwaway desktops |
+| 5. Features and shared application | Shared UI and optional workflows run in test profiles. Live account and desktop checks remain | One complete setup, app and Plasma experience with optional integrations |
+| 6. Distribution and migration | User-local installation and rollback exercised on Plasma and in isolated profiles | Clean install, upgrade and rollback pass on the supported Linux matrix, then native Windows work |
 
 ### Stage 1. Session and settings
 

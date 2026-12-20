@@ -1,11 +1,10 @@
 # Install and update the Rust preview
 
-The preview implements every route, command and assistant tool of Happy Bot KDE
-in a Wayland login (see [PARITY.md](PARITY.md) for what was tested and how). A saved
-change or an assistant turn can write to the active profile. Back it up separately
-before switching builds. Rolling back an application does not undo profile writes.
-Many desktop, device, voice and service features were verified only against test
-fakes; check them on your own desktop before relying on them.
+This is a per-user Wayland preview. See [current capabilities](CAPABILITIES.md) for
+tested workflows, live checks and limitations. A saved change or an assistant turn
+can write to the active profile. Back it up separately before switching builds.
+Rolling back an application does not undo profile writes.
+
 There is no automatic conversion of a KDE installation. The installer refuses
 to replace other clients, the KDE session unit or an unrecognized Rust service.
 
@@ -19,6 +18,10 @@ cargo build --release --workspace --locked
 PROFILE=release desktop/build.sh
 tests/install.sh
 ```
+
+For Plasma, install the [KWayland development files](ARCHITECTURE.md#desktop-prototype-and-integration-tests)
+and add `-DCMAKE_REQUIRE_FIND_PACKAGE_KWayland=ON` to the desktop build command.
+The portable UI runs without these files.
 
 The test creates a private home inside bubblewrap. It covers collisions, repeated installs,
 an update, rollback, a changed rollback image, unit verification and a real session reading
@@ -97,8 +100,10 @@ A release archive holds one build for one distribution family, made by
 [`scripts/package.sh`](../scripts/package.sh). The Qt window and the Plasma widget's
 plugin link the distribution's own Qt, so take the archive named for your distribution
 (Arch and its derivatives, Fedora, or Debian 13). The [release workflow](../.github/workflows/release.yml)
-builds them in containers of those distributions and attaches them to each `v*` tag's
-release. Unpack it and run its installer as your desktop user, in a Wayland login:
+builds them in containers of those distributions. Publication for a `v*` tag requires
+the checks for that commit, including network-isolated optimized tests and a
+successful install, rollback and removal rehearsal for each archive. Unpack the
+matching archive and run its installer as your desktop user in a Wayland login.
 
 ```sh
 tar -xzf happy-bot-rust-VERSION-DISTRO-ARCH.tar.gz
