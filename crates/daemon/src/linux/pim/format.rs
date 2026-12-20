@@ -168,6 +168,7 @@ pub(super) struct Event {
     start: Moment,
     end: Moment,
     repeated: bool,
+    cancelled: bool,
     extra: Vec<String>,
 }
 fn parse_events(text: &str) -> Vec<Event> {
@@ -208,6 +209,7 @@ fn event(lines: &[String]) -> Option<Event> {
     let (mut uid, mut title, mut notes, mut location) =
         (String::new(), String::new(), String::new(), String::new());
     let (mut depth, mut repeated, mut extra) = (0usize, false, Vec::new());
+    let mut cancelled = false;
     for line in lines {
         let (key, params, v) = property(line)?;
         if key == "BEGIN" {
@@ -228,6 +230,10 @@ fn event(lines: &[String]) -> Option<Event> {
             "DTSTART" => start = Moment::ical(v, params),
             "DTEND" => end = Moment::ical(v, params),
             "DURATION" => length = duration(v),
+            "STATUS" => {
+                cancelled |= v.trim().eq_ignore_ascii_case("CANCELLED");
+                extra.push(line.clone());
+            }
             "RRULE" | "RDATE" | "RECURRENCE-ID" | "EXDATE" => repeated = true,
             "DTSTAMP" | "LAST-MODIFIED" => (),
             _ => extra.push(line.clone()),
@@ -249,14 +255,33 @@ fn event(lines: &[String]) -> Option<Event> {
         start,
         end,
         repeated,
+        cancelled,
         extra,
     })
 }
 pub(super) fn events(text: &str, id: &str) -> Vec<Value> {
-    parse_events(text).into_iter().map(|v|json!({"id":id,"title":if v.title.is_empty(){"(no title)"}else{&v.title},"start":v.start.iso(),"end":v.end.iso(),"all_day":matches!(v.start,Moment::Day(_)),"location":v.location})).collect()
+    parse_events(text)
+        .into_iter()
+        .filter(|v| !v.cancelled)
+        .map(|v| {
+            json!({
+                "id": id,
+                "title": if v.title.is_empty() { "(no title)" } else { &v.title },
+                "start": v.start.iso(),
+                "end": v.end.iso(),
+                "all_day": matches!(v.start, Moment::Day(_)),
+                "location": v.location
+            })
+        })
+        .collect()
 }
 pub(super) fn editable(text: &str) -> Result<Event> {
     let mut items = parse_events(text);
+    if items.iter().any(|v| v.cancelled) {
+        return Err(Fault::invalid(
+            "This event has been cancelled. Refresh your calendar.",
+        ));
+    }
     if items.len() != 1 || items[0].repeated || items[0].uid.is_empty() {
         return Err(Fault::invalid(
             "Use your calendar application to edit a repeating or complex event.",

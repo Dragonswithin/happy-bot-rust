@@ -65,7 +65,10 @@ class Dav(BaseHTTPRequestHandler):
     def do_REPORT(self):
         query = self.input()
         assert self.path == "/cal/demo/" and 'c:expand start="' in query
-        data = ("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:All hands & planning\r\n"
+        data = ("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:weekly\r\nSUMMARY:Cancelled occurrence\r\n"
+                "RECURRENCE-ID;VALUE=DATE:20260711\r\nDTSTART;VALUE=DATE:20260711\r\n"
+                "STATUS:CANCELLED\r\nEND:VEVENT\r\n"
+                "BEGIN:VEVENT\r\nUID:weekly\r\nSUMMARY:All hands & planning\r\nSTATUS:CONFIRMED\r\n"
                 "DTSTART;VALUE=DATE:20260712\r\nDTEND;VALUE=DATE:20260714\r\n"
                 "LOCATION:Meeting room\r\nEND:VEVENT\r\nEND:VCALENDAR")
         self.response("/cal/demo/event.ics", "<c:calendar-data>" + escape(data) + "</c:calendar-data>")
