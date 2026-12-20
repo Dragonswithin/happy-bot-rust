@@ -285,7 +285,9 @@ ColumnLayout {
         Layout.fillWidth: true
         title: Messages.i18n("Conversation retention")
         iconName: "chronometer"
-        description: Messages.i18n("Choose how long to keep a chat after you last use it. Pinned chats stay until you delete them or turn off saving.")
+        description: section.page.settings?.history_days === 0
+            ? Messages.i18n("Chats and picture previews last only for this session. Pictures you save and chats you export stay on disk.")
+            : Messages.i18n("Choose how long to keep a chat after you last use it. Pinned chats stay until you delete them or turn off saving.")
 
         Kirigami.FormLayout {
             Layout.fillWidth: true

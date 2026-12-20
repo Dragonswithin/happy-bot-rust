@@ -26,7 +26,42 @@ use std::{
     io::Write,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
+    sync::Mutex,
 };
+
+// With retention off, only the preview bytes need a path for Qt. Metadata
+// and prompts live in memory. The runtime directory is private to the login.
+static PREVIEWS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
+fn previews() -> PathBuf {
+    platform::runtime_root().join("picture-previews")
+}
+pub(super) fn temporary(id: &str) -> bool {
+    PREVIEWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(id)
+}
+pub(super) fn clear_previews() {
+    let mut records = PREVIEWS.lock().unwrap_or_else(|e| e.into_inner());
+    records.clear();
+    let dir = previews();
+    if dir.is_symlink() {
+        return;
+    }
+    for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.file_stem().and_then(|s| s.to_str()).is_some_and(valid)
+            && matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("png" | "jpg" | "webp")
+            )
+            && entry.file_type().is_ok_and(|t| t.is_file())
+        {
+            let _ = fs::remove_file(path);
+        }
+    }
+    let _ = fs::remove_dir(dir);
+}
 
 pub(super) const GONE: &str =
     "That picture is no longer kept (pictures go with their conversation).";
@@ -53,11 +88,15 @@ pub(super) fn suffix(data: &[u8]) -> Option<&'static str> {
     }
 }
 /// Store a picture just made; returns `{"id","file","created", ...details}`.
-pub(super) fn keep(data: &[u8], details: Value) -> Result {
+pub(super) fn keep(data: &[u8], details: Value, temporary: bool) -> Result {
     let kind = suffix(data).ok_or_else(|| {
         Fault::invalid("The image service sent something that is not a PNG, JPEG or WebP picture.")
     })?;
-    let dir = folder();
+    let mut pending = temporary.then(|| PREVIEWS.lock().unwrap_or_else(|e| e.into_inner()));
+    let dir = if temporary { previews() } else { folder() };
+    if temporary && dir.is_symlink() {
+        return Err(store::storage());
+    }
     store::mkdir(&dir).map_err(|_| store::storage())?;
     let id = store::random_id()?[..16].to_owned();
     let path = dir.join(format!("{id}{kind}"));
@@ -67,14 +106,20 @@ pub(super) fn keep(data: &[u8], details: Value) -> Result {
         .write(true)
         .open(&path)
         .map_err(|_| store::storage())?;
-    out.write_all(data)
-        .and_then(|_| out.sync_all())
-        .map_err(|_| store::storage())?;
+    if out.write_all(data).and_then(|_| out.sync_all()).is_err() {
+        let _ = fs::remove_file(path);
+        return Err(store::storage());
+    }
     let mut record = json!({"id":id,"file":path,"created":store::now() as u64});
     if let (Some(all), Value::Object(extra)) = (record.as_object_mut(), details) {
         all.extend(extra);
     }
-    store::save(&dir.join(format!("{id}.json")), &record)?;
+    if let Some(records) = pending.as_mut() {
+        records.insert(id, record.clone());
+    } else if let Err(e) = store::save(&dir.join(format!("{id}.json")), &record) {
+        let _ = fs::remove_file(path);
+        return Err(e);
+    }
     Ok(record)
 }
 /// The kept picture `id`: its record with `file`.
@@ -82,12 +127,25 @@ pub(super) fn picture(id: &str) -> Result {
     if !valid(id) {
         return Err(Fault::invalid("That is not a picture Happy Bot made."));
     }
-    let record = store::json(&folder().join(format!("{id}.json")), Value::Null)
-        .ok()
-        .filter(|r| r["id"] == id)
+    let pending = PREVIEWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(id)
+        .cloned();
+    let dir = if pending.is_some() {
+        previews()
+    } else {
+        folder()
+    };
+    let record = pending
+        .or_else(|| {
+            store::json(&dir.join(format!("{id}.json")), Value::Null)
+                .ok()
+                .filter(|r| r["id"] == id)
+        })
         .ok_or_else(|| Fault::invalid(GONE))?;
     let file = Path::new(record["file"].as_str().unwrap_or_default());
-    if !file.starts_with(folder()) || !file.is_file() || file.is_symlink() {
+    if file.parent() != Some(&dir) || !file.is_file() || file.is_symlink() {
         return Err(Fault::invalid(GONE));
     }
     Ok(record)
@@ -97,8 +155,14 @@ pub(super) fn delete(id: &str) {
     if !valid(id) {
         return;
     }
+    let pending = PREVIEWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(id)
+        .is_some();
+    let dir = if pending { previews() } else { folder() };
     for kind in [".png", ".jpg", ".webp", ".json"] {
-        let _ = fs::remove_file(folder().join(format!("{id}{kind}")));
+        let _ = fs::remove_file(dir.join(format!("{id}{kind}")));
     }
 }
 /// Delete pictures older than `days` (all of them when 0) except `keep`.

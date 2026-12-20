@@ -119,7 +119,8 @@ pub(super) async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<
             Ok(json!(results).to_string().into())
         }
         "make_picture" => {
-            let (text, card) = super::super::pictures::tool(&turn.session, args).await?;
+            let (text, card) =
+                super::super::pictures::tool(&turn.session, args, turn.chat.temporary).await?;
             Ok(Answer {
                 text,
                 card: Some(card),

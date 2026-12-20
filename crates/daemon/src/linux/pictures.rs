@@ -135,9 +135,10 @@ pub(super) async fn route(s: Arc<Session>, r: &Input) -> Result {
         ("POST", "/pictures/test") => {
             let mut config = s.settings().value.clone();
             config.pictures = trial(&config.pictures, body)?;
-            let made = making::generate(&config, setup::TEST_PROMPT, "square", &[], false, false)
-                .await
-                .map_err(invalid)?;
+            let made =
+                making::generate(&s, &config, setup::TEST_PROMPT, "square", &[], false, false)
+                    .await
+                    .map_err(invalid)?;
             Ok(json!({"ok":true,"pictures":made}))
         }
         ("POST", "/pictures/local") => {
@@ -286,7 +287,7 @@ pub(super) fn description(c: &Config) -> String {
     )
 }
 /// Run `make_picture`: the result text the model reads and the card shown.
-pub(super) async fn tool(s: &Session, args: &Value) -> Result<(String, Value)> {
+pub(super) async fn tool(s: &Session, args: &Value, temporary: bool) -> Result<(String, Value)> {
     let prompt = args["prompt"].as_str().unwrap_or_default().trim();
     if prompt.is_empty() {
         return Err(Fault::invalid("Describe the picture to make."));
@@ -314,8 +315,12 @@ pub(super) async fn tool(s: &Session, args: &Value) -> Result<(String, Value)> {
             )));
         }
     };
-    let config = s.settings().value.clone();
+    let mut config = s.settings().value.clone();
+    if temporary {
+        config.history_days = 0;
+    }
     let made = making::generate(
+        s,
         &config,
         prompt,
         size,

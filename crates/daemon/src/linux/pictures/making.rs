@@ -203,6 +203,7 @@ fn input(item: &str) -> Result<Vec<u8>> {
 }
 /// Make (or, with `edit`, change) a picture; the kept records with `cost`.
 pub(super) async fn generate(
+    s: &Session,
     c: &Config,
     prompt: &str,
     size: &str,
@@ -249,12 +250,12 @@ pub(super) async fn generate(
     }
     let made = services::make(p, &worded(p, &prompt, lettering), dims, &inputs).await?;
     let (p, size, edited) = (p.clone(), size.to_owned(), !inputs.is_empty());
-    let days = u64::try_from(c.history_days)
-        .ok()
-        .filter(|d| *d > 0)
-        .unwrap_or(1);
+    let days = c.history_days.min(s.settings().value.history_days);
+    let temporary = days <= 0 || edit.iter().any(|id| kept::temporary(id));
     tokio::task::spawn_blocking(move || -> Result<Vec<Value>> {
-        kept::prune(days, &sessions::shown_ids());
+        if days > 0 {
+            kept::prune(days as u64, &sessions::shown_ids());
+        }
         let mut records = vec![];
         for (data, reported) in made {
             let cost = if p.own_server {
@@ -269,7 +270,7 @@ pub(super) async fn generate(
             records.push(kept::keep(
                 &data,
                 json!({"prompt":prompt,"service":p.service,"model":p.model,"size":size,"edited":edited,
-                    "cost":(cost*1e4).round()/1e4,"cost_reported":reported.is_some()}),
+                    "cost":(cost*1e4).round()/1e4,"cost_reported":reported.is_some()}), temporary,
             )?);
         }
         Ok(records)
@@ -310,7 +311,10 @@ pub(super) fn start(
         *job = json!({"state":"working","step":if drawn {"drawing"} else {"describing"},"pictures":[],
             "error":"","prompt":prompt,"description":"","session":session});
     }
-    let config = s.settings().value.clone();
+    let mut config = s.settings().value.clone();
+    if sessions::temporary(&session) {
+        config.history_days = 0;
+    }
     let (asked, kept_session) = (prompt.clone(), session.clone());
     let work = tokio::spawn(async move {
         let description = if drawn {
@@ -325,7 +329,7 @@ pub(super) fn start(
             job["step"] = "drawing".into();
             job["description"] = description.clone().into();
         }
-        let made = generate(&config, &description, &size, &edit, true, lettering).await?;
+        let made = generate(&s, &config, &description, &size, &edit, true, lettering).await?;
         let (asked, made_list, id) = (prompt.clone(), made.clone(), session.clone());
         let record = tokio::task::spawn_blocking(move || sessions::add(&id, &asked, &made_list))
             .await

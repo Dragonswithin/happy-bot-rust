@@ -20,10 +20,37 @@ use super::super::{
 use super::kept;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, fs, path::PathBuf, sync::Mutex};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+    sync::Mutex,
+};
 
 const TITLE_CHARS: usize = 80;
 static LOCK: Mutex<()> = Mutex::new(());
+static UNSAVED: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
+
+pub(super) fn temporary(id: &str) -> bool {
+    UNSAVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(id)
+}
+
+/// Clean up interrupted previews at startup and on orderly daemon exit.
+pub(in crate::linux) struct PreviewCleanup;
+impl PreviewCleanup {
+    pub fn start() -> Self {
+        kept::clear_previews();
+        Self
+    }
+}
+impl Drop for PreviewCleanup {
+    fn drop(&mut self) {
+        kept::clear_previews();
+    }
+}
 
 fn folder() -> PathBuf {
     kept::folder().join("sessions")
@@ -32,11 +59,27 @@ fn path(id: &str) -> Option<PathBuf> {
     valid_id(id).then(|| folder().join(format!("{id}.json")))
 }
 fn load(id: &str) -> Option<Value> {
+    if let Some(record) = UNSAVED.lock().ok()?.get(id) {
+        return Some(record.clone());
+    }
     let record = store::json(&path(id)?, Value::Null).ok()?;
     (record["id"] == id && record["pictures"].is_array()).then_some(record)
 }
 fn save(record: &Value) -> Result<()> {
-    let target = path(record["id"].as_str().unwrap_or_default()).ok_or_else(store::storage)?;
+    let id = record["id"].as_str().ok_or_else(store::storage)?;
+    if temporary(id)
+        || record["pictures"].as_array().is_some_and(|list| {
+            list.iter()
+                .any(|v| v["id"].as_str().is_some_and(kept::temporary))
+        })
+    {
+        UNSAVED
+            .lock()
+            .map_err(|_| store::storage())?
+            .insert(id.into(), record.clone());
+        return Ok(());
+    }
+    let target = path(id).ok_or_else(store::storage)?;
     store::save(&target, record)
 }
 fn new_id() -> Result<String> {
@@ -48,7 +91,11 @@ fn new_id() -> Result<String> {
 pub(super) fn add(id: &str, asked: &str, made: &[Value]) -> Result {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
     let now = store::now();
-    let mut record = if id.is_empty() { None } else { load(id) }.map_or_else(
+    let start_temporary = !temporary(id)
+        && made
+            .iter()
+            .any(|v| v["id"].as_str().is_some_and(kept::temporary));
+    let mut record = if id.is_empty() || start_temporary { None } else { load(id) }.map_or_else(
         || -> Result {
             Ok(json!({"id":new_id()?,"kind":"pictures",
                 "title":asked.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(TITLE_CHARS).collect::<String>(),
@@ -132,6 +179,14 @@ pub(in crate::linux) fn delete(id: &str) -> bool {
     for item in record["pictures"].as_array().into_iter().flatten() {
         kept::delete(item["id"].as_str().unwrap_or_default());
     }
+    if UNSAVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(id)
+        .is_some()
+    {
+        return true;
+    }
     path(id).is_some_and(|p| fs::remove_file(p).is_ok())
 }
 /// Pin or unpin a session; false when there is no such session.
@@ -147,6 +202,8 @@ pub(in crate::linux) fn set_pinned(id: &str, pinned: bool) -> bool {
 }
 /// Delete every session; returns how many.
 pub(in crate::linux) fn delete_all() -> usize {
+    UNSAVED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    kept::clear_previews();
     ids().iter().filter(|id| delete(id)).count()
 }
 /// Delete sessions unused for `days` (all when 0), except pinned ones.

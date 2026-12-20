@@ -300,6 +300,7 @@ async fn serve() -> Result<()> {
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut runtime = crate::runtime::Published::open(platform::runtime_root())?;
+    let _previews = pictures::sessions::PreviewCleanup::start();
     let config = platform::config_root().join(Path::new("happy-bot/config.json"));
     // Scheduled feature-store moves run before any store opens. A copy can take
     // as long as the data needs, so this read has no time limit.

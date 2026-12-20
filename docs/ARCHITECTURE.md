@@ -72,6 +72,7 @@ Read the Python v1/v2 config at XDG_CONFIG_HOME/happy-bot/config.json, falling b
 | Store | Adoption and verification before write support |
 |---|---|
 | Conversations | Reuse the existing per-conversation files under XDG_DATA_HOME/happy-bot/conversations, defaulting to ~/.local/share. Preserve IDs, timestamps, 0600 modes and history_days expiry. Reopen a copied archive and compare message order and retention boundaries. |
+| Temporary chats and pictures | With history_days set to zero, keep chats and picture prompts in memory. Qt reads 0600 previews under XDG_RUNTIME_DIR/happy-bot/picture-previews. Clear previews on session exit, at next start after interruption and when the user clears conversations. Explicit picture saves and Markdown exports remain. Turning saving back on applies to new sessions. Full backups include only persisted chat revisions. |
 | Document index | Reopen the existing file-index directory and SQLite databases. Preserve scope hashes over the Python JSON encoding of model and sorted folders, schema, and SQLite sidecars. Verify the same document IDs and results on a consistent backup before enabling a writer. |
 | Models and downloads | Follow existing feature locations, symlinks, configured large-download storage and saved model paths. Verify the same files and aliases on a copied layout. Avoid downloading, moving or rebuilding data on discovery. |
 | Spending | Resolve the accounting feature-file anchor and read the current month's per-model cost for health. |

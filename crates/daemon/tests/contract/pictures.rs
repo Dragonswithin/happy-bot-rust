@@ -568,3 +568,57 @@ fn the_reference_generator_unit_starts_on_demand_and_is_removed() {
             .contains("--user disable --now happy-bot-pictures.service")
     );
 }
+
+#[test]
+fn dont_keep_pictures_use_private_previews_and_only_explicit_saves_survive() {
+    let f = Fixture::start();
+    let mut d = launch(json!({"history_days":0}), |_| {});
+    d.post(
+        "/pictures",
+        json!({"service":"openai","url":f.url(),"own_server":true,"model":""}),
+        200,
+    );
+    d.post(
+        "/pictures/make",
+        json!({"prompt":"temporary fox", "as_written":true}),
+        200,
+    );
+    let done = finished(&d, "/pictures/make");
+    assert_eq!(done["state"], "done", "{done}");
+    let session = done["session"].as_str().unwrap();
+    let item = &done["pictures"][0];
+    let preview = PathBuf::from(item["file"].as_str().unwrap());
+    assert!(preview.starts_with(d.root.path().join("runtime/happy-bot/picture-previews")));
+    assert_eq!(fs::read(&preview).unwrap(), PNG);
+    assert_eq!(
+        preview.metadata().unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(!preview.with_extension("json").exists());
+    assert_eq!(
+        d.get(&format!("/pictures/session?id={session}"))["pictures"][0]["asked"],
+        "temporary fox"
+    );
+    assert_eq!(d.get("/conversations")["conversations"], json!([]));
+    assert!(!d.root.path().join("data/happy-bot/pictures").exists());
+    let saved = d.post("/pictures/save", json!({"id":item["id"]}), 200);
+    let path = PathBuf::from(saved["path"].as_str().unwrap());
+    assert_eq!(fs::read(&path).unwrap(), PNG);
+    let mut cfg = d.get("/settings")["settings"].take();
+    cfg["history_days"] = json!(30);
+    d.save(cfg, 200);
+    d.post(
+        "/pictures/make",
+        json!({"session":session,"prompt":"second fox", "as_written":true}),
+        200,
+    );
+    let second = finished(&d, "/pictures/make");
+    assert_eq!(second["session"], session);
+    assert_eq!(d.get("/conversations")["conversations"], json!([]));
+    d.stop();
+    assert!(!preview.exists());
+    assert!(!d.root.path().join("data/happy-bot/pictures").exists());
+    let next = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    assert_eq!(next.get("/conversations")["conversations"], json!([]));
+    assert_eq!(fs::read(&path).unwrap(), PNG);
+}

@@ -175,7 +175,8 @@ async fn run(s: &Arc<Session>, work: &Work, doc: &Value, entry: &Value, test: bo
             work.progress("Making a test picture (the first one takes longest)", 0, 0)?;
             let data = work.until_stop(test_picture(&endpoint, &key, 512)).await?;
             let details = json!({"prompt":TEST_PROMPT,"service":"local","model":id,"cost":0});
-            tokio::task::spawn_blocking(move || kept::keep(&data, details))
+            let temporary = config.history_days <= 0 || s.settings().value.history_days <= 0;
+            tokio::task::spawn_blocking(move || kept::keep(&data, details, temporary))
                 .await
                 .map_err(|_| store::storage())??
         } else {
