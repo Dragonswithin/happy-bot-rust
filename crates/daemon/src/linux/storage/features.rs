@@ -26,7 +26,7 @@ use super::{
 use platform::locations::{self, FILES, anchors, originals, state_file, target};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
-    os::unix::fs::{DirBuilderExt, MetadataExt, symlink},
+    os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink},
     process::Command,
     sync::Mutex,
 };
@@ -245,7 +245,8 @@ fn same_owner_and_modes(source: &Path, copy: &Path) -> bool {
         let Ok(items) = fs::read_dir(source) else {
             return false;
         };
-        for item in items.flatten() {
+        for item in items {
+            let Ok(item) = item else { return false };
             if !same_owner_and_modes(&item.path(), &copy.join(item.file_name())) {
                 return false;
             }
@@ -257,7 +258,8 @@ fn move_directory(alias: &Path, previous: &Path, dest: &Path) -> Result<()> {
     let name = alias.file_name().unwrap_or_default().to_string_lossy();
     if alias.is_symlink()
         && alias.canonicalize().ok().as_deref() == Some(dest)
-        && dest.is_dir()
+        && locations::valid_target(dest)
+        && fs::read_dir(dest).is_ok()
         && dest != alias
     {
         return Ok(()); // published before an interruption
@@ -324,6 +326,17 @@ fn move_directory(alias: &Path, previous: &Path, dest: &Path) -> Result<()> {
             .mode(0o700)
             .create(&copy)
             .map_err(|_| store::storage())?;
+    }
+    // The root of a relocated store has stricter requirements than a
+    // default directory restored by a backup tool. Keep child modes intact.
+    if dest != alias {
+        fs::set_permissions(&copy, fs::Permissions::from_mode(0o700))
+            .map_err(|_| store::storage())?;
+        if !locations::valid_target(&copy) || fs::read_dir(&copy).is_err() {
+            return Err(fail(
+                "This drive cannot provide a private, readable feature folder.",
+            ));
+        }
     }
     if dest == alias {
         exchange(&copy, alias)?;

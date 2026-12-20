@@ -301,3 +301,31 @@ fn bad_records_and_partial_initialization_leave_existing_choices_intact() {
     assert_eq!(next.get("/conversations")["ok"], true);
     assert!(next.get("/storage?kind=speech")["scheduled"].is_null());
 }
+
+#[test]
+fn moved_history_has_a_private_readable_root_and_keeps_child_modes() {
+    let root = make_root();
+    let history = root.path().join("data/happy-bot/conversations");
+    fs::create_dir_all(&history).unwrap();
+    fs::set_permissions(&history, fs::Permissions::from_mode(0o755)).unwrap();
+    let child = history.join("notes.txt");
+    fs::write(&child, "kept").unwrap();
+    fs::set_permissions(&child, fs::Permissions::from_mode(0o640)).unwrap();
+    let mut d = launch(root, json!({}));
+    let drive = d.root.path().join("drive");
+    d.post("/storage", json!({"kind":"history","folder":drive}), 200);
+    d.stop();
+    let next = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    assert_eq!(next.get("/storage?kind=history")["folder"], json!(drive));
+    assert!(history.is_symlink());
+    assert_eq!(
+        history.metadata().unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        child.metadata().unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+    assert_eq!(fs::read_to_string(child).unwrap(), "kept");
+    assert_eq!(next.get("/conversations")["ok"], true);
+}
