@@ -424,6 +424,9 @@ fn edits_copies_outputs_and_inspection_round_trip() {
     )
     .unwrap();
     fs::write(work.join("a.txt"), "one\ntwo\n").unwrap();
+    // The permission change below has a defined starting mode on every umask.
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(work.join("a.txt"), fs::Permissions::from_mode(0o644)).unwrap();
     fs::write(work.join("b.txt"), "one\nthree\n").unwrap();
     fs::write(work.join("photo.png"), "\u{89}PNG fake").unwrap();
     fs::write(work.join("copy.png"), "\u{89}PNG fake").unwrap();
