@@ -5,7 +5,8 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 
-Kirigami.ShadowedRectangle {
+Rectangle {
+    id: surface
     property bool nativeLook: false
     property color accent: Kirigami.Theme.highlightColor
     property bool highlighted: false
@@ -17,7 +18,19 @@ Kirigami.ShadowedRectangle {
         : Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(accent, highlighted ? 0.24 : 0.13))
     border.width: 1
     border.color: emphasized ? accent : Qt.alpha(nativeLook ? Kirigami.Theme.textColor : accent, 0.38)
-    shadow.yOffset: 2
-    shadow.color: Qt.rgba(0, 0, 0, 0.27)
-    shadow.size: raised ? 8 : 0
+
+    // The software renderer can leave a ShadowedRectangle outside the
+    // viewport after scrolling. Only menus and tooltips need a shadow.
+    Loader {
+        anchors.fill: parent
+        z: -1
+        active: surface.raised
+        sourceComponent: Kirigami.ShadowedRectangle {
+            radius: surface.radius
+            color: "transparent"
+            shadow.yOffset: 2
+            shadow.color: Qt.rgba(0, 0, 0, 0.27)
+            shadow.size: 8
+        }
+    }
 }
