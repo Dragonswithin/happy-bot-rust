@@ -280,10 +280,31 @@ fn chats(s: &Session, text: &str, since: f64) -> Vec<Value> {
         })
     }
     let lower = text.to_lowercase();
-    items.iter().filter(|v|{
-        let title=v["title"].as_str().unwrap_or_default().to_lowercase();
-        v["updated"].as_f64().unwrap_or_default()>since&&lower.split_whitespace().all(|w|title.contains(w))
-    }).take(3).map(|v|json!({"kind":"quick","title":v["title"],"subtitle":"Earlier conversation","icon":"view-history","action":{"type":"conversation","target":v["id"]}})).collect()
+    let words: Vec<_> = lower.split_whitespace().collect();
+    items
+        .iter()
+        .filter_map(|item| chat_result(item, since, &words))
+        .take(3)
+        .collect()
+}
+
+fn chat_result(summary: &Value, since: f64, words: &[&str]) -> Option<Value> {
+    if summary["updated"].as_f64()? <= since {
+        return None;
+    }
+    let id = summary["id"].as_str()?;
+    let title = summary["title"].as_str()?;
+    let lower = title.to_lowercase();
+    if !words.iter().all(|word| lower.contains(word)) {
+        return None;
+    }
+    Some(json!({
+        "kind": "quick",
+        "title": title,
+        "subtitle": "Earlier conversation",
+        "icon": "view-history",
+        "action": {"type": "conversation", "target": id},
+    }))
 }
 
 pub(super) async fn quick_results(

@@ -235,31 +235,75 @@ async fn install(s: &Session, job: &Work, model: &str, role: &str, amd: bool) ->
     job.progress("Starting the local chat engine", 0, 0)?;
     let (addr, fresh) = configure(&root, amd).await?;
     let was_running = engine::query(&addr, "/api/version", None).await.is_ok();
-    let result=async{
-   managed::ensure(CHAT,&addr).await?;
-   if !installed::downloaded(&root,model){
-      if s.settings().value.agent.local_only{return Err(Fault::denied("The model is not available offline."))}
-      job.until_stop(pull(s,job,&addr,model)).await?;
-   }
-   job.progress("Checking the available context size",0,0)?;
-   let plan=engine::estimate(&addr,model).await?;
-   let mut window=plan["current"].as_u64().unwrap_or(24576);
-   if (role!="none"||fresh)&&let Some(n)=plan["recommended"].as_u64(){
-      let mut patch=json!({"context":n});
-      if fresh{patch["keep_alive"]=plan["suggested_keep_alive"].clone();}
-      if n!=window||(fresh&&patch["keep_alive"]!=plan["keep_alive"]){engine::apply(s,&patch).await?;window=n}
-   }
-   job.progress("Testing answers and desktop tools",0,0)?;
-   let request=Input{method:axum::http::Method::POST,path:"/models/use".into(),query:Default::default(),body:json!({"model":model,"base_url":format!("{addr}/v1"),"job":role})};
-   let test=job.until_stop(super::add(s,&request,Some(window))).await?;
-   let message=test["message"].as_str().unwrap_or("Local chat is ready.");
-   Ok(json!({"ok":true,"model":model,"message":format!("{message} The context size is {window} tokens.")}))
- }.await;
+    let result = set_up_model(s, job, &root, &addr, model, role, fresh).await;
     if result.is_err() && !was_running && !s.archive.busy() {
         let _ = managed::control("stop", CHAT).await;
     }
     result
 }
+async fn set_up_model(
+    s: &Session,
+    job: &Work,
+    root: &Path,
+    addr: &str,
+    model: &str,
+    role: &str,
+    fresh: bool,
+) -> Result {
+    managed::ensure(CHAT, addr).await?;
+    if !installed::downloaded(root, model) {
+        if s.settings().value.agent.local_only {
+            return Err(Fault::denied("The model is not available offline."));
+        }
+        job.until_stop(pull(s, job, addr, model)).await?;
+    }
+    job.progress("Checking the available context size", 0, 0)?;
+    let plan = engine::estimate(addr, model).await?;
+    let window = configure_context(s, &plan, role, fresh).await?;
+    job.progress("Testing answers and desktop tools", 0, 0)?;
+    let request = Input {
+        method: axum::http::Method::POST,
+        path: "/models/use".into(),
+        query: Default::default(),
+        body: json!({
+            "model": model,
+            "base_url": format!("{addr}/v1"),
+            "job": role,
+        }),
+    };
+    let test = job
+        .until_stop(super::add(s, &request, Some(window)))
+        .await?;
+    let message = test["message"].as_str().unwrap_or("Local chat is ready.");
+    Ok(json!({
+        "ok": true,
+        "model": model,
+        "message": format!("{message} The context size is {window} tokens."),
+    }))
+}
+
+/// Adding an unused model must not retune an existing engine. A fresh
+/// installation also takes the recommended keep-alive value.
+async fn configure_context(s: &Session, plan: &Value, role: &str, fresh: bool) -> Result<u64> {
+    let current = plan["current"].as_u64().unwrap_or(24576);
+    if role == "none" && !fresh {
+        return Ok(current);
+    }
+    let Some(recommended) = plan["recommended"].as_u64() else {
+        return Ok(current);
+    };
+    let adjust_keep_alive = fresh && plan["suggested_keep_alive"] != plan["keep_alive"];
+    if recommended == current && !adjust_keep_alive {
+        return Ok(current);
+    }
+    let mut patch = json!({"context": recommended});
+    if fresh {
+        patch["keep_alive"] = plan["suggested_keep_alive"].clone();
+    }
+    engine::apply(s, &patch).await?;
+    Ok(recommended)
+}
+
 pub(super) async fn route(s: Arc<Session>, r: &Input) -> Result {
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/models/starter") => Ok(s.jobs.status("starter")),

@@ -61,6 +61,49 @@ fn resolve(base: &Url, address: &str) -> Result<Url> {
     }
     Ok(url)
 }
+#[derive(serde::Serialize)]
+struct Collection {
+    name: String,
+    url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    events: Option<bool>,
+}
+
+fn collection(
+    node: Node<'_, '_>,
+    base: &Url,
+    home: &Url,
+    resource: (&str, &str),
+) -> Result<Option<Collection>> {
+    if !node.descendants().any(|item| item.has_tag_name(resource)) {
+        return Ok(None);
+    }
+    let address = href(node, base)?;
+    if address.path().trim_end_matches('/') == home.path().trim_end_matches('/') {
+        return Ok(None);
+    }
+    let display = child_text(node, DAV, "displayname");
+    let name = if display.is_empty() {
+        address.as_str()
+    } else {
+        display
+    };
+    // An omitted supported-component set means the calendar can accept events.
+    let events = (resource.0 == CAL).then(|| {
+        let mut components = node
+            .descendants()
+            .filter(|item| item.has_tag_name((CAL, "comp")))
+            .filter_map(|item| item.attribute("name"))
+            .peekable();
+        components.peek().is_none() || components.any(|name| name == "VEVENT")
+    });
+    Ok(Some(Collection {
+        name: name.to_owned(),
+        url: address.into(),
+        events,
+    }))
+}
+
 impl Reply {
     fn entries<T>(&self, mut map: impl FnMut(Node<'_, '_>) -> Result<Option<T>>) -> Result<Vec<T>> {
         let doc = Document::parse_with_options(
@@ -241,7 +284,7 @@ impl<'a> Server<'a> {
             .next()
             .ok_or_else(protocol)
     }
-    pub async fn collections(&self, cards: bool) -> Result<Vec<Value>> {
+    async fn collections(&self, cards: bool) -> Result<Vec<Collection>> {
         let (kind, ns, property, tag) = if cards {
             ("carddav", CARD, "addressbook-home-set", "addressbook")
         } else {
@@ -267,18 +310,7 @@ impl<'a> Server<'a> {
                 "1",
             )
             .await?;
-        reply.entries(|n|{
-            if !n.descendants().any(|v|v.has_tag_name((ns,tag))){return Ok(None)}
-            let address=href(n,&reply.url)?;
-            if address.path().trim_end_matches('/')==home.path().trim_end_matches('/'){return Ok(None)}
-            let display=child_text(n,DAV,"displayname");
-            let mut item=json!({"name":if display.is_empty(){address.as_str()}else{display},"url":address.as_str()});
-            if !cards{
-                let components=n.descendants().filter(|n|n.has_tag_name((CAL,"comp"))).filter_map(|c|c.attribute("name")).collect::<Vec<_>>();
-                item["events"]=(components.is_empty()||components.contains(&"VEVENT")).into()
-            }
-            Ok(Some(item))
-        })
+        reply.entries(|node| collection(node, &reply.url, &home, (ns, tag)))
     }
     pub async fn discover(&self) -> Result {
         let calendars = self.collections(false).await?;
@@ -299,8 +331,8 @@ impl<'a> Server<'a> {
             self.collections(cards)
                 .await?
                 .into_iter()
-                .filter(|v| cards || v["events"] == true)
-                .map(|e| e["url"].as_str().unwrap_or("").to_owned())
+                .filter(|item| item.events.unwrap_or(true))
+                .map(|item| item.url)
                 .collect()
         } else {
             chosen.clone()
