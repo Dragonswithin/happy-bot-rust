@@ -217,3 +217,66 @@ fn routine_tools_validate_and_sync() {
             .any(|e| e.file_name().to_string_lossy().contains("backup"))
     );
 }
+
+#[test]
+fn import_replaces_scheduled_units_and_disables_old_timer() {
+    let root = make_root();
+    prepare(&root);
+    let d = Daemon::start(root);
+    let mut settings = d.get("/settings")["settings"].take();
+    settings["routines"]["old"] = routine("Old request", "daily");
+    assert_eq!(put(&d, settings)["ok"], true);
+    let mut data = d.get("/export")["data"].take();
+    data["settings"]["routines"] = json!({"new":routine("New request","weekly")});
+    let result = d.post("/import", json!({"data":data}), 200);
+    assert!(result.get("warning").is_none(), "{result}");
+    let log = calls(&d);
+    assert!(
+        log.contains("disable --now happy-bot-routine-old-"),
+        "{log}"
+    );
+    assert!(log.contains("enable --now happy-bot-routine-new-"), "{log}");
+    let installed: Vec<_> = fs::read_dir(units(d.root.path()))
+        .unwrap()
+        .flatten()
+        .map(|f| f.path())
+        .collect();
+    assert_eq!(installed.len(), 2);
+    assert!(
+        installed
+            .iter()
+            .all(|f| f.file_name().unwrap().to_string_lossy().contains("-new-"))
+    );
+}
+
+#[test]
+fn delayed_activation_returns_saved_and_pending_then_completes() {
+    let root = make_root();
+    prepare(&root);
+    utility(
+        &root,
+        "systemctl",
+        r#"
+if [ "$2" = daemon-reload ]; then
+    while [ ! -f resume ]; do /bin/sleep 0.05; done
+fi
+echo "$*" >>systemctl.log"#,
+    );
+    let d = Daemon::start(root);
+    let mut settings = d.get("/settings")["settings"].take();
+    settings["routines"]["slow"] = routine("Slow request", "daily");
+    let result = put(&d, settings);
+    fs::write(d.root.path().join("resume"), "").unwrap();
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["pending"], true, "{result}");
+    assert!(result["warning"].as_str().unwrap().contains("saved"));
+    assert_eq!(
+        d.get("/settings")["settings"]["routines"]["slow"]["request"],
+        "Slow request"
+    );
+    let start = Instant::now();
+    while !calls(&d).contains("enable --now happy-bot-routine-slow-") {
+        assert!(start.elapsed() < Duration::from_secs(4));
+        thread::sleep(Duration::from_millis(25));
+    }
+}

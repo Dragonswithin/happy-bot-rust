@@ -180,13 +180,6 @@ pub(super) fn sync(config: &Config) -> Vec<String> {
     }
     problems
 }
-/// Sync after a settings save, only when the routines changed.
-pub(super) fn changed(before: &Config, after: &Config) -> Vec<String> {
-    if json!(before.routines) == json!(after.routines) {
-        return vec![];
-    }
-    sync(after)
-}
 fn describe(name: &str, r: &Routine) -> String {
     let mut when = vec![];
     if !r.schedule.is_empty() {
@@ -301,7 +294,7 @@ pub(super) fn run(s: &Session, tool: &str, args: &Value) -> Result<String> {
                     entry[key] = v.clone();
                 }
             }
-            let saved = save(s, |all| {
+            let (saved, warning) = save(s, |all| {
                 all.insert(name.clone(), entry);
             })?;
             let stored = saved
@@ -314,7 +307,10 @@ pub(super) fn run(s: &Session, tool: &str, args: &Value) -> Result<String> {
             } else {
                 "Saved"
             };
-            Ok(format!("{verb} the routine {}", describe(&name, stored)))
+            Ok(format!(
+                "{verb} the routine {}{warning}",
+                describe(&name, stored)
+            ))
         }
         "delete_routine" => {
             if !routines.contains_key(&name) {
@@ -328,10 +324,10 @@ pub(super) fn run(s: &Session, tool: &str, args: &Value) -> Result<String> {
                     "there is no routine named '{name}'. Saved: {saved}"
                 )));
             }
-            save(s, |all| {
+            let (_, warning) = save(s, |all| {
                 all.remove(&name);
             })?;
-            Ok(format!("Deleted the routine '{name}'."))
+            Ok(format!("Deleted the routine '{name}'.{warning}"))
         }
         _ => Err(Fault::invalid("Unknown routine action.")),
     }
@@ -339,8 +335,7 @@ pub(super) fn run(s: &Session, tool: &str, args: &Value) -> Result<String> {
 fn save(
     s: &Session,
     edit: impl FnOnce(&mut serde_json::Map<String, Value>),
-) -> Result<std::sync::Arc<happy_bot_core::Settings>> {
-    let before = s.settings();
+) -> Result<(std::sync::Arc<happy_bot_core::Settings>, String)> {
     let saved = s.profile().change(|doc| {
         if !doc["routines"].is_object() {
             doc["routines"] = json!({});
@@ -348,8 +343,15 @@ fn save(
         edit(doc["routines"].as_object_mut().expect("object"));
         Ok(())
     })?;
-    changed(&before.value, &saved.value);
-    Ok(saved)
+    let warning = s.reconcile();
+    Ok((
+        saved,
+        if warning.is_empty() {
+            warning
+        } else {
+            format!(" {warning}")
+        },
+    ))
 }
 
 #[cfg(test)]

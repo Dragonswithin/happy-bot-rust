@@ -82,7 +82,7 @@ fn import(s: &Session, data: &Value) -> Result {
     };
     index.prune(settings.value.history_days)?;
     let kept = index.ids()?.intersection(&staged).count();
-    s.monitor.nudges.notify_one();
+    drop(index);
     let missing = settings
         .value
         .models

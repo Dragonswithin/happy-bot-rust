@@ -137,8 +137,10 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
     };
     let result = match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/check") => super::doctor::run(&s).await,
-        ("GET", "/export") | ("POST", "/import") => {
-            blocking(move || super::history::transfer(&s, &r)).await
+        ("GET", "/export") => blocking(move || super::history::transfer(&s, &r)).await,
+        ("POST", "/import") => {
+            s.save_and_apply(move |s| super::history::transfer(s, &r))
+                .await
         }
         ("GET", "/conversations" | "/conversation")
         | (
@@ -316,8 +318,10 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             super::app_actions::route(&s, &r).await
         }
         ("GET", "/spend") => blocking(super::accounting::summary).await,
-        ("PUT", "/settings") | ("POST", "/ui" | "/memory") | ("GET", "/memory") => {
-            blocking(move || super::preferences::route(&s, &r)).await
+        ("GET", "/memory") => blocking(move || super::preferences::route(&s, &r)).await,
+        ("PUT", "/settings") | ("POST", "/ui" | "/memory") => {
+            s.save_and_apply(move |s| super::preferences::route(s, &r))
+                .await
         }
         _ => Err(Fault::new("unknown", "unknown endpoint")),
     };

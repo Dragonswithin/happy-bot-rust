@@ -174,16 +174,9 @@ pub(super) async fn route(s: Arc<Session>, r: &Input) -> Result {
     }
 }
 
-/// After a settings save outside these routes: bring the monthly timer in step
-/// when the `library` section changed. Called on a blocking thread of the
-/// runtime, so the systemd calls run on a task of their own.
-pub(super) fn saved(before: &Config, after: &Config) {
-    if json!(before.library) != json!(after.library) {
-        let c = after.clone();
-        tokio::spawn(async move {
-            let _ = schedule::sync(&c).await;
-        });
-    }
+/// Called in order on the blocking pool by the settings coordinator.
+pub(super) fn saved(after: &Config) -> std::result::Result<(), String> {
+    tokio::runtime::Handle::current().block_on(schedule::sync(after))
 }
 
 /// Bring the monthly update timer in step with the settings at startup.

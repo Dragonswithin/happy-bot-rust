@@ -223,6 +223,7 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
         let settings = s.settings();
         if health {
             let mut state = s.state.clone();
+            s.runtime_status(&mut state);
             state.root_broker = platform::broker();
             let costs = if settings.needs_accounting() {
                 platform::monthly_costs()
@@ -363,7 +364,7 @@ async fn serve() -> Result<()> {
         tokio::spawn(library::start(session.clone()));
         tokio::spawn(notices::start());
         let routine_session = session.clone();
-        tokio::task::spawn_blocking(move || routines::sync(&routine_session.settings().value));
+        tokio::task::spawn_blocking(move || routine_session.reconcile());
     }
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));

@@ -168,7 +168,9 @@ pub(super) async fn current_application() -> Value {
 pub(super) async fn route(s: &Session, r: &Input) -> Result {
     if r.path == "/context" {
         let kind = r.query.get("kind").map_or("combined", String::as_str);
-        return Ok(json!({"ok":true,"context":combined(kind).await}));
+        let context = combined(kind).await;
+        s.context_activity(kind);
+        return Ok(json!({"ok":true,"context":context}));
     }
     let config = &s.settings().value;
     if config.agent.app_context == ContextPolicy::Off {

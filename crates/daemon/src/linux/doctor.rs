@@ -147,16 +147,25 @@ pub(super) async fn run(s: &Session) -> Result {
         },
         "Install the programs needed for the features you use.",
     ));
-    let error = &s.state.last_error;
+    let mut status = s.state.clone();
+    s.runtime_status(&mut status);
+    let error = &status.last_error;
+    let pending = s.applying_settings();
     rows.push(check(
         "Background service",
-        error.is_empty(),
-        if error.is_empty() {
+        error.is_empty() && !pending,
+        if pending {
+            "Settings saved. Background services are still updating."
+        } else if error.is_empty() {
             "No errors recorded."
         } else {
             error
         },
-        "Restart the Happy Bot user service.",
+        if pending {
+            "Check again after the update finishes."
+        } else {
+            "Restart the Happy Bot user service."
+        },
     ));
     Ok(json!({"ok":true,"healthy":rows.iter().all(|v|v["ok"]==true),"checks":rows}))
 }
