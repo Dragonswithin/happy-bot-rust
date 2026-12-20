@@ -763,3 +763,59 @@ fn backups_read_only_saved_revisions_and_exclude_temporary_conversations() {
     );
     assert_eq!(backup(), original);
 }
+
+#[test]
+fn complete_long_answers_survive_restart_replay_and_markdown_export() {
+    let (server, root, config) = mock();
+    let mut d = launch(root, config);
+    let expected = format!("{} LAST WORD", "é🦀".repeat(10100));
+    let mut ids = vec![];
+    for chunk in [expected.len(), 100] {
+        let mut response = ask(&d, json!({"message":"Long answer please"}));
+        let id = response.next().unwrap()["conversation_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (mut s, _) = request(&server);
+        for part in expected.chars().collect::<Vec<_>>().chunks(chunk) {
+            let row = json!({"choices":[{"delta":{"content":part.iter().collect::<String>()}}]});
+            writeln!(s, "data: {row}\n").unwrap();
+        }
+        answer(s, "");
+        assert_eq!(response.last().unwrap()["stop"], "answered");
+        ids.push(id);
+    }
+    d.stop();
+    // Reproduce the older format on one copy as well.
+    let dir = d.root.path().join("data/happy-bot/conversations");
+    let mut legacy: Value =
+        serde_json::from_slice(&fs::read(dir.join(format!("{}.json", ids[0]))).unwrap()).unwrap();
+    legacy["id"] = json!("legacy");
+    for event in legacy["events"].as_array_mut().unwrap() {
+        if event["type"] == "text_delta" {
+            event["text"] = json!(expected.chars().take(20_000).collect::<String>());
+        }
+    }
+    fs::write(dir.join("legacy.json"), legacy.to_string()).unwrap();
+    ids.push("legacy".to_string());
+    let next = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+    for id in ids {
+        let view = next.get(&format!("/conversation?id={id}"));
+        let shown = view["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["type"] == "text_delta")
+            .map(|e| e["text"].as_str().unwrap())
+            .collect::<String>();
+        assert!(
+            shown == expected,
+            "replayed {} of {} bytes",
+            shown.len(),
+            expected.len()
+        );
+        let dest = next.root.path().join(format!("{id}.md"));
+        next.post("/conversations/export", json!({"path":dest,"id":id}), 200);
+        assert!(fs::read_to_string(dest).unwrap().contains(&expected));
+    }
+}

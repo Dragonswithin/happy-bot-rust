@@ -118,9 +118,33 @@ impl Chat {
         let data = store::bytes(&path(id)?, 32 * 1024 * 1024)
             .map_err(|_| store::storage())?
             .ok_or_else(missing)?;
-        let chat: Self = serde_json::from_slice(&data).map_err(|_| store::storage())?;
+        let mut chat: Self = serde_json::from_slice(&data).map_err(|_| store::storage())?;
         chat.validate(id)?;
+        chat.recover_previews();
         Ok(chat)
+    }
+    // Older builds kept a 20,000-character preview in events. Recover
+    // only an exact prefix of the same turn's corresponding visible answer.
+    fn recover_previews(&mut self) {
+        let turns = self.messages.split(|m| m["role"] == "user");
+        for (events, messages) in self.events.split_mut(|e| e["type"] == "user").zip(turns) {
+            let answers = messages
+                .iter()
+                .filter(|m| m["role"] == "assistant")
+                .filter_map(|m| m["text"].as_str())
+                .filter(|t| !t.is_empty());
+            let shown = events.iter_mut().filter(|e| e["type"] == "text_delta");
+            for (event, answer) in shown.zip(answers) {
+                if let Some(text) = event["text"].as_str()
+                    && text.len() >= 20_000
+                    && answer.len() > text.len()
+                    && text.chars().count() == 20_000
+                    && answer.starts_with(text)
+                {
+                    event["text"] = answer.into();
+                }
+            }
+        }
     }
     fn validate(&self, id: &str) -> Result<()> {
         let chat = self;
@@ -157,19 +181,11 @@ impl Chat {
                 if let Some(last) = self.events.last_mut().filter(|e| e["type"] == "text_delta")
                     && let Value::String(joined) = &mut last["text"]
                 {
-                    if joined.len() < 80_000 {
-                        if joined.len() + text.len() <= 20_000 {
-                            joined.push_str(text);
-                        } else {
-                            joined.extend(
-                                text.chars()
-                                    .take(20_000usize.saturating_sub(joined.chars().count())),
-                            );
-                        }
-                    }
+                    // Provider replies and the complete saved chat already
+                    // have byte limits. Keep the full stream for replay.
+                    joined.push_str(text);
                     return;
                 }
-                event["text"] = text.chars().take(20_000).collect::<String>().into();
             }
             "tool_result" if event["show_text"] != true => {
                 event["text"] = event["text"]
