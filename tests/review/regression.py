@@ -7,7 +7,7 @@ from the checkout and invokes it only in the isolated empty test environment.
 H10 writes only a draft to a simulated mailbox.
 Run from anywhere, supplying the path to an already built executable.
 
-    python3 -I regression.py PATH_TO_DAEMON [H02 H03 ...]
+    python3 -IB tests/review/regression.py PATH_TO_DAEMON [H02 H03 ...]
 
 The runner distinguishes observed failures from test setup problems.
 Exit status 0 means these checks passed, 1 means a regression was observed,
@@ -52,9 +52,9 @@ def isolated(binary, cases):
             mounts = ["--ro-bind", str(script), "/test/uninstall.sh"]
         cmd = [
             bwrap, "--die-with-parent", "--new-session", "--unshare-all",
-            "--ro-bind", "/usr", "/usr",
-            "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin",
-            "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
+            "--uid", "12001", "--gid", "12001",
+            "--ro-bind", "/usr", "/usr", "--ro-bind", "/bin", "/bin",
+            "--ro-bind-try", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
             "--dir", "/etc", "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
             "--ro-bind-try", "/etc/passwd", "/etc/passwd",
             "--ro-bind-try", "/etc/ssl/certs", "/etc/ssl/certs",
@@ -272,11 +272,10 @@ def h01():
     profile.stub("kbuildsycoca6", "exit 0")
     result = subprocess.run(["/bin/bash", script], cwd=profile.root, env=profile.env,
                             capture_output=True, text=True, timeout=15)
-    require(result.returncode in (0, 1), "Uninstaller could not run")
     calls = profile.home / "calls"
-    removals = [line for line in calls.read_text().splitlines() if "remove" in line] if calls.exists() else []
-    expect(timer.exists() and cli.exists() and not removals,
-           f"Foreign timer remains={timer.exists()}, removal requests={len(removals)}.")
+    expect(timer.exists() and cli.exists() and not calls.exists() and not (profile.home / "manager").exists(),
+           "The uninstaller touched a foreign installation or its service manager.")
+    require(result.returncode == 0 and "Nothing changed" in result.stdout, "Uninstaller did not confirm a clean no-op")
 
 
 def h02():

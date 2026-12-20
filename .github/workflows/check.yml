@@ -40,6 +40,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: tests/release-offline.sh
+      - run: python3 -IB tests/review/regression.py "${CARGO_TARGET_DIR:-target}/release/happy-bot-daemon"
       - run: python3 -IB tests/release-gate.py
       - run: python3 -IB -m unittest discover -s tests/wire
       - run: cargo build --workspace --locked

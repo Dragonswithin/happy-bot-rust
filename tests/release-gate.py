@@ -28,7 +28,9 @@ def check_graph():
     assert release["publish"]["if"] == "success() && startsWith(github.ref, 'refs/tags/v')"
     linux = check["jobs"]["linux"]
     test, = [step for step in linux["steps"] if step.get("run") == "tests/release-offline.sh"]
-    for node in (test, linux, release["verify"], release["archive"]):
+    regressions, = [step for step in linux["steps"] if "tests/review/regression.py" in step.get("run", "")]
+    assert linux["steps"].index(test) < linux["steps"].index(regressions)
+    for node in (test, regressions, linux, release["verify"], release["archive"]):
         assert "if" not in node and "continue-on-error" not in node
     archive = release["archive"]["steps"]
     commands = [step.get("run") or step["uses"] for step in archive]

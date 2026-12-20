@@ -19,6 +19,7 @@ linux:
     - cargo clippy --workspace --all-targets --locked -- -D warnings
     - cargo test --workspace --locked
     - tests/release-offline.sh
+    - python3 -IB tests/review/regression.py "${CARGO_TARGET_DIR:-target}/release/happy-bot-daemon"
     - python3 -IB tests/release-gate.py
     - python3 -IB -m unittest discover -s tests/wire
     - cargo build --workspace --locked
