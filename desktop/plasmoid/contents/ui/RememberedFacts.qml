@@ -60,8 +60,7 @@ SettingsSection {
         busy = true;
         page.client.request("POST", "/memory", { action, old, fact, local_only: localOnly, prompt }, data => {
             facts = data.settings.agent.remembered_facts;
-            if (action === "move")
-                page.settings = data.settings;
+            page.settings = data.settings;
             editing = null;
             deleting = null;
             entry.clear();

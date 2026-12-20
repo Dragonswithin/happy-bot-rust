@@ -1091,6 +1091,27 @@ fn private_settings_round_trip_and_endpoint_change() {
     assert_eq!(raw["voice"]["api_key"], "");
 }
 #[test]
+fn unrelated_saves_never_roll_back_a_fact_add_edit_or_deletion() {
+    let d = Daemon::start(make_root());
+    let mut old = d.get("/settings")["settings"].take();
+    let mut steps = 20;
+    for change in [
+        json!({"action":"add", "fact":"I like tea."}),
+        json!({"action":"edit", "old":"I like tea.", "fact":"I like coffee."}),
+        json!({"action":"delete", "old":"I like coffee."}),
+    ] {
+        d.post("/memory", change, 200);
+        let facts = d.get("/memory")["facts"].take();
+        old["agent"]["max_steps"] = json!(steps);
+        steps += 10;
+        old = d.save(old, 200)["settings"].take();
+        assert_eq!(old["agent"]["remembered_facts"], facts);
+        assert_eq!(d.get("/memory")["facts"], facts);
+    }
+    assert_eq!(old["agent"]["remembered_facts"], json!([]));
+}
+
+#[test]
 fn external_edits_and_invalid_changes_preserve_saved_settings() {
     let d = Daemon::start(make_root());
     let path = d.root.path().join("config/happy-bot/config.json");

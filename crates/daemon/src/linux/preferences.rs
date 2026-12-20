@@ -288,10 +288,19 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
             ),
             "/memory" => edit_fact(&mut v["agent"], &r.body)?,
             _ => {
-                if !r.body["settings"].is_object() {
-                    return Err(Fault::invalid("settings must be an object"));
+                let mut incoming = r.body["settings"].clone();
+                let agent = incoming
+                    .as_object_mut()
+                    .ok_or_else(|| Fault::invalid("settings must be an object"))?
+                    .entry("agent")
+                    .or_insert_with(|| json!({}));
+                // Memory has its own compare-and-edit API. Take the live
+                // value under the writer lock, including an empty list after
+                // the last fact is deleted. Import deliberately replaces it.
+                if agent.is_object() {
+                    agent["remembered_facts"] = v["agent"]["remembered_facts"].clone();
                 }
-                *v = r.body["settings"].clone();
+                *v = incoming;
             }
         }
         Ok(())
