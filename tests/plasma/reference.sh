@@ -16,6 +16,10 @@ cp "$kde/tests/test_theme_coverage.py" "$tmp/tests/"
 python3 -IB -m unittest discover -s "$tmp/tests" -p test_theme_coverage.py
 ui="$tmp/plasmoid/io.github.dragonswithin.happybot/contents/ui"
 cp "$kde/tests/"{tst_*.qml,touchTargets.js} "$tmp/tests/"
+# The KDE sensor editor lived in Notifications. Test the link left in its
+# place, and run the sensor editing scenarios in the staged System info page.
+sed 's|import "../ui" as Happy|import "../plasmoid/io.github.dragonswithin.happybot/contents/ui" as Happy|' \
+    "$root/tests/assistant/tst_SensorAlerts.qml" > "$tmp/tests/tst_SensorAlerts.qml"
 # The upstream wizard mock leaves two voice writes outstanding. The Rust
 # client serializes saves. Acknowledge each in the temporary copy, checking
 # that the second choice waits and keeping both upstream value assertions.
@@ -55,6 +59,22 @@ for line, previous in [
         raise SystemExit("Check the reference wizard fixture for changes to voice selection")
     content = content.replace(line, previous + "\n            " + line)
 wizard.write_text(content)
+
+notifications = wizard.with_name("tst_Notifications.qml")
+content = notifications.read_text()
+start = content.index('function test_sensor_editor()')
+end = content.index('function test_independent_choices_and_master()', start)
+assert 'findChild(page, "configureSensors")' in content[start:end]
+notifications.write_text(content[:start] + '''function test_sensor_link() {
+            let opened = false;
+            page.openSystemInfo = () => { opened = true; };
+            const link = findChild(page, "openSystemInfo");
+            tryVerify(() => link.visible);
+            verify(!findChild(page, "configureSensors"));
+            link.clicked();
+            verify(opened);
+        }
+        ''' + content[end:])
 PY
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software HAPPY_BOT_CLIENT="$bin/happy-bot"

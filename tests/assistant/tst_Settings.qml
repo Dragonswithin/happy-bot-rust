@@ -56,6 +56,14 @@ Item {
             mouseClick(rivetButton)
             tryCompare(page, "robotStyle", "rivet")
             tryVerify(() => !Happy.SharedUiPreferences.pending.length)
+            dialog.category = 3
+            tryVerify(() => !!findChild(dialog.currentPage, "openSystemInfo")?.visible)
+            verify(!findChild(dialog.currentPage, "configureSensors"))
+            mouseClick(findChild(dialog.currentPage, "openSystemInfo"))
+            tryVerify(() => page.systemVisible && !page.settingsVisible)
+            app.session.closeSystemInfo()
+            page.settingsRequested()
+            tryVerify(() => page.settingsVisible)
             dialog.category = 0
             tryVerify(() => !!findChild(dialog.currentPage, "openSetupStep-chat")?.visible)
             mouseClick(findChild(dialog.currentPage, "openSetupStep-chat"))
