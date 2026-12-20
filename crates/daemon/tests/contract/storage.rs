@@ -2,8 +2,8 @@
 //! background moves of large downloads with rollback, library reader
 //! repointing, and feature stores moved before the next start.
 //!
-//! Every path lives in the test's temporary root. No helper unit exists, so
-//! no `systemctl` command runs. Moves stay on one filesystem, exercising the
+//! Every path lives in the test's temporary root. A fake `systemctl` handles
+//! the helper stop and restart test. Moves stay on one filesystem, exercising the
 //! rename path; `moving.rs` unit tests cover cross-volume copies.
 use super::*;
 
@@ -328,4 +328,54 @@ fn moved_history_has_a_private_readable_root_and_keeps_child_modes() {
     );
     assert_eq!(fs::read_to_string(child).unwrap(), "kept");
     assert_eq!(next.get("/conversations")["ok"], true);
+}
+
+#[test]
+fn second_helper_stop_failure_resumes_the_first_and_reports_restart_failure() {
+    for restart_status in [0, 1] {
+        let root = make_root();
+        let envs = root.path().join("data/happy-bot/features/environments");
+        fs::create_dir_all(&envs).unwrap();
+        let units = root.path().join("config/systemd/user");
+        fs::create_dir_all(&units).unwrap();
+        for name in ["radicale", "searxng"] {
+            fs::write(
+                units.join(format!("happy-bot-{name}.service")),
+                "[Unit]\nX-HappyBot=yes\nX-HappyBotRust=yes\n",
+            )
+            .unwrap();
+        }
+        super::turns::utility(
+            &root,
+            "systemctl",
+            &format!(
+                r#"
+echo "$*" >> "$XDG_CONFIG_HOME/log"
+case "$*" in
+    *"is-active "*) echo active ;;
+    *"stop happy-bot-searxng.service") exit 1 ;;
+    *"start happy-bot-radicale.service") exit {restart_status} ;;
+esac"#
+            ),
+        );
+        let mut d = launch(root, json!({}));
+        let drive = d.root.path().join("drive");
+        d.post("/storage", json!({"kind":"software","folder":drive}), 200);
+        d.stop();
+        let next = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+        let status = next.get("/storage?kind=software");
+        let error = status["error"].as_str().unwrap();
+        assert!(
+            error.contains("Could not stop happy-bot-searxng"),
+            "{status}"
+        );
+        assert_eq!(
+            error.contains("Could not restart happy-bot-radicale"),
+            restart_status != 0
+        );
+        assert!(!envs.is_symlink());
+        let commands = fs::read_to_string(next.root.path().join("config/log")).unwrap();
+        assert!(commands.contains("stop happy-bot-radicale.service"));
+        assert!(commands.contains("start happy-bot-radicale.service"));
+    }
 }

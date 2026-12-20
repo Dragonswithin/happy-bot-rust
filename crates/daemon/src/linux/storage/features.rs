@@ -411,60 +411,78 @@ fn return_files(kind: &str) {
     let _ = fs::remove_dir(anchor);
 }
 
-/// Stop Happy Bot's own active units for a kind; returns those to restart.
-fn quiet(kind: &str) -> Result<Vec<String>> {
-    let units: &[&str] = match kind {
-        "web" => &["searxng"],
-        "calendar" => &["radicale"],
-        "photo_service" => &["immich"],
-        "home" => &["homeassistant"],
-        "software" => &["radicale", "searxng"],
-        _ => &[],
-    };
-    let mut stopped = vec![];
-    for name in units {
-        let unit = format!("happy-bot-{name}.service");
-        let path = crate::linux::managed::dir().join(&unit);
-        let Ok(text) = fs::read_to_string(&path) else {
-            continue;
+/// Keep ownership of the stopped list across partial failures.
+#[derive(Default)]
+struct Paused(Vec<String>);
+impl Paused {
+    fn quiet(&mut self, kind: &str) -> Result<()> {
+        let units: &[&str] = match kind {
+            "web" => &["searxng"],
+            "calendar" => &["radicale"],
+            "photo_service" => &["immich"],
+            "home" => &["homeassistant"],
+            "software" => &["radicale", "searxng"],
+            _ => &[],
         };
-        let state = Command::new("systemctl")
-            .args(["--user", "is-active", &unit])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-            .unwrap_or_default();
-        match state.as_str() {
-            "inactive" | "failed" => continue,
-            "active" | "activating" | "reloading" => {}
-            other => {
-                return Err(fail(format!(
-                    "Could not verify that {unit} is stopped: {other}"
-                )));
+        for name in units {
+            let unit = format!("happy-bot-{name}.service");
+            let path = crate::linux::managed::dir().join(&unit);
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let state = Command::new("systemctl")
+                .args(["--user", "is-active", &unit])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+                .unwrap_or_default();
+            match state.as_str() {
+                "inactive" | "failed" => continue,
+                "active" | "activating" | "reloading" => {}
+                other => {
+                    return Err(fail(format!(
+                        "Could not verify that {unit} is stopped: {other}"
+                    )));
+                }
             }
+            if crate::linux::managed::setting(&text, "X-HappyBot") != Some("yes") {
+                return Err(fail(format!("{unit} is in use.")));
+            }
+            let ok = Command::new("systemctl")
+                .args(["--user", "stop", &unit])
+                .status()
+                .is_ok_and(|s| s.success());
+            if !ok {
+                return Err(fail(format!("Could not stop {unit}.")));
+            }
+            self.0.push(unit);
         }
-        if crate::linux::managed::setting(&text, "X-HappyBot") != Some("yes") {
-            return Err(fail(format!("{unit} is in use.")));
-        }
-        let ok = Command::new("systemctl")
-            .args(["--user", "stop", &unit])
-            .status()
-            .is_ok_and(|s| s.success());
-        if !ok {
-            return Err(fail(format!("Could not stop {unit}.")));
-        }
-        stopped.push(unit);
+        Ok(())
     }
-    Ok(stopped)
+
+    // Startup can be a dependency of these services. Queue starts without
+    // blocking on this daemon's own readiness. Attempt all, even on failure.
+    fn resume(&mut self) -> Vec<String> {
+        self.0
+            .drain(..)
+            .rev()
+            .filter(|unit| {
+                !Command::new("systemctl")
+                    .args(["--user", "--no-block", "start", unit])
+                    .status()
+                    .is_ok_and(|s| s.success())
+            })
+            .collect()
+    }
 }
-fn resume(units: &[String]) {
-    for unit in units {
-        let _ = Command::new("systemctl")
-            .args(["--user", "--no-block", "start", unit])
-            .status();
+impl Drop for Paused {
+    fn drop(&mut self) {
+        for unit in self.resume() {
+            eprintln!("Could not restart {unit} after a storage move.");
+        }
     }
 }
 
-fn apply_one(c: &Config, kind: &str, entry: &Value) -> Result<String> {
+fn apply_one(c: &Config, kind: &str, entry: &Value, paused: &mut Paused) -> Result<String> {
     let pending = entry["pending"].as_str().unwrap_or_default();
     let value = checked(c, kind, pending)?["folder"]
         .as_str()
@@ -484,34 +502,30 @@ fn apply_one(c: &Config, kind: &str, entry: &Value) -> Result<String> {
     if !value.is_empty() {
         destination_parent(&value, kind)?;
     }
-    let stopped = quiet(kind)?;
-    let result = (|| {
-        gather_files(kind)?;
-        let mut done: Vec<PathBuf> = vec![];
-        for alias in anchors(kind) {
-            if let Err(e) = move_directory(
-                &alias,
-                &target(previous, kind, &alias),
-                &target(&value, kind, &alias),
-            ) {
-                for back in done.iter().rev() {
-                    let _ = move_directory(
-                        back,
-                        &target(&value, kind, back),
-                        &target(previous, kind, back),
-                    );
-                }
-                return Err(e);
+    paused.quiet(kind)?;
+    gather_files(kind)?;
+    let mut done: Vec<PathBuf> = vec![];
+    for alias in anchors(kind) {
+        if let Err(e) = move_directory(
+            &alias,
+            &target(previous, kind, &alias),
+            &target(&value, kind, &alias),
+        ) {
+            for back in done.iter().rev() {
+                let _ = move_directory(
+                    back,
+                    &target(&value, kind, back),
+                    &target(previous, kind, back),
+                );
             }
-            done.push(alias);
+            return Err(e);
         }
-        if value.is_empty() && file_kind(kind) {
-            return_files(kind);
-        }
-        Ok(())
-    })();
-    resume(&stopped);
-    result.map(|()| value)
+        done.push(alias);
+    }
+    if value.is_empty() && file_kind(kind) {
+        return_files(kind);
+    }
+    Ok(value)
 }
 
 /// Apply every scheduled feature move. Never fails: a kind that cannot move
@@ -529,11 +543,19 @@ pub(super) fn apply(c: &Config) -> Result<()> {
         if entry.get("pending").is_none() {
             continue;
         }
-        match apply_one(c, &kind, &entry) {
-            Ok(folder) => {
-                saved.insert(kind, json!({"folder":folder}));
-            }
-            Err(e) => saved[&kind]["error"] = e.message.into(),
+        let mut paused = Paused::default();
+        let result = apply_one(c, &kind, &entry, &mut paused);
+        let failed = paused.resume();
+        let mut errors = vec![];
+        match result {
+            Ok(folder) => saved[&kind] = json!({"folder":folder}),
+            Err(e) => errors.push(e.message),
+        }
+        if !failed.is_empty() {
+            errors.push(format!("Could not restart {}.", failed.join(", ")));
+        }
+        if !errors.is_empty() {
+            saved[&kind]["error"] = errors.join(" ").into();
         }
         save(&saved)?;
     }
