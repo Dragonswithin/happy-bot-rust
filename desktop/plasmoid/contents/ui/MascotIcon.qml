@@ -20,23 +20,21 @@ Item {
     readonly property string transfer: mascot && !activity.recording && expression !== "nudge" ? activity.transfer : ""
     readonly property real unit: Math.min(width, height) / 48
 
-    // One nod as the CPU gets busy, or one squeeze as memory gets tight.
-    // Settle into the drawn pose for as long as the condition holds.
-    transform: Scale {
-        id: headScale
-        origin.x: face.width / 2
-        origin.y: face.height * 0.84
-        SequentialAnimation on yScale {
+    // Keep the artwork in proportion, including when the shortcut reappears
+    // while the CPU is busy or memory is tight.
+    transform: Translate {
+        id: motion
+        SequentialAnimation on y {
             running: face.moving && face.expression === "busy"
-            NumberAnimation { from: 1; to: 0.83; duration: Kirigami.Units.shortDuration }
-            NumberAnimation { to: 1; duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
-            onStopped: headScale.yScale = 1
+            NumberAnimation { from: 0; to: 2 * face.unit; duration: Kirigami.Units.shortDuration }
+            NumberAnimation { to: 0; duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
+            onStopped: motion.y = 0
         }
-        SequentialAnimation on xScale {
+        SequentialAnimation on x {
             running: face.moving && face.expression === "memory"
-            NumberAnimation { from: 1; to: 0.80; duration: Kirigami.Units.shortDuration }
-            NumberAnimation { to: 1; duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
-            onStopped: headScale.xScale = 1
+            NumberAnimation { from: 0; to: -2 * face.unit; duration: Kirigami.Units.shortDuration }
+            NumberAnimation { to: 0; duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic }
+            onStopped: motion.x = 0
         }
     }
 
