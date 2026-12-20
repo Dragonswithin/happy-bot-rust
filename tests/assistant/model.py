@@ -82,6 +82,14 @@ class Model(BaseHTTPRequestHandler):
             elif str(request).startswith("In one reply"):
                 send({"tool_calls": [{"id": "w", "index": 0, "function": {"name": "get_weather", "arguments": "{}"}},
                                      {"id": "t", "index": 1, "function": {"name": "get_time", "arguments": "{}"}}]}, "tool_calls")
+            elif request in ("index__search", "web__search"):
+                previous = [m for m in body["messages"] if m["role"] == "tool"]
+                names = {t["function"]["name"] for t in body["tools"]}
+                assert {"index__search", "web__search"} <= names
+                if previous:
+                    send({"content": previous[-1]["content"]}, "stop")
+                else:
+                    tool(request, {"q": "demo"})
             elif request in ("Direct fixture", "App fixture"):
                 previous = [m for m in body["messages"] if m["role"] == "tool"]
                 names = {t["function"]["name"] for t in body["tools"]}

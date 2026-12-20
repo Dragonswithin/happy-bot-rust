@@ -49,10 +49,11 @@ class Tool(BaseHTTPRequestHandler):
             out = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}
         elif method == "tools/list":
             schema = dict(type="object", properties={"q": {"type": "string"}}, required=["q"])
-            out = {"tools": [dict(name=n, inputSchema=schema) for n in ("lookup", "hidden")]}
+            out = {"tools": [dict(name=n, inputSchema=schema) for n in ("lookup", "hidden", "search")]}
         elif method == "tools/call":
-            assert frame["params"] == {"name": "lookup", "arguments": {"q": "demo"}}
-            self.server.calls += 1
+            assert frame["params"]["name"] in ("lookup", "search")
+            assert frame["params"]["arguments"] == {"q": "demo"}
+            self.server.calls.append((self.path, frame["params"]["name"]))
             out = {"content": [{"type": "text", "text": "Fixture match 123"}]}
         else:
             assert method == "notifications/initialized"
@@ -87,7 +88,7 @@ assert result["isError"] is False and result["content"][0]["text"]
 _, result = pipe(["mcp-serve"], "set_volume", {"percent": 88})
 assert result["isError"] and "approval" in result["content"][0]["text"]
 with ThreadingHTTPServer(("127.0.0.1", 0), Tool) as http:
-    http.calls = 0
+    http.calls = []
     threading.Thread(target=http.serve_forever, daemon=True).start()
     settings["tool_servers"]["fixture"] = dict(url="http://127.0.0.1:" + str(http.server_port),
         headers={"Authorization": "Bearer " + secret}, enabled=True, read_only=True,
@@ -99,9 +100,21 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Tool) as http:
     settings["tool_servers"]["fixture"]["approve_each_call"] = True
     update(settings)
     assert "approval was withheld" in run("ask", "--model", "Demo", "--ephemeral", "App fixture")
-    assert http.calls == 2
+    assert http.calls == [("/", "lookup")] * 2
+    # These names in the reference inventory are generated from the two
+    # configured server names. Check delivery, including both role bindings.
+    settings = call("/settings")["settings"]
+    for name, role in (("index", "file_search"), ("web", "web_search")):
+        settings["tool_servers"][name] = dict(url=f"http://127.0.0.1:{http.server_port}/{name}",
+            headers={"Authorization": "Bearer " + secret}, enabled=True, read_only=True,
+            tools=["search"], approve_each_call=False)
+        settings["roles"][role] = dict(server=name, tool="search", query_argument="q")
+    update(settings)
+    for name in ("index__search", "web__search"):
+        assert run("ask", "--model", "Demo", "--ephemeral", name).strip() == "Fixture match 123"
+    assert http.calls[2:] == [("/index", "search"), ("/web", "search")]
     http.shutdown()
 original["_revision"] = call("/settings")["settings"]["_revision"]
 update(original)
 assert not call("/tools/catalog")["ok"]
-print("PASS file, SearXNG, MCP stdio, lending policy, direct and on-demand tools, allowlist and refusal")
+print("PASS file, SearXNG, MCP stdio, lending, direct and on-demand tools, role aliases and refusal")

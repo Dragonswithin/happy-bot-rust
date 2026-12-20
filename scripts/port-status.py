@@ -53,15 +53,17 @@ def supported():
 def main():
     routes, cli = references()
     implemented, commands, tools = supported()
+    aliases = {name for name in CATALOG if "__" in name}
     rows = [("HTTP routes", routes, implemented), ("CLI groups", cli, commands),
-            ("Tool dispatch names", set(CATALOG), tools)]
+            ("Static tool names", set(CATALOG) - aliases, tools)]
     for name, target, present in rows:
         print(f"{name}   {len(target & present)} of {len(target)}")
         if "--brief" in sys.argv:
             continue
         for item in sorted(target - present):
             print("   ", " ".join(item) if isinstance(item, tuple) else item)
-    print("Counts describe source mappings only. Check docs/PARITY.md for tested workflows.")
+    print(f"Configured tool aliases   {len(aliases)} ({', '.join(sorted(aliases))})")
+    print("Counts describe source mappings only. See docs/CAPABILITIES.md for tested workflows.")
 
 
 if __name__ == "__main__":
