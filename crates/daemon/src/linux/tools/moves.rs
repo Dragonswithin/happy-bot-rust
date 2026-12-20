@@ -12,12 +12,12 @@
 //! landing identity seen at assessment, an existing item without `overwrite`
 //! and a folder moved into itself, then performs the change with `transfer`
 //! and journals `moved` or `copied` for `reversal`.
+use super::reversal;
 use super::{
     Fault, Result, Value,
     gate::{self, Assessment, State},
     paths, required, transfer,
 };
-use crate::linux::undo;
 use serde_json::json;
 use std::path::Path;
 
@@ -120,16 +120,18 @@ pub(super) fn relocate(
         .map_err(|e| transfer::failure(moving, source, e))?;
     let (src, dst) = (source.display(), landing.display());
     let journal = if moving {
-        undo::record(
+        reversal::record(
             "moved",
             &format!("Moved {src} to {dst}"),
             json!({"tool":"move_path","source":source,"landing":landing,"replaced":replaced}),
+            landing,
         )
     } else {
-        undo::record(
+        reversal::record(
             "copied",
             &format!("Copied {src} to {dst}"),
             json!({"tool":"copy_path","copy":landing,"replaced":replaced}),
+            landing,
         )
     };
     journal

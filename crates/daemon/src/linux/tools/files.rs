@@ -174,8 +174,21 @@ fn append(path: &Path, content: &str, expected: Option<paths::Stamp>) -> Result<
     }
     let size = file.metadata().map_err(fail)?.size();
     file.write_all(content.as_bytes()).map_err(fail)?;
-    undo::record("file_appended", &format!("Appended to {}", path.display()), json!({"tool":"write_text_file","path":path,"size":size,"added":content.len(),"tail":store::hash(content.as_bytes())}))
-        .map_err(|_| Fault::failed("Appended, but could not record undo. Review the file before making more changes."))
+    let details = json!({
+        "tool":"write_text_file","path":path,"size":size,
+        "added":content.len(),"tail":store::hash(content.as_bytes())
+    });
+    super::reversal::record(
+        "file_appended",
+        &format!("Appended to {}", path.display()),
+        details,
+        path,
+    )
+    .map_err(|_| {
+        Fault::failed(
+            "Appended, but could not record undo. Review the file before making more changes.",
+        )
+    })
 }
 fn replace(path: &Path, content: &str, summary: &str, tool: &str) -> Result<()> {
     let real = documents::destination(path)?;
@@ -325,10 +338,11 @@ fn make_directory(path: &Path, assessed: Option<State>) -> Result<String> {
     }
     fs::create_dir_all(path)
         .map_err(|e| Fault::failed(format!("could not create {}: {e}", path.display())))?;
-    undo::record(
+    super::reversal::record(
         "folder_created",
         &format!("Created folder {}", path.display()),
         json!({"tool":"make_directory","path":path,"topmost":topmost}),
+        &topmost,
     )
     .map_err(|_| Fault::failed("Created the folder, but could not record undo."))?;
     Ok(format!("Created folder {}.", path.display()))

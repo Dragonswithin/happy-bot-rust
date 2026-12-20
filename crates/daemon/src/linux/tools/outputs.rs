@@ -8,8 +8,8 @@
 //! name beside the target and publishes it with `transfer::publish_new` only if
 //! the name is still free, removing the staging folder either way. `created`
 //! journals the output as `output_created`, which `reversal` moves to the trash.
+use super::reversal;
 use super::{Fault, Result, paths, transfer};
-use crate::linux::undo;
 use serde_json::json;
 use std::{
     fs,
@@ -40,10 +40,11 @@ pub(super) fn new_output(path: &Path) -> Result<()> {
 }
 /// Journal a new output so undo moves it to the trash.
 pub(super) fn created(tool: &str, path: &Path, what: &str) -> Result<String> {
-    undo::record(
+    reversal::record(
         "output_created",
         &format!("Created {}", path.display()),
         json!({"tool":tool,"copy":path}),
+        path,
     )
     .map_err(|_| Fault::failed("Created the output, but could not record undo."))?;
     Ok(format!("{what} {}.", path.display()))
