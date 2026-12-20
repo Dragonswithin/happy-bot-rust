@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "messages.js" as Messages
+import "SettingsEdits.js" as Edits
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 
@@ -51,6 +52,11 @@ ColumnLayout {
     property bool offline: false
     readonly property bool ready: settings !== null
     property var client: daemon
+    property int readGeneration: 0
+    property var pending: []
+    property var draft: null
+    readonly property bool saving: pending.length > 0
+    onSettingsChanged: ++readGeneration
 
     visible: !ready || offline || message.length > 0
     spacing: Kirigami.Units.smallSpacing
@@ -67,48 +73,83 @@ ColumnLayout {
         store.messageIsError = isError === true;
     }
 
+    function accept(data) {
+        if (store.offline) store.report("", false);
+        store.offline = false;
+        store.rankedModels = data.ranked_models || [];
+        store.settings = data.settings;
+        store.effectiveFolders = data.effective_folders || {};
+        store.terminals = data.terminals || [];
+        store.suggestedInstructions = data.suggested_instructions || "";
+    }
+
     function reload() {
+        if (store.saving) return; // The last write refreshes the view.
+        const generation = ++store.readGeneration;
         store.client.request("GET", "/settings", null, function(data) {
-            if (!store) return;
-            if (store.offline) store.report("", false);
-            store.offline = false;
-            store.rankedModels = data.ranked_models || [];
-            store.settings = data.settings;
-            store.effectiveFolders = data.effective_folders || {};
-            store.terminals = data.terminals || [];
-            store.suggestedInstructions = data.suggested_instructions || "";
+            if (store && generation === store.readGeneration) store.accept(data);
         }, function(data) {
-            if (!store) return;
+            if (!store || generation !== store.readGeneration) return;
             store.offline = true;
             store.report(data.error || Messages.i18n("The assistant is not running"), true);
         });
     }
 
-    // `then` runs after a successful save, `failed(message)` after a refused one (both optional), so a form
-    // can also say so beside what was changed.
     function save(mutate, then, failed) {
-        if (!store.settings) {
+        if (!store.settings) return;
+        ++store.readGeneration;
+        const base = store.draft || store.settings;
+        const changed = Edits.copy(base);
+        mutate(changed);
+        store.draft = changed;
+        store.pending = store.pending.concat([{ changes: Edits.edits(base, changed), then, failed }]);
+        if (store.pending.length === 1) store.sendNext(false);
+    }
+
+    function refreshBeforeRetry() {
+        store.client.request("GET", "/settings", null, function(data) {
+            if (!store) return;
+            store.accept(data);
+            store.sendNext(true);
+        }, function(data) {
+            if (store) store.finish(data, false);
+        });
+    }
+
+    function sendNext(retried) {
+        // A service-specific response may have replaced our page snapshot.
+        if (!retried && !store.settings._revision) {
+            store.refreshBeforeRetry();
             return;
         }
-        const changed = JSON.parse(JSON.stringify(store.settings));
-        mutate(changed);
+        const changed = Edits.apply(store.settings, store.pending[0].changes);
+        if (!changed) {
+            store.finish({ error: Messages.i18n("This setting changed in another window. Check the new value and try again.") }, false);
+            return;
+        }
         store.client.request("PUT", "/settings", { settings: changed }, function(data) {
-            if (!store) return;
-            store.settings = data.settings;
-            store.report(Messages.i18n("Saved."), false);
-            store.reload();
-            if (then) {
-                then();
-            }
+            if (store) store.finish(data, true);
         }, function(data) {
             if (!store) return;
-            store.report(data.error || Messages.i18n("That could not be saved"), true);
-            // Rebind controls that already show the refused value.
-            store.settings = JSON.parse(JSON.stringify(store.settings));
-            if (failed) {
-                failed(data.error || Messages.i18n("That could not be saved"));
-            }
+            if (!retried && data.code === "stale") store.refreshBeforeRetry();
+            else store.finish(data, false);
         });
+    }
+
+    function finish(data, ok) {
+        const item = store.pending[0];
+        const message = data.error || Messages.i18n("That could not be saved");
+        store.settings = ok ? data.settings : Edits.copy(store.settings);
+        store.report(ok ? (data.warning || Messages.i18n("Saved.")) : message, !ok || !!data.warning);
+        store.pending = store.pending.slice(1);
+        if (store.saving) {
+            store.sendNext(false);
+        } else {
+            store.draft = null;
+            store.reload();
+        }
+        if (ok && item.then) item.then();
+        if (!ok && item.failed) item.failed(message);
     }
 
     ClosableMessage {
