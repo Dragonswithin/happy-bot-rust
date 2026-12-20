@@ -194,26 +194,23 @@ fn save(s: &Session, next: &Storage, old_library: &Path, new_library: &Path) -> 
         if old == new {
             return Ok(());
         }
-        let swap = |list: &mut Value| {
-            if let Some(items) = list.as_array_mut() {
-                let mut seen = std::collections::BTreeSet::new();
-                items.retain_mut(|v| {
-                    if v.as_str() == Some(&old) {
-                        *v = Value::from(new.as_ref())
-                    }
-                    seen.insert(v.to_string())
-                });
+        let swap = |v: &mut Value| {
+            if v.as_str() == Some(&old) {
+                *v = Value::from(new.as_ref());
             }
         };
-        let listed = doc["library"]["folders"]
-            .as_array()
-            .is_some_and(|f| f.iter().any(|v| v.as_str() == Some(&old)));
-        if listed {
-            swap(&mut doc["library"]["folders"]);
+        if let Some(folders) = doc["library"]["folders"].as_array_mut()
+            && folders.iter().any(|v| v.as_str() == Some(&old))
+        {
+            folders.iter_mut().for_each(swap);
+            let mut seen = std::collections::BTreeSet::new();
+            folders.retain(|v| seen.insert(v.to_string()));
             if let Some(server) = doc["library"]["server"].as_str().map(str::to_owned)
                 && doc["tool_servers"][&server].is_object()
+                && let Some(args) = doc["tool_servers"][&server]["args"].as_array_mut()
             {
-                swap(&mut doc["tool_servers"][&server]["args"]);
+                // Repeated switches and their values are significant.
+                args.iter_mut().for_each(swap);
             }
         }
         Ok(())

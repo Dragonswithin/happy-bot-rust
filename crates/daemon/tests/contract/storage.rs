@@ -146,7 +146,9 @@ fn archives_move_repoints_the_library_reader() {
     let old = library.to_str().unwrap().to_owned();
     let config = json!({
         "library":{"folders":[old],"server":"library"},
-        "tool_servers":{"library":{"command":"uvx","args":["openzim-mcp","--mode","advanced",old]}},
+        "tool_servers":{"library":{"command":"uvx","args":[
+            "--with","dep-a","--with","dep-b","openzim-mcp","--mode","advanced",old,old
+        ]}},
     });
     let d = launch(root, config);
     let target = d.root.path().join("books");
@@ -167,7 +169,17 @@ fn archives_move_repoints_the_library_reader() {
     assert_eq!(config["library"]["folders"], json!([new]));
     assert_eq!(
         config["tool_servers"]["library"]["args"],
-        json!(["openzim-mcp", "--mode", "advanced", new])
+        json!([
+            "--with",
+            "dep-a",
+            "--with",
+            "dep-b",
+            "openzim-mcp",
+            "--mode",
+            "advanced",
+            new,
+            new
+        ])
     );
     assert_eq!(done["library"], new.to_str().unwrap());
 }
