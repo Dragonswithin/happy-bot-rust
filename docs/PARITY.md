@@ -1075,13 +1075,14 @@ GET route. The first run found four gaps, now fixed:
   reference's 400 `invalid`.
 - `/models/thinking` without a known model returned defaults instead of 404.
 
-Now 51 of 62 routes match exactly. In the other 11 the Rust reply only adds
-fields: `ok`, `services`, `settings_source`, `type`, process `started` for
-PID-reuse protection, `cpu.sensor`, export metadata and the setup options'
-`everyday` list. The exception is `/calendar/events`, where the reference
-answers 500 without a calendar. No route lacks a field the reference sends.
-POST routes and streamed events are covered by the contract and QML tests,
-not by this comparison.
+The visual and wire suites share profile staging and the loopback calendar.
+The wire gate checks both daemons for settings errors before comparing all
+62 non-polling GETs. It rejects unexpected statuses even when both daemons
+fail. Explicit exceptions in `tests/wire/shapes.py` cover added Rust fields,
+live samples and the reference's 500 response without a calendar. Selected
+values include settings, ranked models, memory, conversation events, tasks,
+calendar events and the calculator action. POST routes and streamed events
+are covered by the contract and QML tests.
 
 ### Calendar and Quick settings compared · 19 December 2026
 

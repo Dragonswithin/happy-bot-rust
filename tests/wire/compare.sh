@@ -9,24 +9,20 @@
 # is copied in too). Both daemons run inside a private user and network
 # namespace without a session bus, so neither can reach the internet, the
 # user's desktop or the live daemon. /app/wait (a long poll) is skipped.
-# Values are not compared; read the report against PARITY.md, which lists
-# the differences that are expected.
+# Both health checks, every status, shapes and selected behavior must pass.
+# shapes.py lists the allowed differences for the bundled visual profiles.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
 kde=$(cd "${1:-$root/../happy-bot-kde}" && pwd)
-profile=${2:-$root/tests/visual/profiles/populated.json}
+profile=$(realpath "${2:-$root/tests/visual/profiles/populated.json}")
 bin=$(cd "${CARGO_TARGET_DIR:-$root/target}/debug" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+source "$root/tests/visual/profile.sh"
+timestamp=$(date +%s)
 for side in py rust; do
-    mkdir -p "$tmp/$side"/{home,config/happy-bot,data/happy-bot,run}
-    cp "$profile" "$tmp/$side/config/happy-bot/config.json"
-    if [[ -d "${profile%.json}.data" ]]; then
-        cp -R "${profile%.json}.data/." "$tmp/$side/data/happy-bot/"
-        find "$tmp/$side/data" -type f -name '*.json' -exec sed -i "s/@NOW@/$(date +%s)/g" {} +
-    fi
-    chmod -R go-rwx "$tmp/$side"
+    stage_comparison_profile "$profile" "$tmp/$side" "$timestamp"
 done
 python3 -IB - "$root/docs/PORTING-INVENTORY.md" > "$tmp/routes" <<'PY'
 import re, sys
@@ -45,22 +41,26 @@ env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY -u HAPPY_BOT_DAEMON_URL \
     unshare -r -n -- bash -c '
     set -eu
     ip link set lo up
-    tmp=$1 bin=$2 kde=$3 root=$4
+    tmp=$1 bin=$2 kde=$3 root=$4 profile=$5
+    source "$root/tests/visual/profile.sh"
+    start_comparison_calendar "$root" "$tmp/dav.port" "$tmp/"{py,rust}/config/happy-bot/config.json
     (export HOME=$tmp/py/home XDG_CONFIG_HOME=$tmp/py/config XDG_DATA_HOME=$tmp/py/data XDG_RUNTIME_DIR=$tmp/py/run
+     export XDG_CACHE_HOME=$tmp/py/cache XDG_STATE_HOME=$tmp/py/state
      cd "$tmp/py"; PYTHONPATH=$kde/src exec setsid python3 -m happy_bot.daemon_http --foreground --port 0) >"$tmp/py.log" 2>&1 &
     py=$!
     (export HOME=$tmp/rust/home XDG_CONFIG_HOME=$tmp/rust/config XDG_DATA_HOME=$tmp/rust/data XDG_RUNTIME_DIR=$tmp/rust/run
+     export XDG_CACHE_HOME=$tmp/rust/cache XDG_STATE_HOME=$tmp/rust/state
      exec setsid "$bin/happy-bot-daemon" --foreground --port 0) >"$tmp/rust.log" 2>&1 &
     rust=$!
     # Each daemon leads its own process group; stop helpers with it.
-    trap "kill -- -$py -$rust 2>/dev/null || true" EXIT
+    trap "kill -- -$py -$rust ${dav:+-$dav} 2>/dev/null || true" EXIT
     for ((i = 0; i < 200; i++)); do
         [[ -s $tmp/py/run/happy-bot/daemon.json && -s $tmp/rust/run/happy-bot/daemon.json ]] && break
         sleep 0.05
     done
     mapfile -t routes < "$tmp/routes"
-    python3 -IB "$root/tests/wire/shapes.py" \
+    python3 -IB "$root/tests/wire/shapes.py" "$profile" \
         "$(jq -r .base_url "$tmp/py/run/happy-bot/daemon.json")" "$(cat "$tmp/py/run/happy-bot/token")" \
         "$(jq -r .base_url "$tmp/rust/run/happy-bot/daemon.json")" "$(cat "$tmp/rust/run/happy-bot/token")" \
         "${routes[@]}"
-' _ "$tmp" "$bin" "$kde" "$root"
+' _ "$tmp" "$bin" "$kde" "$root" "$profile"

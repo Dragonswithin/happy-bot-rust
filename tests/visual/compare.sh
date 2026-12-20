@@ -29,20 +29,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$out"/{kde,rust}
 profile=${PROFILE:-$root/tests/visual/profiles/empty.json}
-cp "$profile" "$tmp/config.json"
+source "$root/tests/visual/profile.sh"
+timestamp=$(date +%s)
 side() {
     local name=$1 ui=$2 images=$3 start=$4
     local home="$tmp/$name"
-    mkdir -p "$home"/{home,config/happy-bot,data,cache,state,qml}
-    cp "$tmp/config.json" "$home/config/happy-bot/config.json"
-    # A profile may bring data: PROFILE.data/ is copied into the data folder,
-    # with @NOW@ replaced by the current time so retention keeps it.
-    if [[ -d "${profile%.json}.data" ]]; then
-        mkdir -p "$home/data/happy-bot"
-        cp -R "${profile%.json}.data/." "$home/data/happy-bot/"
-        find "$home/data/happy-bot" -type f -name '*.json' -exec sed -i "s/@NOW@/$(date +%s)/g" {} +
-        chmod -R go-rwx "$home/data/happy-bot"
-    fi
+    stage_comparison_profile "$profile" "$home" "$timestamp"
+    mkdir -p "$home/qml"
     cp -R "$ui" "$home/ui"
     cp -R "$images" "$home/images"
     cp "$root/tests/visual/tst_Snapshot.qml" "$home/qml/"
@@ -63,12 +56,8 @@ side() {
         if [[ ${PAGES_ONLY:-0} == 1 ]]; then isolate=(); fi
         "${isolate[@]}" \
         "$kde/scripts/test_session.sh" bash -eu -o pipefail -c '
-            # A profile naming @DAV@ gets the loopback CalDAV fixture.
-            if grep -q @DAV@ config/happy-bot/config.json; then
-                setsid python3 -IB "$5/tests/visual/dav_fixture.py" dav.port & dav=$!
-                for ((i=0;i<100;i++)); do [[ -s dav.port ]] && break; sleep 0.05; done
-                sed -i "s|@DAV@|http://127.0.0.1:$(cat dav.port)|g" config/happy-bot/config.json
-            fi
+            source "$5/tests/visual/profile.sh"
+            start_comparison_calendar "$5" dav.port config/happy-bot/config.json
             # Its own process group, so helpers it starts (the reference
             # daemon runs udevadm monitor) stop with it.
             setsid bash -c "$1" & daemon=$!
