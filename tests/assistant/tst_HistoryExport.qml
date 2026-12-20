@@ -14,7 +14,8 @@ Item {
         property var entries: []
         property var client: page
         function request(method, path, body, success, failure) {
-            if (path === "/conversations?kind=chat") success({ conversations: entries })
+            if (path === "/conversations") success({ conversations: entries.slice(0, 200) })
+            else if (path === "/conversations?kind=chat") success({ conversations: entries.filter(item => item.kind !== "pictures") })
             else failure({ error: "Unexpected request" })
         }
         function report(text) { message = text }
@@ -37,6 +38,11 @@ Item {
             compare(history.exportChoices[0].id, "chat1")
             verify(history.exportChoices[1].all)
             verify(history.exportChoices[1].label.includes("text chats"))
+            page.entries = Array(200).fill(picture).concat([{id: "older", title: "Older chat", updated: 0}])
+            history.chooseExport()
+            compare(history.exportChoices.length, 2)
+            compare(history.exportChoices[0].id, "older")
+            verify(!history.exportBusy)
         }
     }
 }

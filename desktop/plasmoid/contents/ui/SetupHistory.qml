@@ -67,11 +67,19 @@ ColumnLayout {
     property bool exportBusy: false
     property var exportChoice: null
 
-    function chooseExport() {
+    function chooseExport(textOnly = false) {
         section.exportBusy = true;
-        section.page.client.request("GET", "/conversations?kind=chat", null, data => {
+        const path = textOnly ? "/conversations?kind=chat" : "/conversations";
+        section.page.client.request("GET", path, null, data => {
+            const recent = data.conversations || [];
+            const chats = recent.filter(item => item.kind !== "pictures");
+            // The combined list stops at 200. A busy picture history can
+            // otherwise hide older chats that are available for export.
+            if (!textOnly && recent.length >= 200 && recent.length !== chats.length) {
+                section.chooseExport(true);
+                return;
+            }
             section.exportBusy = false;
-            const chats = (data.conversations || []).filter(item => item.kind !== "pictures");
             if (!chats.length) {
                 section.exportChoices = [];
                 section.page.report(Messages.i18n("There are no text chats to export."), false);
