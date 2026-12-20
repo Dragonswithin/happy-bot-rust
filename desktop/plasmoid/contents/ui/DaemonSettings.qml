@@ -30,11 +30,9 @@ import org.kde.kirigami as Kirigami
  * assistant can open) and `suggestedInstructions` (the default text of the
  * user's instructions).
  *
- * `save(mutate, then)` copies the settings, lets `mutate` change the copy and
- * sends the whole copy with `PUT /settings`, which validates and applies it at
- * once; there is no Apply step. On refusal the daemon's message is shown and
- * the local copy stays as it was, so the controls snap back. After any save
- * the settings are read again, so other changes show up.
+ * `save(mutate, then)` captures a form edit immediately and sends queued edits
+ * in order. A stale revision triggers one fresh read. Only disjoint changes
+ * can be retried. A refusal shows a message and refreshes the controls.
  *
  * The status strip appears while loading and when there is feedback to show.
  * Settings → Setup (SetupOverview.qml) holds the app-wide self-check.
@@ -55,8 +53,12 @@ ColumnLayout {
     property int readGeneration: 0
     property var pending: []
     property var draft: null
+    property bool versionedSettings: false
     readonly property bool saving: pending.length > 0
-    onSettingsChanged: ++readGeneration
+    onSettingsChanged: {
+        ++readGeneration;
+        if (settings && settings._revision) versionedSettings = true;
+    }
 
     visible: !ready || offline || message.length > 0
     spacing: Kirigami.Units.smallSpacing
@@ -118,7 +120,8 @@ ColumnLayout {
 
     function sendNext(retried) {
         // A service-specific response may have replaced our page snapshot.
-        if (!retried && !store.settings._revision) {
+        // Older daemons never supply a revision, even on a fresh GET.
+        if (!retried && store.versionedSettings && !store.settings._revision) {
             store.refreshBeforeRetry();
             return;
         }
