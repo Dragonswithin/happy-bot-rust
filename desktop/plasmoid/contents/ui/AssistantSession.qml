@@ -455,11 +455,12 @@ Item {
         if (session.busy) {
             return;
         }
+        const previousUi = session.ui;
         request("GET", "/health", null, function(data) {
             session.searchSetup = data.setup || null;
             session.needsSetup = !(data.setup && data.setup.model);
             session.models = data.models || [];
-            if (data.ui && JSON.stringify(data.ui) !== JSON.stringify(session.ui)) {
+            if (data.ui && session.ui === previousUi && JSON.stringify(data.ui) !== JSON.stringify(session.ui)) {
                 session.ui = data.ui;
             }
             session.uiLoaded = true;
