@@ -159,7 +159,7 @@ pub(super) fn owned(dir: &Path, kind: &str) -> BTreeMap<String, Vec<PathBuf>> {
         if !file.starts_with(&prefix) || path.is_symlink() || !path.is_file() {
             continue;
         }
-        if !read(&path).is_some_and(|t| t.contains(&format!("{MARKER}=yes"))) {
+        if !read(&path).is_some_and(|t| t.lines().any(|line| line == "X-HappyBot=yes")) {
             continue;
         }
         let name = file.rsplit_once('.').map_or(file, |(n, _)| n).to_owned();
@@ -193,10 +193,17 @@ pub(super) fn write(dir: &Path, files: &BTreeMap<String, String>) -> Result<bool
     }
     Ok(changed)
 }
-pub(super) fn remove(paths: &[PathBuf]) {
+pub(super) fn remove(paths: &[PathBuf]) -> Result<(), String> {
     for p in paths {
-        let _ = fs::remove_file(p);
+        fs::remove_file(p).map_err(|e| format!("Could not remove {}. {e}", p.display()))?;
     }
+    Ok(())
+}
+pub(super) fn matches(dir: &Path, files: &BTreeMap<String, String>) -> bool {
+    files.iter().all(|(file, text)| {
+        read(&dir.join(file))
+            .is_some_and(|old| old == *text || old.replacen("X-HappyBotRust=yes\n", "", 1) == *text)
+    })
 }
 /// Run `systemctl --user ARGS`; `(ok, message)`.
 pub(super) fn systemctl(args: &[&str]) -> (bool, String) {

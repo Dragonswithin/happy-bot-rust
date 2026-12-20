@@ -116,62 +116,130 @@ fn desired(routines: &BTreeMap<String, Routine>, launcher: &str) -> BTreeMap<Str
     }
     wanted
 }
-/// Bring the unit files in `dir` in step with `routines`; problems worth telling the user.
+/// An incomplete activation survives a daemon restart. Store only the unit
+/// names (never the requests). A failed removal keeps its pair for retry.
+const RETRY: &str = ".happy-bot-routine-retry.json";
+
+fn disable(paths: &[std::path::PathBuf]) -> std::result::Result<(), String> {
+    for path in paths {
+        let file = path
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or_default();
+        let (ok, message) = if file.ends_with(".timer") || file.ends_with(".path") {
+            units::systemctl(&["disable", "--now", file])
+        } else if file.ends_with(".service") && paths.len() == 1 {
+            units::systemctl(&["disable", file])
+        } else {
+            continue;
+        };
+        if !ok {
+            return Err(format!("Could not disable {file}. {message}"));
+        }
+    }
+    units::remove(paths)
+}
+
+/// Bring the unit files in `dir` in step with `routines`.
 fn sync_in(routines: &BTreeMap<String, Routine>, dir: &Path, launcher: &str) -> Vec<String> {
     let _guard = SYNC.lock().unwrap_or_else(|e| e.into_inner());
     let mut problems = vec![];
     let existing = units::owned(dir, KIND);
     let wanted = desired(routines, launcher);
-    let mut changed = vec![];
+    let marker = dir.join(RETRY);
+    let pending = super::store::json(&marker, Value::Null).unwrap_or(json!(true));
+    let mut activate = BTreeMap::new();
     for (name, w) in &wanted {
         match units::render(name, w).and_then(|files| units::write(dir, &files)) {
-            Ok(true) => changed.push((name.clone(), w.trigger)),
-            Ok(false) => {}
-            Err(e) => problems.push(format!("routine units could not be written: {e}")),
+            Ok(changed) => {
+                if changed || pending == true || pending.get(name).is_some() {
+                    activate.insert(name, w.trigger);
+                }
+            }
+            Err(e) => problems.push(format!("Routine units could not be written. {e}")),
         }
     }
-    let removed: Vec<_> = existing
+    let removed = existing
         .iter()
         .filter(|(name, _)| !wanted.contains_key(*name))
-        .collect();
-    let manage = !changed.is_empty() || !removed.is_empty();
-    for (_, paths) in &removed {
-        for path in paths.iter() {
-            let file = path
-                .file_name()
-                .and_then(|f| f.to_str())
-                .unwrap_or_default();
-            if file.ends_with(".timer") || file.ends_with(".path") {
-                units::systemctl(&["disable", "--now", file]);
-            } else if file.ends_with(".service") && paths.len() == 1 {
-                units::systemctl(&["disable", file]);
-            }
+        .collect::<Vec<_>>();
+    if activate.is_empty() && removed.is_empty() && pending.is_null() {
+        return problems;
+    }
+    if super::store::save(&marker, &json!(activate)).is_err() {
+        problems.push("Could not save the list of routines awaiting activation.".into());
+    }
+    for (_, paths) in removed {
+        if let Err(e) = disable(paths) {
+            problems.push(e);
         }
     }
-    for (_, paths) in &removed {
-        units::remove(paths);
+    let (ok, message) = units::systemctl(&["daemon-reload"]);
+    if !ok {
+        problems.push(format!("Could not reload routine units. {message}"));
+        return problems;
     }
-    if manage {
-        let (ok, message) = units::systemctl(&["daemon-reload"]);
-        if !ok {
-            problems.push(format!("systemd did not reload the routines: {message}"));
-        }
-        for (name, trigger) in &changed {
-            // A device routine's service is only linked into the device's wants.
-            let (ok, message) = if *trigger == "device" {
-                units::systemctl(&["enable", &format!("{name}.service")])
+    for (name, trigger) in activate {
+        let (ok, message) = if trigger == "device" {
+            units::systemctl(&["enable", &format!("{name}.service")])
+        } else {
+            let unit = format!("{name}.{trigger}");
+            let enabled = units::systemctl(&["enable", "--now", &unit]);
+            if enabled.0 && existing.contains_key(name) {
+                // enable --now leaves an already-running timer on its old schedule.
+                units::systemctl(&["restart", &unit])
             } else {
-                units::systemctl(&["enable", "--now", &format!("{name}.{trigger}")])
-            };
-            if !ok {
-                problems.push(format!(
-                    "routine unit {name} could not be started: {message}"
-                ));
+                enabled
             }
+        };
+        if !ok {
+            problems.push(format!("Could not activate routine {name}. {message}"));
         }
+    }
+    if problems.is_empty() && std::fs::remove_file(&marker).is_err() {
+        problems.push("Could not clear the saved routine activation status.".into());
     }
     problems
 }
+
+pub(super) fn check(c: &Config) -> Option<std::result::Result<String, String>> {
+    let dir = managed::dir();
+    let desired = desired(&c.routines, &units::launcher());
+    let existing = units::owned(&dir, KIND);
+    if desired.is_empty() && existing.is_empty() && !dir.join(RETRY).exists() {
+        return None;
+    }
+    let mut issues = vec![];
+    for (name, wanted) in &desired {
+        if !units::render(name, wanted).is_ok_and(|files| units::matches(&dir, &files)) {
+            issues.push(format!("{name} is missing or out of date."));
+            continue;
+        }
+        let device = wanted.trigger == "device";
+        let ext = if device { "service" } else { wanted.trigger };
+        let file = format!("{name}.{ext}");
+        if !units::systemctl(&["is-enabled", "--quiet", &file]).0
+            || (!device && !units::systemctl(&["is-active", "--quiet", &file]).0)
+        {
+            issues.push(format!("{file} is disabled or inactive."));
+        }
+    }
+    for name in existing.keys().filter(|n| !desired.contains_key(*n)) {
+        issues.push(format!("{name} is still installed."));
+    }
+    if dir.join(RETRY).exists() {
+        issues.push("The last routine update is incomplete.".into());
+    }
+    Some(if issues.is_empty() {
+        Ok(format!(
+            "{} scheduled triggers installed and enabled.",
+            desired.len()
+        ))
+    } else {
+        Err(issues.join(" "))
+    })
+}
+
 /// Sync the user's real unit directory with `config`; problems are also logged.
 pub(super) fn sync(config: &Config) -> Vec<String> {
     let problems = sync_in(&config.routines, &managed::dir(), &units::launcher());

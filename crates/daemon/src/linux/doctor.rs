@@ -147,6 +147,20 @@ pub(super) async fn run(s: &Session) -> Result {
         },
         "Install the programs needed for the features you use.",
     ));
+    let snapshot = config.clone();
+    let routines = tokio::task::spawn_blocking(move || super::routines::check(&snapshot.value));
+    let report = match tokio::time::timeout(std::time::Duration::from_secs(5), routines).await {
+        Ok(Ok(report)) => report,
+        _ => Some(Err("Could not check scheduled triggers.".to_owned())),
+    };
+    if let Some(result) = report {
+        rows.push(check(
+            "Routines",
+            result.is_ok(),
+            &result.unwrap_or_else(|e| e),
+            "Check the user service manager and save the routine again.",
+        ));
+    }
     let mut status = s.state.clone();
     s.runtime_status(&mut status);
     let error = &status.last_error;

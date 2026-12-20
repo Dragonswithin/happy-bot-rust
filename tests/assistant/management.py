@@ -43,6 +43,36 @@ assert cli("folders")["folders"]["Videos"] == folder
 cli("folders", "Videos", "default")
 report = run("doctor", fails=True)
 assert "AI model" in report and "File search" in report and "Typing into other apps" in report
+
+
+def save(profile):
+    return cli("ui-request", input_text=json.dumps(dict(
+        operation="request", method="PUT", path="/settings", body={"settings": profile})))
+
+
+# Rehearse an unavailable service manager in this private session. Doctor
+# must distinguish missing unit files from the saved routine definition.
+manager = Path("bin/systemctl")
+assert not manager.exists()
+manager.write_text('#!/bin/sh\necho "fixture manager failed" >&2\nexit 1\n')
+manager.chmod(0o700)
+profile = cli("settings")["settings"]
+profile["routines"]["Doctor"] = dict(request="Fixture", schedule="daily")
+assert "fixture manager failed" in save(profile)["warning"]
+for file in Path("config/systemd/user").glob("happy-bot-routine-doctor-*"):
+    file.unlink()
+broken = run("doctor", fails=True)
+assert "FAIL Routines" in broken and "is missing" in broken, broken
+assert "FAIL Background service" in broken and "fixture manager failed" in broken, broken
+manager.write_text("#!/bin/sh\nexit 0\n")
+saved = save(cli("settings")["settings"])
+assert not saved.get("warning")
+recovered = run("doctor", fails=True)
+assert "ok   Routines" in recovered and "ok   Background service" in recovered, recovered
+del saved["settings"]["routines"]["Doctor"]
+save(saved["settings"])
+manager.unlink()
+
 run("ask", "--model", "Demo", "A private backup test")
 row = cli("history")["conversations"][0]
 assert cli("history", row["id"])

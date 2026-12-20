@@ -280,3 +280,100 @@ echo "$*" >>systemctl.log"#,
         thread::sleep(Duration::from_millis(25));
     }
 }
+
+fn check_row(d: &Daemon, name: &str) -> Value {
+    let report = d.get("/check");
+    report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == name)
+        .unwrap()
+        .clone()
+}
+#[test]
+fn failed_activation_is_visible_and_retried_even_with_matching_unit_text() {
+    for command in ["daemon-reload", "enable"] {
+        let root = make_root();
+        prepare(&root);
+        utility(
+            &root,
+            "systemctl",
+            &format!(
+                r#"
+echo "$*" >>systemctl.log
+if [ "$2" = "{command}" ]; then
+    echo "fixture {command} failure" >&2
+    exit 1
+fi"#
+            ),
+        );
+        let mut d = Daemon::start(root);
+        let mut settings = d.get("/settings")["settings"].take();
+        settings["routines"]["daily"] = routine("Check the calendar", "daily");
+        let saved = put(&d, settings);
+        assert_eq!(saved["ok"], true);
+        assert!(
+            saved["warning"].as_str().unwrap().contains("fixture"),
+            "{saved}"
+        );
+        d.get("/context?kind=session");
+        let health = d.get("/health");
+        assert!(health["last_error"].as_str().unwrap().contains("fixture"));
+        assert_ne!(health["last_activity_at"], "");
+        assert_eq!(health["last_context_kind"], "session");
+        assert_eq!(check_row(&d, "Background service")["ok"], false);
+        assert_eq!(check_row(&d, "Routines")["ok"], false);
+
+        d.stop();
+        fs::remove_file(d.root.path().join("systemctl.log")).unwrap();
+        prepare(&d.root);
+        let next = Daemon::start(std::mem::replace(&mut d.root, make_root()));
+        let start = Instant::now();
+        while !calls(&next).contains("enable --now happy-bot-routine-daily-")
+            || units(next.root.path())
+                .join(".happy-bot-routine-retry.json")
+                .exists()
+        {
+            assert!(start.elapsed() < Duration::from_secs(5), "{}", calls(&next));
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(check_row(&next, "Background service")["ok"], true);
+        assert_eq!(check_row(&next, "Routines")["ok"], true);
+        for unit in fs::read_dir(units(next.root.path())).unwrap().flatten() {
+            fs::remove_file(unit.path()).unwrap();
+        }
+        let missing = check_row(&next, "Routines");
+        assert_eq!(missing["ok"], false);
+        assert!(missing["detail"].as_str().unwrap().contains("missing"));
+    }
+}
+
+#[test]
+fn failed_disable_keeps_the_unit_for_an_explicit_retry() {
+    let root = make_root();
+    prepare(&root);
+    let d = Daemon::start(root);
+    let mut settings = d.get("/settings")["settings"].take();
+    settings["routines"]["old"] = routine("Check the calendar", "daily");
+    let mut saved = put(&d, settings)["settings"].take();
+    saved["routines"] = json!({});
+    utility(
+        &d.root,
+        "systemctl",
+        r#"if [ "$2" = disable ]; then exit 1; fi"#,
+    );
+    let response = put(&d, saved);
+    assert!(response["warning"].as_str().unwrap().contains("disable"));
+    let dir = units(d.root.path());
+    assert!(
+        fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|f| f.path().extension().is_some_and(|e| e == "timer"))
+    );
+    prepare(&d.root);
+    let retried = put(&d, response["settings"].clone());
+    assert!(retried.get("warning").is_none(), "{retried}");
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+}
