@@ -604,6 +604,45 @@ fn the_reference_generator_unit_starts_on_demand_and_is_removed() {
 }
 
 #[test]
+fn retention_retries_a_failed_picture_deletion_without_removing_saved_copies() {
+    let d = launch(json!({}), |_| {});
+    let dir = d.root.path().join("data/happy-bot/pictures");
+    let session = dir.join("sessions/gallery.json");
+    fs::create_dir_all(session.parent().unwrap()).unwrap();
+    let id = "1234567890abcdef";
+    let image = dir.join(format!("{id}.png"));
+    let details = dir.join(format!("{id}.json"));
+    let saved = home(&d).join("copy.png");
+    fs::write(&saved, PNG).unwrap();
+    fs::write(&image, PNG).unwrap();
+    fs::write(&details, json!({"id":id,"prompt":"Sample"}).to_string()).unwrap();
+    fs::write(
+        &session,
+        json!({"id":"gallery","pictures":[{"id":id}]}).to_string(),
+    )
+    .unwrap();
+    let mut settings = d.get("/settings")["settings"].take();
+    settings["history_days"] = json!(0);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    d.post("/conversations/delete", json!({"id":"gallery"}), 422);
+    d.post("/conversations/delete", json!({"all":true}), 422);
+    let result = d.save(settings, 200);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        result["warning"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("retention")
+    );
+    assert!(session.exists() && image.exists() && details.exists());
+    let settings = d.get("/settings")["settings"].take();
+    let result = d.save(settings, 200);
+    assert!(result.get("warning").is_none(), "{result}");
+    assert!(!session.exists() && !image.exists() && !details.exists());
+    assert_eq!(fs::read(saved).unwrap(), PNG);
+}
+
+#[test]
 fn dont_keep_pictures_use_private_previews_and_only_explicit_saves_survive() {
     let f = Fixture::start();
     let mut d = launch(json!({"history_days":0}), |_| {});

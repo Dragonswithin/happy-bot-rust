@@ -151,19 +151,26 @@ pub(super) fn picture(id: &str) -> Result {
     Ok(record)
 }
 /// Delete one kept picture and its record; saved copies stay.
-pub(super) fn delete(id: &str) {
+pub(super) fn delete(id: &str) -> Result<()> {
     if !valid(id) {
-        return;
+        return Err(store::storage());
     }
-    let pending = PREVIEWS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(id)
-        .is_some();
-    let dir = if pending { previews() } else { folder() };
+    let mut records = PREVIEWS.lock().map_err(|_| store::storage())?;
+    let dir = if records.contains_key(id) {
+        previews()
+    } else {
+        folder()
+    };
+    // Remove metadata last so an interrupted deletion can be retried.
     for kind in [".png", ".jpg", ".webp", ".json"] {
-        let _ = fs::remove_file(dir.join(format!("{id}{kind}")));
+        if let Err(e) = fs::remove_file(dir.join(format!("{id}{kind}")))
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(store::storage());
+        }
     }
+    records.remove(id);
+    Ok(())
 }
 /// Delete pictures older than `days` (all of them when 0) except `keep`.
 pub(super) fn prune(days: u64, keep: &std::collections::BTreeSet<String>) -> usize {
@@ -180,8 +187,7 @@ pub(super) fn prune(days: u64, keep: &std::collections::BTreeSet<String>) -> usi
             .and_then(|m| m.modified().ok())
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .is_some_and(|t| t.as_secs_f64() < limit);
-        if !keep.contains(id) && (days == 0 || old) {
-            delete(id);
+        if !keep.contains(id) && (days == 0 || old) && delete(id).is_ok() {
             removed += 1;
         }
     }

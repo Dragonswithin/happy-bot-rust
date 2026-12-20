@@ -131,7 +131,7 @@ pub(super) fn shown(id: &str) -> Option<Value> {
 /// Delete one picture and take it out of its session.
 pub(super) fn remove_picture(session: &str, picture: &str) -> Result<()> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
-    kept::delete(picture);
+    kept::delete(picture)?;
     if let Some(mut record) = (!session.is_empty()).then(|| load(session)).flatten() {
         if let Some(list) = record["pictures"].as_array_mut() {
             list.retain(|item| item["id"] != picture);
@@ -141,23 +141,31 @@ pub(super) fn remove_picture(session: &str, picture: &str) -> Result<()> {
     }
     Ok(())
 }
-fn ids() -> Vec<String> {
-    fs::read_dir(folder())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            e.file_name()
-                .to_str()?
-                .strip_suffix(".json")
+fn ids() -> Result<Vec<String>> {
+    let entries = match fs::read_dir(folder()) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return Err(store::storage()),
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|_| store::storage())?;
+        if entry.file_type().map_err(|_| store::storage())?.is_file()
+            && let Some(id) = entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_suffix(".json"))
                 .filter(|id| valid_id(id))
-                .map(str::to_owned)
-        })
-        .collect()
+        {
+            ids.push(id.to_owned());
+        }
+    }
+    Ok(ids)
 }
 /// Each session as a Conversations list entry, `kind` "pictures".
 pub(in crate::linux) fn summaries() -> Vec<Value> {
     ids()
+        .unwrap_or_default()
         .iter()
         .filter_map(|id| load(id))
         .map(|r| {
@@ -169,15 +177,19 @@ pub(in crate::linux) fn summaries() -> Vec<Value> {
         .collect()
 }
 /// Delete a session and its pictures; false when there is no such session.
-pub(in crate::linux) fn delete(id: &str) -> bool {
-    let Ok(_guard) = LOCK.lock() else {
-        return false;
-    };
+pub(in crate::linux) fn delete(id: &str) -> Result<bool> {
+    let _guard = LOCK.lock().map_err(|_| store::storage())?;
     let Some(record) = load(id) else {
-        return false;
+        return Ok(false);
     };
+    remove(id, &record)?;
+    Ok(true)
+}
+/// Keep the session for retry if any of its pictures could not be removed.
+/// The caller holds LOCK while inspecting and deleting the same revision.
+fn remove(id: &str, record: &Value) -> Result<()> {
     for item in record["pictures"].as_array().into_iter().flatten() {
-        kept::delete(item["id"].as_str().unwrap_or_default());
+        kept::delete(item["id"].as_str().ok_or_else(store::storage)?)?;
     }
     if UNSAVED
         .lock()
@@ -185,9 +197,9 @@ pub(in crate::linux) fn delete(id: &str) -> bool {
         .remove(id)
         .is_some()
     {
-        return true;
+        return Ok(());
     }
-    path(id).is_some_and(|p| fs::remove_file(p).is_ok())
+    fs::remove_file(path(id).ok_or_else(store::storage)?).map_err(|_| store::storage())
 }
 /// Pin or unpin a session; false when there is no such session.
 pub(in crate::linux) fn set_pinned(id: &str, pinned: bool) -> bool {
@@ -201,41 +213,58 @@ pub(in crate::linux) fn set_pinned(id: &str, pinned: bool) -> bool {
     save(&record).is_ok()
 }
 /// Delete every session; returns how many.
-pub(in crate::linux) fn delete_all() -> usize {
+pub(in crate::linux) fn delete_all() -> Result<usize> {
+    let _guard = LOCK.lock().map_err(|_| store::storage())?;
     UNSAVED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     kept::clear_previews();
-    ids().iter().filter(|id| delete(id)).count()
+    prune_stored(0)
 }
 /// Delete sessions unused for `days` (all when 0), except pinned ones.
-pub(in crate::linux) fn prune(days: u64) -> usize {
+pub(in crate::linux) fn prune(days: u64) -> Result<()> {
+    let _guard = LOCK.lock().map_err(|_| store::storage())?;
+    prune_stored(days).map(|_| ())
+}
+fn prune_stored(days: u64) -> Result<usize> {
     let cutoff = store::now() - days as f64 * 86400.;
-    summaries()
-        .iter()
-        .filter(|s| {
-            days == 0 || (s["updated"].as_f64().unwrap_or(0.) < cutoff && s["pinned"] != true)
-        })
-        .filter(|s| delete(s["id"].as_str().unwrap_or_default()))
-        .count()
+    let mut removed = 0;
+    let mut result = Ok(());
+    for id in ids()? {
+        let Some(record) = load(&id) else {
+            result = Err(store::storage());
+            continue;
+        };
+        if days == 0
+            || (record["updated"].as_f64().unwrap_or(0.) < cutoff && record["pinned"] != true)
+        {
+            match remove(&id, &record) {
+                Ok(()) => removed += 1,
+                Err(error) => result = Err(error),
+            }
+        }
+    }
+    result.map(|_| removed)
 }
 /// Picture ids a session or a saved chat's picture card still shows.
-pub(super) fn shown_ids() -> BTreeSet<String> {
+pub(super) fn shown_ids() -> Result<BTreeSet<String>> {
     let mut kept = BTreeSet::new();
-    for id in ids() {
-        for item in load(&id)
-            .and_then(|r| r["pictures"].as_array().cloned())
-            .unwrap_or_default()
-        {
+    for id in ids()? {
+        let session = load(&id).ok_or_else(store::storage)?;
+        for item in session["pictures"].as_array().into_iter().flatten() {
             kept.extend(item["id"].as_str().map(str::to_owned));
         }
     }
     let chats = platform::data_root().join("conversations");
-    for entry in fs::read_dir(chats).into_iter().flatten().flatten() {
+    let entries = match fs::read_dir(chats) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(kept),
+        Err(_) => return Err(store::storage()),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|_| store::storage())?;
         if entry.path().extension().is_none_or(|e| e != "json") {
             continue;
         }
-        let Ok(chat) = store::json(&entry.path(), Value::Null) else {
-            continue;
-        };
+        let chat = store::json(&entry.path(), Value::Null)?;
         for event in chat["events"].as_array().into_iter().flatten() {
             if event["card"]["kind"] == "pictures" {
                 for item in event["card"]["pictures"].as_array().into_iter().flatten() {
@@ -244,5 +273,5 @@ pub(super) fn shown_ids() -> BTreeSet<String> {
             }
         }
     }
-    kept
+    Ok(kept)
 }

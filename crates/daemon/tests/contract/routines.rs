@@ -338,6 +338,10 @@ fn import_reports_retention_failures_without_losing_the_new_schedule() {
     let chat = json!({"version":1,"id":"prior","title":"Previous","created":1.,
                       "updated":1.,"messages":[],"events":[],"pinned":true});
     fs::write(&original, chat.to_string()).unwrap();
+    let pictures = d.root.path().join("data/happy-bot/pictures/sessions");
+    fs::create_dir_all(&pictures).unwrap();
+    let gallery = pictures.join("gallery.json");
+    fs::write(&gallery, r#"{"id":"gallery","pictures":[]}"#).unwrap();
     let mut data = d.get("/export")["data"].take();
     data["conversations"][0]["id"] = json!("disabled");
     data["settings"]["history_days"] = json!(0);
@@ -351,6 +355,7 @@ fn import_reports_retention_failures_without_losing_the_new_schedule() {
     assert!(result["warning"].as_str().unwrap().contains("retention"));
     assert!(original.exists());
     assert!(!dir.join("disabled.json").exists());
+    assert!(!gallery.exists(), "Picture cleanup should still run");
     assert!(calls(&d).contains("enable --now happy-bot-routine-new-"));
     assert_eq!(d.get("/export")["data"]["conversations"], json!([]));
     let settings = d.get("/settings")["settings"].take();

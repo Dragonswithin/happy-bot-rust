@@ -43,7 +43,7 @@ and M21. Each row describes the outcome and an additional check where applicable
 | M10 | Report missing and inactive jobs and recent failures in Setup and doctor | Failure, removed unit and recovery |
 | M11 | Report committed settings promptly while slow activation continues | Delayed service manager and pending status |
 | M12 | Validate local reminder instants and isolate bad older entries during synchronization | Spring gap, autumn ambiguity, recurrence and a later valid task |
-| M13 | Keep new unsaved picture prompts and session state in memory, with temporary previews | During-session access, saved copies and restart |
+| M13 | Keep unsaved picture prompts and session state in memory. Report deletion failures and retain the record for retry | Private previews, saved copies, restart, and independent chat and picture storage failures |
 | M14 | Offer only text chats for Markdown | Picture-only, mixed and 200 recent pictures obscuring an older chat |
 | M15 | Reclaim unreferenced undo backups after journal updates and bound retained bytes | Eviction, failed writes and oldest remaining undo |
 | M16 | Give the field keyboard focus on a still panel. Open completed results on Enter despite a redundant edit timer | First press in virtual Plasma, quick correction, trailing space and pending lookup |

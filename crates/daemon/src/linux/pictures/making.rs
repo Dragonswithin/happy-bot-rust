@@ -269,8 +269,8 @@ pub(super) async fn generate(
     let days = c.history_days.min(s.settings().value.history_days);
     let temporary = days <= 0 || edit.iter().any(|id| kept::temporary(id));
     tokio::task::spawn_blocking(move || -> Result<Vec<Value>> {
-        if days > 0 {
-            kept::prune(days as u64, &sessions::shown_ids());
+        if days > 0 && let Ok(shown) = sessions::shown_ids() {
+            kept::prune(days as u64, &shown);
         }
         let mut records = vec![];
         for ((data, reported), cost) in made.into_iter().zip(costs) {

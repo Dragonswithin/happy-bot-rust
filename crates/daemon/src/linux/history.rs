@@ -511,10 +511,10 @@ impl Archive {
         self.0.lock().map_err(|_| store::storage())
     }
     pub fn retention(&self, days: i64) -> Result<()> {
-        self.lock()?.prune(days)?;
-        // Picture sessions expire like chats.
-        sessions::prune(u64::try_from(days).unwrap_or(0));
-        Ok(())
+        // Each store can expire its own records even if the other failed.
+        let chats = self.lock().and_then(|mut index| index.prune(days));
+        let pictures = sessions::prune(u64::try_from(days).unwrap_or(0));
+        chats.and(pictures)
     }
     pub fn get(&self, id: &str) -> Result<Chat> {
         self.lock()?.get(id)
@@ -617,7 +617,7 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
     let id = r.arg("id");
     let clear = |index: &mut Index| -> Result {
         let mut deleted = index.delete(None)?;
-        let pictures = sessions::delete_all() as u64;
+        let pictures = sessions::delete_all()? as u64;
         deleted["deleted"] = (deleted["deleted"].as_u64().unwrap_or(0) + pictures).into();
         s.monitor.icon.conversation_clear()?;
         Ok(deleted)
@@ -670,7 +670,7 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
         "/conversations/export" => index.export(r),
         "/conversations/delete" if r.flag("all") => clear(&mut index),
         "/conversations/delete" => match index.delete(Some(id)) {
-            Err(_) if sessions::delete(id) => Ok(json!({"ok":true,"deleted":1})),
+            Err(_) if sessions::delete(id)? => Ok(json!({"ok":true,"deleted":1})),
             result => result,
         },
         "/history/clear" if r.body.as_object().is_some_and(|m| m.len() == 1) => match r.arg("kind")
