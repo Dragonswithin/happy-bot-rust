@@ -17,8 +17,8 @@
 //! The ready-made morning briefing (`GET /routines/briefing`) is returned for the
 //! Routines page to save like any other routine; nothing is saved here. The
 //! system prompt lists every routine (`context::instructions`) so naming one runs it.
-//! Event triggers that need no units (`on_device`, `on_battery_power`,
-//! `on_display`, `at_login`) are stored and validated but not yet acted on.
+//! Session events are handled in `events` without installing extra units.
+pub(super) mod events;
 mod units;
 use super::{
     Session,
@@ -242,6 +242,7 @@ pub(super) fn check(c: &Config) -> Option<std::result::Result<String, String>> {
 
 /// Sync the user's real unit directory with `config`; problems are also logged.
 pub(super) fn sync(config: &Config) -> Vec<String> {
+    events::CHANGED.notify_one();
     let problems = sync_in(&config.routines, &managed::dir(), &units::launcher());
     for p in &problems {
         eprintln!("Routines: {p}");

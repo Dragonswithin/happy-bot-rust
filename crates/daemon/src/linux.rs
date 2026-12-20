@@ -357,6 +357,7 @@ async fn serve() -> Result<()> {
     if session.settings.is_ok() {
         session.monitor.icon.start();
         tokio::spawn(reminders::watch(session.clone()));
+        tokio::spawn(routines::events::watch(session.clone()));
         tokio::spawn(meaning::refresh(session.clone()));
         tokio::spawn(search::searxng::update_loop(session.clone()));
         tokio::spawn(pictures::update_loop(session.clone()));

@@ -86,14 +86,14 @@ struct Bench {
     _bus: Option<Bus>,
 }
 /// A private `dbus-daemon` without service activation, stopped on drop.
-struct Bus(std::process::Child);
+pub(super) struct Bus(std::process::Child);
 impl Drop for Bus {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
-fn private_bus(base: &Path) -> Option<Bus> {
+pub(super) fn private_bus(base: &Path) -> Option<Bus> {
     let socket = base.join("fixture-bus");
     let config = base.join("bus.conf");
     fs::write(

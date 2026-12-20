@@ -377,3 +377,89 @@ fn failed_disable_keeps_the_unit_for_an_explicit_retry() {
     assert!(retried.get("warning").is_none(), "{retried}");
     assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
 }
+
+struct Headphones;
+#[zbus::interface(name = "org.bluez.Device1")]
+impl Headphones {
+    #[zbus(property)]
+    fn alias(&self) -> &str {
+        "Desk Headphones"
+    }
+}
+
+#[test]
+fn bluetooth_and_power_events_use_the_current_enabled_requests_on_a_private_bus() {
+    use std::collections::HashMap;
+    use zbus::zvariant::Value as V;
+    let root = make_root();
+    let Some(_bus) = super::system_tools::private_bus(root.path()) else {
+        eprintln!("dbus-daemon is unavailable");
+        return;
+    };
+    let address = format!("unix:path={}", root.path().join("fixture-bus").display());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let device = "/org/bluez/hci0/dev_01";
+    let conn = runtime.block_on(async {
+        zbus::connection::Builder::address(address.as_str())
+            .unwrap()
+            .name("org.bluez")
+            .unwrap()
+            .name("org.freedesktop.UPower")
+            .unwrap()
+            .serve_at(device, Headphones)
+            .unwrap()
+            .build()
+            .await
+            .unwrap()
+    });
+    let signal = |path: &str, interface: &str, key: &str, state: bool| {
+        let changes = HashMap::from([(key, V::Bool(state))]);
+        runtime
+            .block_on(conn.emit_signal(
+                None::<&str>,
+                path,
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+                &(interface, changes, Vec::<String>::new()),
+            ))
+            .unwrap();
+    };
+    let emit = |on| {
+        signal(device, "org.bluez.Device1", "Connected", on);
+        signal(
+            "/org/freedesktop/UPower",
+            "org.freedesktop.UPower",
+            "OnBattery",
+            on,
+        );
+    };
+    let mut cmd = command(root.path(), "0");
+    cmd.env("DBUS_SYSTEM_BUS_ADDRESS", &address);
+    utility(&root, "happy-bot", r#"printf '%s\n' "$*" >>events.log"#);
+    let d = Daemon::start_command(root, cmd);
+    let mut settings = d.get("/settings")["settings"].take();
+    settings["routines"] = json!({
+        "listen":{"request":"Start my music","on_device":"PHONE"},
+        "battery":{"request":"Check the battery","on_battery_power":true},
+        "other":{"request":"Ignore me","on_device":"keyboard"},
+        "off":{"request":"Skip me","enabled":false,"on_battery_power":true}
+    });
+    assert_eq!(put(&d, settings)["ok"], true);
+    let log = || fs::read_to_string(d.root.path().join("events.log")).unwrap_or_default();
+    thread::sleep(Duration::from_millis(160));
+    emit(false);
+    thread::sleep(Duration::from_millis(100));
+    assert!(log().is_empty());
+    let start = Instant::now();
+    while log().lines().count() < 2 {
+        emit(true);
+        thread::sleep(Duration::from_millis(60));
+        assert!(start.elapsed() < Duration::from_secs(4), "{}", log());
+    }
+    emit(true);
+    thread::sleep(Duration::from_millis(120));
+    let lines = log();
+    assert_eq!(lines.lines().count(), 2, "{lines}");
+    assert!(lines.contains("ask --background --notify -- Start my music"));
+    assert!(lines.contains("ask --background --notify -- Check the battery"));
+}

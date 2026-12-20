@@ -835,8 +835,13 @@ the desktop smoke did not run.
 Real KWin, the real portal dialog, Spectacle captures, pasting into a live
 application, a real systemd user manager, `nmcli`/`upower` conditions and
 `eval` against a model remain unverified. The window controls list
-(AT-SPI) is now in the Help note (see the parity gaps section below). Routine event triggers (`on_device`,
-`on_battery_power`, `on_display`, `at_login`) are validated but do not run.
+(AT-SPI) is now in the Help note (see the parity gaps section below).
+Routine events use BlueZ and UPower signals on the system bus, compare
+connected DRM outputs every three seconds when requested and run a login
+routine after 15 seconds once per user runtime directory. Rapid repeats of
+the same trigger are suppressed for a minute. A private D-Bus, synthetic
+EDID and a fake launcher exercise these paths. Physical hotplug remains
+untested, and a display connection shorter than one scan may be missed.
 Watch folders are not checked with `systemd-analyze verify`. Without a
 running daemon, `reminder-due` shows its notification but plays no sound.
 Deviations: Fix and app menu refusals return 400 `invalid` instead of the
