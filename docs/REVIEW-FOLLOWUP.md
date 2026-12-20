@@ -102,10 +102,13 @@ tests/install.sh "$archive"
 The reference wizard fixture used to leave voice writes unanswered and
 reuse a completed request for theme changes. The Rust harness acknowledges
 queued writes and issues fresh reads in its temporary copy. It checks that
-the second write waits. The original assertions and checkout are preserved.
+the second write waits. The original wizard assertions and checkout are
+preserved. For sensor alerts the harness checks the Notifications shortcut
+and runs the editing scenarios at their new location in System info.
 
-The empty calendar intentionally differs from KDE. The visual comparison
-still reports that difference. For the other screens, compare the overlays
+The empty calendar and the updated Notifications page intentionally differ
+from KDE. The visual comparison still reports those differences.
+For the other screens, compare the overlays
 before interpreting small changes to live system readings or caret positions.
 Local checks can verify job dependencies and failure propagation. Only a
 hosted run can exercise the actual publisher.

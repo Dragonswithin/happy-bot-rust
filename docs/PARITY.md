@@ -78,9 +78,27 @@ The shared tray icon depends on tray support in the session.
 
 The background sampler starts with the Wayland session. **System info** shows
 processor, memory, network, disk and graphics readings where available.
-**Settings → Notifications → Adjust sensor readings and alarms** supports
-per-channel limits, offsets, notes and Ignore. Desktop notifications depend on
-`notify-send` and the desktop's notification service.
+Open **Temperatures** or **Other sensors** and select a reading with a chevron.
+Enter or Space opens the focused row and Escape collapses it. Each **Low warning**,
+**High warning** and **Critical alarm** has a checkbox, a slider, an exact value
+and a **Reset** button. Dragging previews the temperature gauge. Releasing the
+slider saves the change. Press Enter or leave a text field to save a typed value.
+These controls change Happy Bot notifications. Hardware trip points are unchanged.
+
+**Reset** restores just that limit. Temperatures use the device or Happy Bot
+starting value, or Off if neither is available. Other sensors default to readings
+only, even when the device reports a range. Disabled limits stay off across
+restarts. The open window remembers the previous value for a quick toggle back on.
+Keep enabled limits in ascending order. **Sensor options** holds the offset,
+note and **Restore sensor defaults**. This button clears the offset and restores
+recommended alerts while preserving the note. **Ignore sensor** suppresses the
+reading and its alerts. Custom and ignored channels skip sustained advisories.
+
+Under **Drives**, select the health status to adjust SMART warnings and the
+number of new error log entries per alert. A monitored drive temperature has
+its own controls, shared with **Temperatures**. **Settings → Notifications** keeps
+the global temperature and drive switches and a shortcut to **System info**.
+Desktop notifications depend on `notify-send` and the desktop's notification service.
 
 A high reading alone does not establish overheating. The [Linux driver
 documentation](https://docs.kernel.org/hwmon/k10temp.html) distinguishes
@@ -102,10 +120,13 @@ Absence of a notification cannot establish a safe operating temperature.
 `cargo test -p happy-bot-daemon --locked system::` exercises the model rules,
 overrides, sample gaps, repeated SMART reports, activity cues and dismissal.
 `tests/system.sh` runs the Rust daemon and CLI with a private process namespace,
-synthetic sensors and a recording notifier. It verifies one immediate device
-alarm, suppression after changing the rule, rejection of a stale process,
-protection of the daemon and an audited request to quit a test child. Real disk
-authorization, third-party hardware and notifications under sustained physical
+synthetic sensors and a recording notifier. It verifies immediate device and
+custom fan alarms, independent rule changes and resets, stale edit rejection,
+process identity, protection of the daemon and an audited request to quit a
+test child. [The sensor UI tests](../tests/assistant/tst_SensorAlerts.qml)
+exercise the controls, rendering, refreshes and failed writes in the Plasma
+and portable windows. Real disk authorization, third-party hardware and
+notifications under sustained physical
 load remain unverified. No stress test or system-wide permission change is
 part of the automated suite.
 

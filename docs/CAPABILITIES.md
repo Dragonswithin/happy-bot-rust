@@ -19,6 +19,7 @@ An unverified operation may still be offered in the UI.
 | Settings and storage | Private profiles, revisions, feature locations, history, backup, import, Markdown and undo | Concurrent edits and moves, restart, failed writes, reused paths and long answers | Startup with an existing profile | Keep separate backups. A program rollback leaves data changes intact. Older clients without revisions have weaker conflict detection |
 | Photos and pictures | Folder index, Immich, generator, previews and explicit saves | Folder changes, temporary sessions, gallery actions and a local generator | Earlier Immich reads | External setup and paid generation unverified. Turning off retention keeps new picture sessions temporary. Explicitly saved files stay |
 | Routines and reminders | Scheduled jobs, login, Bluetooth, battery and display events, notifications and diagnostics | Service manager failures and retries, private D-Bus signals, display changes, bad tasks and daylight saving changes | Session service only | Requires the relevant user manager, devices and event sources. Real transitions and notification delivery unverified |
+| [System info and sensor alerts](PARITY.md#system-info-and-thermal-alerts) | Expand a temperature, other sensor or drive health reading to adjust, disable or reset alerts | Synthetic temperatures, fans, voltages, SMART preferences, notification capture, live refresh, simultaneous edits and restart | Installed application and existing preferences | Device-dependent readings. No hardware trip points or real drive permissions changed |
 | Mail, calendar and contacts | Configured accounts, reply drafts and confirmations, DAV events and address books | Local mail and DAV fixtures, recipient selection, cancelled events and account removal | Earlier calendar reads | No real mail sent. An unconfigured calendar offers setup |
 | Voice | Dictation, read aloud, hands-free controls and samples | Synthetic microphone, stalled capture, repeated Stop, player, speech engines and wizard | Speakers, headset microphone, Piper and whisper.cpp on 19 December 2026 | Live Speech Dispatcher and hands-free remain unverified |
 | Tools and optional services | Connected servers, offline library, desktop actions, home and office tools | Local tool servers, permission checks, simulated devices, desktop programs and service failures | Earlier library and office reads | Real device changes, fresh service provisioning, GUI automation and package changes need separate validation |
@@ -34,9 +35,10 @@ An unverified operation may still be offered in the UI.
   profile. It excludes the long poll, checks both daemons for healthy startup
   and verifies selected values in addition to status and JSON structure.
 - The [screen comparison](../tests/visual/compare.sh) samples the empty,
-  populated and Native profiles. It covers 95 states, with a known difference
-  on the empty calendar. Rust offers setup where the reference reports an
-  internal error. The [Wayland plan](WAYLAND.md) lists additional desktop checks.
+  populated and Native profiles. It covers 95 states. Notifications differs in
+  all three profiles because individual sensor controls moved to System info.
+  The empty calendar offers setup where the reference reports an internal
+  error. The [Wayland plan](WAYLAND.md) lists additional desktop checks.
 
 The [inventory](PORTING-INVENTORY.md) defines the reference surface. The
 [roadmap](ROADMAP.md) lists the remaining release criteria.
