@@ -15,6 +15,22 @@ fn units(root: &Path) -> std::path::PathBuf {
 fn calls(d: &Daemon) -> String {
     fs::read_to_string(d.root.path().join("systemctl.log")).unwrap_or_default()
 }
+fn wait_for_activation(d: &Daemon, name: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let enable = format!("enable --now happy-bot-routine-{name}-");
+    let retry = units(d.root.path()).join(".happy-bot-routine-retry.json");
+    // The manager can finish and the marker vanish before the new status
+    // is published. Wait for the daemon to confirm completion as well.
+    while !calls(d).contains(&enable) || retry.exists() || d.get("/health")["pending_work"] != false
+    {
+        assert!(
+            Instant::now() < deadline,
+            "Activation still pending: {}",
+            calls(d)
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
 fn prepare(root: &TempDir) {
     utility(root, "systemctl", r#"echo "$*" >>systemctl.log"#);
     utility(root, "happy-bot", "exit 0");
@@ -401,19 +417,18 @@ echo "$*" >>systemctl.log"#,
     let mut settings = d.get("/settings")["settings"].take();
     settings["routines"]["slow"] = routine("Slow request", "daily");
     let result = put(&d, settings);
+    let pending = d.get("/health")["pending_work"].take();
     fs::write(d.root.path().join("resume"), "").unwrap();
     assert_eq!(result["ok"], true, "{result}");
     assert_eq!(result["pending"], true, "{result}");
+    assert_eq!(pending, true);
     assert!(result["warning"].as_str().unwrap().contains("saved"));
     assert_eq!(
         d.get("/settings")["settings"]["routines"]["slow"]["request"],
         "Slow request"
     );
-    let start = Instant::now();
-    while !calls(&d).contains("enable --now happy-bot-routine-slow-") {
-        assert!(start.elapsed() < Duration::from_secs(4));
-        thread::sleep(Duration::from_millis(25));
-    }
+    wait_for_activation(&d, "slow");
+    assert_eq!(check_row(&d, "Background service")["ok"], true);
 }
 
 fn check_row(d: &Daemon, name: &str) -> Value {
@@ -464,15 +479,7 @@ fi"#
         fs::remove_file(d.root.path().join("systemctl.log")).unwrap();
         prepare(&d.root);
         let next = Daemon::start(std::mem::replace(&mut d.root, make_root()));
-        let start = Instant::now();
-        while !calls(&next).contains("enable --now happy-bot-routine-daily-")
-            || units(next.root.path())
-                .join(".happy-bot-routine-retry.json")
-                .exists()
-        {
-            assert!(start.elapsed() < Duration::from_secs(5), "{}", calls(&next));
-            thread::sleep(Duration::from_millis(20));
-        }
+        wait_for_activation(&next, "daily");
         assert_eq!(check_row(&next, "Background service")["ok"], true);
         assert_eq!(check_row(&next, "Routines")["ok"], true);
         for unit in fs::read_dir(units(next.root.path())).unwrap().flatten() {
