@@ -33,6 +33,14 @@ Item {
     }
     SignalSpy { id: configured; target: setup; signalName: "configured" }
     SignalSpy { id: started; target: maker; signalName: "sessionStarted" }
+    Component {
+        id: prices
+        Happy.PicturesCard {
+            width: 360
+            client: wizard.client
+            pictures: [{cost: null}, {cost: 0}, {cost: 0.125}]
+        }
+    }
     TestCase {
         name: "Pictures"
         when: windowShown
@@ -122,6 +130,22 @@ Item {
             tryVerify(() => setup.info.enabled === false, 4000)
             maker.load()
             tryVerify(() => !maker.ready, 4000)
+        }
+        function test_costs_data() {
+            return [{tag: "Rivet", nativeLook: false}, {tag: "Native", nativeLook: true}]
+        }
+        function test_costs(data) {
+            const card = createTemporaryObject(prices, maker.parent,
+                {nativeLook: data.nativeLook, accent: Happy.Look.robotDesign("rivet").accent})
+            verify(!!card)
+            function price(index) {
+                return findChild(findChild(card, "picture-" + index), "pictureCost")
+            }
+            verify(price(0).visible)
+            verify(price(0).text.includes("unknown"))
+            verify(!price(1).visible)
+            verify(price(2).visible)
+            verify(!price(2).text.includes("unknown"))
         }
     }
 }

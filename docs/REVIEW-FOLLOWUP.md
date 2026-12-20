@@ -24,7 +24,7 @@ and M21. Each row describes the outcome and an additional check where applicable
 | H10 | Resolve Reply-To, recipients and subject before asking and bind approval to the prepared message | Simulated mailbox, explicit override, refusal and changed source |
 | H11 | Retry failed reminders independently | Unreadable task list and a notification failure isolated to one item |
 | H12 | Keep unavailable usage separate from measured zero. Pause capped paid requests with incomplete charges | Missing and partial counts, compatibility retry, interrupted stream, rejection and failed ledger write |
-| H13 | Refuse capped picture generation when the relevant balance cannot be established | Over-limit, broken and unrelated records, first month and UI state |
+| H13 | Reserve capped online picture charges, including test pictures. Keep unreported spending unknown unless a price is configured | Over-limit, broken and unrelated records, concurrent samples, partial counts, rejected requests, write failure, restart and UI state |
 | H14 | Resolve settings after attachment extraction and release the chat claim on every exit | Remove the model during PDF extraction and continue the same conversation |
 
 ## Other behavior

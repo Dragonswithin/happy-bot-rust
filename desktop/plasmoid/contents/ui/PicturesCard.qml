@@ -91,10 +91,11 @@ ColumnLayout {
             }
             QQC2.Label {
                 objectName: "pictureCost"
-                visible: (shown.modelData.cost || 0) > 0
+                visible: shown.modelData.cost === null || (shown.modelData.cost || 0) > 0
                 font: Kirigami.Theme.smallFont
                 opacity: 0.8
-                text: Messages.i18n("This picture cost %1.", Number(shown.modelData.cost || 0).toLocaleString(Qt.locale(), "f", 3))
+                text: shown.modelData.cost === null ? Messages.i18n("The cost of this picture is unknown.")
+                    : Messages.i18n("This picture cost %1.", Number(shown.modelData.cost || 0).toLocaleString(Qt.locale(), "f", 3))
             }
             Flow {
                 Layout.fillWidth: true
