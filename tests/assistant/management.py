@@ -37,7 +37,9 @@ events = run("ask", "--json", "--ephemeral", "Partial reply fixture", fails=True
 assert json.loads(events.splitlines()[-1])["stop"] == "length"
 cli("model", "add", "Extra", "--url", url, "--header", "x-fixture=" + header,
     "--key-stdin", "--vision", input_text=key + "\n")
-assert cli("model", "list")["active_model"] == "Extra"
+added = cli("model", "list")
+assert added["configured_order"][0] == "Extra", added
+assert added["active_model"] == cli("settings")["ranked_models"][0], added
 assert cli("model", "test", "Extra")["answers"]
 assert cli("model", "check", "Demo")["models"][0]["name"] == "Demo"
 cli("model", "use", "Demo")
