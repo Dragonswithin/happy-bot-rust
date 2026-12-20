@@ -42,7 +42,7 @@ pub(super) const NAMES: &[&str] = &[
 fn ready(d: &Dav) -> bool {
     !d.url.is_empty() && !d.user.is_empty()
 }
-pub(super) use mailtools::NAMES as MAIL;
+pub(super) use mailtools::{NAMES as MAIL, PreparedMail, prepare_mail};
 pub(super) fn offered(c: &Config, name: &str) -> bool {
     mailtools::offered(c, name)
         || NAMES.contains(&name)

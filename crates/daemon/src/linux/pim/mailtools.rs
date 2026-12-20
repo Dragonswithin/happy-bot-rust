@@ -255,26 +255,150 @@ async fn read(m: &Mail, a: &Value) -> Result<String> {
     parts.push(format!("Message body:\n{collapsed}"));
     Ok(parts.join("\n\n"))
 }
-fn addresses(v: &Value, name: &str) -> Result<Vec<String>> {
-    let items: Vec<&Value> = match v {
-        Value::Array(a) => a.iter().collect(),
-        Value::Null => vec![],
-        Value::String(s) if s.is_empty() => vec![],
-        other => vec![other],
-    };
-    items
-        .into_iter()
-        .map(|i| {
-            i.as_str()
-                .filter(|s| s.contains('@') && !s.contains('\n'))
-                .map(|s| s.trim().to_owned())
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| Fault::invalid(format!("{name} must be email addresses")))
+/// Split basic mailbox lists, preserving commas inside quoted display names.
+/// Refuse ambiguous addresses instead of guessing what the sender intended.
+fn mailboxes(raw: &str, name: &str) -> Result<Vec<String>> {
+    let invalid = || Fault::invalid(format!("Give a valid email address for {name}."));
+    let mut out = Vec::new();
+    let mut start = 0;
+    let (mut quoted, mut escape) = (false, false);
+    for (i, c) in raw.char_indices().chain([(raw.len(), ',')]) {
+        if c.is_control() {
+            return Err(invalid());
+        }
+        if escape {
+            escape = false;
+        } else if c == '\\' && quoted {
+            escape = true;
+        } else if c == '"' {
+            quoted = !quoted;
+        } else if c == ',' && !quoted {
+            let mailbox = raw[start..i].trim();
+            let bare = mail::bare(mailbox);
+            if mailbox.contains(['<', '>'])
+                && (!mailbox.ends_with('>')
+                    || mailbox.matches('<').count() != 1
+                    || mailbox.matches('>').count() != 1)
+            {
+                return Err(invalid());
+            }
+            if !bare.split_once('@').is_some_and(|(user, host)| {
+                !user.is_empty() && !host.is_empty() && !host.contains('@')
+            }) || bare.contains(['<', '>', ',', ';', '"'])
+                || bare.contains(char::is_whitespace)
+            {
+                return Err(invalid());
+            }
+            out.push(mailbox.to_owned());
+            start = i + 1;
+        }
+    }
+    if quoted || out.is_empty() {
+        return Err(invalid());
+    }
+    Ok(out)
 }
-async fn message(m: &Mail, a: &Value) -> Result<(Vec<String>, String, Vec<u8>, Vec<String>)> {
-    if m.read_only {
-        return Err(Fault::invalid("This mail account is set to read-only."));
+fn addresses(v: &Value, name: &str) -> Result<Vec<String>> {
+    let items = match v {
+        Value::Array(a) => a.as_slice(),
+        Value::Null => return Ok(vec![]),
+        Value::String(s) if s.is_empty() => return Ok(vec![]),
+        other => std::slice::from_ref(other),
+    };
+    let mut out = Vec::new();
+    for item in items {
+        out.extend(mailboxes(item.as_str().unwrap_or_default(), name)?);
+    }
+    Ok(out)
+}
+
+/// The bytes, envelope and destination account are fixed before asking.
+/// Never look up the reply or re-read an attachment after confirmation.
+pub(in crate::linux) struct PreparedMail {
+    account: Mail,
+    to: Vec<String>,
+    cc: Vec<String>,
+    subject: String,
+    bytes: Vec<u8>,
+    names: Vec<String>,
+    draft: bool,
+}
+impl PreparedMail {
+    pub(in crate::linux) fn approval(&self) -> (String, String) {
+        let addresses = |list: &[String]| {
+            list.iter()
+                .map(|s| mail::bare(s))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let to = addresses(&self.to);
+        let cc = addresses(&self.cc);
+        let action = if self.draft {
+            "Save draft"
+        } else {
+            "Send mail"
+        };
+        let reason = if self.draft {
+            "will save the following draft."
+        } else {
+            "will send the following message."
+        };
+        let from = mail::bare(mail::sender(&self.account));
+        let subject = if self.subject.is_empty() {
+            "(no subject)"
+        } else {
+            &self.subject
+        };
+        (
+            format!("{action} to {to}"),
+            format!("{reason}\nFrom: {from}\nTo: {to}\nCc: {cc}\nSubject: {subject}"),
+        )
+    }
+    pub(in crate::linux) async fn deliver(self, c: &Config, a: &Value) -> Result<String> {
+        let m = &c.pim.mail;
+        if *m != self.account || !mail::allowed(c.agent.local_only, m) || m.read_only {
+            return Err(Fault::new(
+                "conflict",
+                "The mail account changed. Review the message and try again.",
+            ));
+        }
+        let to = self.to.join(", ");
+        let subject = self.subject;
+        if self.draft {
+            let folder = mail::draft(m, &self.bytes).await?;
+            let mut text = format!(
+                "Saved a draft to {to} in {folder}: {subject}\n\n{}",
+                a["text"].as_str().unwrap_or_default()
+            );
+            if !self.names.is_empty() {
+                text.push_str(&format!("\n\nAttached: {}", self.names.join(", ")));
+            }
+            Ok(text)
+        } else {
+            let mut recipients = self.to;
+            recipients.extend(self.cc);
+            let result = mail::send(m, &recipients, &self.bytes).await?;
+            Ok(format!("{result} To {to}: {subject}"))
+        }
+    }
+}
+
+pub(in crate::linux) async fn prepare_mail(
+    c: &Config,
+    name: &str,
+    a: &Value,
+) -> Result<Option<PreparedMail>> {
+    if !matches!(name, "draft_mail" | "send_mail") {
+        return Ok(None);
+    }
+    if !offered(c, name) {
+        return Err(Fault::invalid(
+            "This mail account cannot be used to write messages.",
+        ));
+    }
+    let m = &c.pim.mail;
+    if mailboxes(mail::sender(m), "From")?.len() != 1 {
+        return Err(Fault::invalid("Choose one sender address."));
     }
     let reply = match a["reply_to"].as_str().filter(|s| !s.is_empty()) {
         Some(id) => Some(mail::fetch(m, id).await?),
@@ -284,7 +408,12 @@ async fn message(m: &Mail, a: &Value) -> Result<(Vec<String>, String, Vec<u8>, V
     if to.is_empty()
         && let Some(r) = &reply
     {
-        to.push(r.decoded("from"));
+        let field = if r.header("reply-to").is_some() {
+            "reply-to"
+        } else {
+            "from"
+        };
+        to = mailboxes(&r.decoded(field), field)?;
     }
     if to.is_empty() {
         return Err(Fault::invalid("say whom the message is to"));
@@ -312,18 +441,35 @@ async fn message(m: &Mail, a: &Value) -> Result<(Vec<String>, String, Vec<u8>, V
             ));
         }
     };
-    let files = mail::files(&paths)?;
     let cc = addresses(&a["cc"], "cc")?;
     let reply_id = reply
         .as_ref()
         .map(|r| r.decoded("message-id"))
         .unwrap_or_default();
-    let bytes = mail::compose(m, &to, &cc, &subject, body, &reply_id, &files)?;
-    let mut recipients = to.clone();
-    recipients.extend(cc);
-    let names = files.into_iter().map(|(n, _)| n).collect();
-    Ok((recipients, subject, bytes, names))
+    if subject.contains(['\r', '\n', '\0']) || reply_id.contains(['\r', '\n', '\0']) {
+        return Err(Fault::invalid(
+            "The subject and reply reference must each fit on one line.",
+        ));
+    }
+    let account = m.clone();
+    let body = body.to_owned();
+    let draft = name == "draft_mail";
+    crate::linux::api::blocking(move || {
+        let files = mail::files(&paths)?;
+        let bytes = mail::compose(&account, &to, &cc, &subject, &body, &reply_id, &files)?;
+        Ok(Some(PreparedMail {
+            account,
+            to,
+            cc,
+            subject,
+            bytes,
+            draft,
+            names: files.into_iter().map(|(n, _)| n).collect(),
+        }))
+    })
+    .await
 }
+
 pub(super) async fn run(c: &Config, name: &str, a: &Value) -> Result<String> {
     let m = &c.pim.mail;
     if !mail::allowed(c.agent.local_only, m) {
@@ -335,34 +481,8 @@ pub(super) async fn run(c: &Config, name: &str, a: &Value) -> Result<String> {
     match name {
         "list_mail" => list(m, a).await,
         "read_mail" => read(m, a).await,
-        "draft_mail" => {
-            let (recipients, subject, bytes, names) = message(m, a).await?;
-            let folder = mail::draft(m, &bytes).await?;
-            let to = addresses(&a["to"], "to")?.join(", ");
-            let to = if to.is_empty() {
-                recipients.first().cloned().unwrap_or_default()
-            } else {
-                to
-            };
-            let mut text = format!(
-                "Saved a draft to {to} in {folder}: {subject}\n\n{}",
-                a["text"].as_str().unwrap_or_default()
-            );
-            if !names.is_empty() {
-                text.push_str(&format!("\n\nAttached: {}", names.join(", ")));
-            }
-            Ok(text)
-        }
-        _ => {
-            let (recipients, subject, bytes, _) = message(m, a).await?;
-            let result = mail::send(m, &recipients, &bytes).await?;
-            let to = addresses(&a["to"], "to")?.join(", ");
-            let to = if to.is_empty() {
-                recipients.first().cloned().unwrap_or_default()
-            } else {
-                to
-            };
-            Ok(format!("{result} To {to}: {subject}"))
-        }
+        _ => Err(Fault::invalid(
+            "This mail action requires a prepared message.",
+        )),
     }
 }

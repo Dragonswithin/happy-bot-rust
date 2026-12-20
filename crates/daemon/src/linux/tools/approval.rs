@@ -221,9 +221,14 @@ pub(in crate::linux) async fn dispatch(
                     "research_web" => Source::web(config)?.server.approve_each_call,
                     _ => connected.is_some_and(|(_, force)| force),
                 };
-                let reason = assessed.as_ref().map(|a| a.reason.as_str());
+                let mail = crate::linux::pim::prepare_mail(config, name, args).await?;
+                let envelope = mail.as_ref().map(|prepared| prepared.approval());
+                let (approval, reason) = match &envelope {
+                    Some((title, detail)) => (title, Some(detail.as_str())),
+                    None => (&label, assessed.as_ref().map(|a| a.reason.as_str())),
+                };
                 if let Err(e) =
-                    permissions::check_with(turn, call, risk, &label, reason, force).await
+                    permissions::check_with(turn, call, risk, approval, reason, force).await
                 {
                     if e.code == "denied" {
                         outcome = "declined";
@@ -253,7 +258,7 @@ pub(in crate::linux) async fn dispatch(
                     scope.progress = Some(turn.progress.clone());
                 }
                 turn.running_call = Some(call_id.clone());
-                let answer = gate::scope(scope, invoke(turn, name, args)).await?;
+                let answer = gate::scope(scope, invoke(turn, name, args, mail)).await?;
                 if search::private(&answer.text, current, &turn.session.token, false) {
                     return Err(Fault::new("private", "The result contains protected data."));
                 }
@@ -471,7 +476,11 @@ pub(in crate::linux) async fn serve(
     permissions::audit(&call, risk, "ran for another program")?;
     let mut turn = Turn::external(session)?;
     let scope = assessed.map(|a| a.call(&Value::Null)).unwrap_or_default();
-    let result = gate::scope(scope, invoke(&mut turn, name, &args)).await;
+    let result = async {
+        let mail = crate::linux::pim::prepare_mail(config, name, &args).await?;
+        gate::scope(scope, invoke(&mut turn, name, &args, mail)).await
+    }
+    .await;
     let (ok, text) = match result {
         Ok(answer) => (true, answer.text),
         Err(e) => (false, e.message),

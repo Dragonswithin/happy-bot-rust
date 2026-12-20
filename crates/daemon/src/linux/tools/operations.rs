@@ -4,7 +4,18 @@
 //! after the allowlist, argument validation and the permission gate.
 use super::*;
 
-pub(super) async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<Answer> {
+pub(super) async fn invoke(
+    turn: &mut Turn,
+    name: &str,
+    args: &Value,
+    mail: Option<crate::linux::pim::PreparedMail>,
+) -> Result<Answer> {
+    if let Some(mail) = mail {
+        return Ok(mail
+            .deliver(&turn.session.settings().value, args)
+            .await?
+            .into());
+    }
     match name {
         "search_documents" => Ok(super::super::meaning::tool(
             turn.session.clone(),

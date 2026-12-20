@@ -210,6 +210,74 @@ fn guesses_and_never_signs_in_without_tls() {
 }
 
 #[test]
+fn reply_approval_shows_the_exact_envelope_and_freezes_the_draft() {
+    use super::turns::{answer, ask, mock, request, tool};
+    let log = Arc::new(Mutex::new(Log::default()));
+    let message =
+        format!("Reply-To: \"Team, One\" <team@example.org>, two@example.org\r\n{MESSAGE}");
+    let mut account = account(serve_imap(log.clone(), message), smtp(log.clone()));
+    account["password"] = PASSWORD.into();
+    let (model, _root, mut config) = mock();
+    config["pim"] = json!({"mail":account});
+    let d = launch(true, config);
+    let mut stream = ask(&d, json!({"message":"Propose a reply"}));
+    let (mut peer, _) = request(&model);
+    tool(
+        &mut peer,
+        "send_mail",
+        json!({"reply_to":"7","cc":["copy@example.org"],"text":"OK"}),
+    );
+    let card = stream.find(|e| e["type"] == "approval_required").unwrap();
+    let detail = card["detail"].as_str().unwrap();
+    for expected in [
+        "From: me@example.org",
+        "To: team@example.org, two@example.org",
+        "Cc: copy@example.org",
+        "Subject: Re: Trip to Nîmes",
+    ] {
+        assert!(detail.contains(expected), "{detail}");
+    }
+    assert!(!detail.contains("ana@example.org") && !detail.contains(PASSWORD));
+    d.post("/approve", json!({"id":card["id"],"decision":"deny"}), 200);
+    assert_eq!(stream.last().unwrap()["actions"][0]["outcome"], "declined");
+
+    let path = d.root.path().join("notice.txt");
+    fs::write(&path, "first").unwrap();
+    let mut stream = ask(&d, json!({"message":"Prepare an attached draft"}));
+    let (mut peer, _) = request(&model);
+    tool(
+        &mut peer,
+        "draft_mail",
+        json!({"reply_to":"7","to":["override@example.org"],
+        "subject":"My title","text":"OK","attachments":[path]}),
+    );
+    let card = stream.find(|e| e["type"] == "approval_required").unwrap();
+    let detail = card["detail"].as_str().unwrap();
+    assert!(detail.contains("To: override@example.org") && detail.contains("Subject: My title"));
+    fs::write(path, "changed").unwrap();
+    d.post("/approve", json!({"id":card["id"],"decision":"allow"}), 200);
+    let (peer, _) = request(&model);
+    answer(peer, "Drafted");
+    assert_eq!(stream.last().unwrap()["actions"][0]["outcome"], "done");
+    let log = log.lock().unwrap();
+    assert_eq!(
+        log.lines
+            .iter()
+            .filter(|l| l.contains("UID FETCH 7"))
+            .count(),
+        2
+    );
+    assert!(
+        !log.lines
+            .iter()
+            .any(|l| l == "DATA" || l.starts_with("MAIL FROM"))
+    );
+    assert_eq!(log.appended.len(), 1);
+    let saved = &log.appended[0];
+    assert!(saved.contains("To: override@example.org") && saved.contains("Subject: My title"));
+    assert!(saved.contains("Zmlyc3Q=") && !saved.contains("Y2hhbmdlZA=="));
+}
+#[test]
 fn check_save_list_read_draft_and_gate_sending() {
     let log = Arc::new(Mutex::new(Log::default()));
     let (i, s) = (imap(log.clone()), smtp(log.clone()));

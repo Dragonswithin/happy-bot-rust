@@ -353,13 +353,14 @@ pub(super) fn files(paths: &[String]) -> Result<Vec<(String, Vec<u8>)>> {
             return Err(not_file());
         }
         let checked = attachments::checked_path(given)?;
-        total += checked.metadata().map_err(|_| not_file())?.len();
-        if total > MAX_ATTACHMENT_BYTES {
+        if checked.metadata().map_err(|_| not_file())?.len() > MAX_ATTACHMENT_BYTES - total {
             return Err(Fault::invalid(
                 "The attachments are larger than 20 MB together, more than mail servers usually accept; share a link instead.",
             ));
         }
-        let data = std::fs::read(&checked).map_err(|_| not_file())?;
+        let data = happy_bot_core::read_regular(&checked, MAX_ATTACHMENT_BYTES - total)
+            .map_err(|_| not_file())?;
+        total += data.len() as u64;
         out.push((
             checked
                 .file_name()
@@ -406,7 +407,14 @@ pub(super) async fn draft(m: &Mail, message: &[u8]) -> Result<String> {
     b.logout().await;
     result
 }
-fn bare(address: &str) -> String {
+pub(super) fn sender(m: &Mail) -> &str {
+    if m.address.is_empty() {
+        &m.user
+    } else {
+        &m.address
+    }
+}
+pub(super) fn bare(address: &str) -> String {
     match (address.rfind('<'), address.rfind('>')) {
         (Some(a), Some(b)) if a < b => address[a + 1..b].trim().to_owned(),
         _ => address.trim().to_owned(),
@@ -414,11 +422,7 @@ fn bare(address: &str) -> String {
 }
 /// Send through SMTP and keep a copy in Sent; the reference's sentence.
 pub(super) async fn send(m: &Mail, recipients: &[String], message: &[u8]) -> Result<String> {
-    let from = if m.address.is_empty() {
-        &m.user
-    } else {
-        &m.address
-    };
+    let from = sender(m);
     let mut smtp = Smtp::open(m).await?;
     let to: Vec<String> = recipients.iter().map(|r| bare(r)).collect();
     let sent = smtp.send(&bare(from), &to, message).await;
@@ -457,11 +461,7 @@ pub(super) fn compose(
     reply_id: &str,
     files: &[(String, Vec<u8>)],
 ) -> Result<Vec<u8>> {
-    let from = if m.address.is_empty() {
-        &m.user
-    } else {
-        &m.address
-    };
+    let from = sender(m);
     let random = super::super::store::random_id()?;
     Ok(compose::compose(
         &compose::Outgoing {
