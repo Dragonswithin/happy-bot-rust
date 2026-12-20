@@ -98,6 +98,13 @@ TEST
         done
         ((i < 100)) || { echo "Timed out waiting for the private activity"; exit 1; }
         sleep .7
+        # KWin can register the bus name and accept requests even after its
+        # rendering backend fails to start. Such a run cannot verify focus.
+        check_compositor() {
+            [[ $(qdbus6 org.kde.KWin /Compositor org.kde.kwin.Compositing.active) == true ]] ||
+                { echo "Virtual KWin needs an active compositor. Check render device access."; exit 1; }
+        }
+        check_compositor
         QT_LOGGING_RULES="qml.warning=true" plasmashell --no-respawn >plasma.log 2>&1 &
         children+=($!)
         for ((i=0; i<200; ++i)); do
@@ -107,8 +114,9 @@ TEST
         grep -q "PANEL-FOCUS start false false" plasma.log
         grep -q "PANEL-FOCUS result true true true true" plasma.log
         flock -w 2 "$XDG_RUNTIME_DIR/happy-bot-rust-update.lock" true
+        check_compositor
     ' _ "$activity" >session.log 2>&1; then
-        grep -F PANEL-FOCUS plasma.log >&2 || true
+        if [[ -f plasma.log ]]; then grep -F PANEL-FOCUS plasma.log >&2 || true; fi
         tail -n 12 ./*.log >&2
         exit 1
     fi

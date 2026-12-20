@@ -108,12 +108,19 @@ def update_possible():
         return True
 
 
+def check_compositor():
+    compositor = bus.get_object("org.kde.KWin", "/Compositor")
+    active = dbus.Interface(compositor, dbus.PROPERTIES_IFACE).Get("org.kde.kwin.Compositing", "active")
+    assert active, "Virtual KWin needs an active compositor. Check render device access."
+
+
 with ExitStack() as stack:
     observer = Observer(dbus.service.BusName(NAME, bus), "/")
     os.environ["WAYLAND_DISPLAY"] = "hb-layer"
     stack.enter_context(start("kwin.log", "kwin_wayland", "--virtual", "--width", "1280",
                               "--height", "720", "--socket", "hb-layer", "--no-lockscreen"))
     wait_for(lambda: bus.name_has_owner("org.kde.KWin"))
+    check_compositor()
     stack.enter_context(start("daemon.log", build / "happy-bot-daemon", "--foreground", "--port", "0"))
     wait_for(lambda: (Path(os.environ["XDG_RUNTIME_DIR"]) / "happy-bot/daemon.json").is_file())
     ui = stack.enter_context(start("ui.log", build / "desktop/libexec/happy-bot-ui", "start"))
@@ -127,4 +134,5 @@ with ExitStack() as stack:
     snapshot(close=True)
     check("settings-closed", 3, False)
     wait_for(update_possible)
+    check_compositor()
     print("PASS floating Happy Bot changes layer on a resting surface")
