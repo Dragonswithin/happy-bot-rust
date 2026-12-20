@@ -95,7 +95,9 @@ impl Fault {
             }
             "missing" | "not_found" => StatusCode::NOT_FOUND,
             "denied" | "local_only" | "private" | "disabled" => StatusCode::FORBIDDEN,
-            "conflict" | "busy" | "budget" | "not_configured" | "declined" => StatusCode::CONFLICT,
+            "conflict" | "stale" | "busy" | "budget" | "not_configured" | "declined" => {
+                StatusCode::CONFLICT
+            }
             // The reference sends `tool_failed` with 422 for a screenshot edit
             // and with 502 for a search tool or the library reader.
             "failed" | "storage" | "edit_failed" => StatusCode::UNPROCESSABLE_ENTITY,

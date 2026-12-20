@@ -101,6 +101,7 @@ fn briefing_and_unit_lifecycle() {
     );
 
     // An invalid schedule is refused and changes nothing.
+    settings = saved["settings"].clone();
     let mut bad = settings.clone();
     bad["routines"]["Broken"] = routine("x", "not a time");
     assert_eq!(put(&d, bad)["ok"], false);

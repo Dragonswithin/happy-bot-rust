@@ -233,7 +233,9 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
         } else {
             reply(
                 StatusCode::OK,
-                settings.response(Native.folders(&settings.value.folders), Native.terminals()),
+                preferences::versioned(serde_json::json!(
+                    settings.response(Native.folders(&settings.value.folders), Native.terminals(),)
+                )),
             )
         }
     })

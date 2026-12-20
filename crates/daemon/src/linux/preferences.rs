@@ -272,6 +272,27 @@ pub(super) fn edit_fact(agent: &mut Value, body: &Value) -> Result<()> {
     }
     Ok(())
 }
+/// A revision of the redacted fields covered by PUT. Facts are edited via
+/// /memory. Excluding them lets a memory edit commute with a page save.
+fn revision(doc: &Value) -> String {
+    let mut view = doc.clone();
+    // A missing profile has no model order until the first write.
+    if view["model_order"].is_null() {
+        view["model_order"] = json!([]);
+    }
+    if let Some(agent) = view["agent"].as_object_mut() {
+        agent.remove("remembered_facts");
+    }
+    store::hash(view.to_string().as_bytes())
+}
+
+/// Only the HTTP view carries the revision. On disk and in backups the
+/// settings schema stays compatible with the original app.
+pub(super) fn versioned(mut reply: Value) -> Value {
+    reply["settings"]["_revision"] = revision(&reply["settings"]).into();
+    reply
+}
+
 pub(super) fn route(session: &Session, r: &Input) -> Result {
     if r.method == axum::http::Method::GET {
         return Ok(json!({"ok":true,"facts":session.settings().value.agent.remembered_facts}));
@@ -289,11 +310,20 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
             "/memory" => edit_fact(&mut v["agent"], &r.body)?,
             _ => {
                 let mut incoming = r.body["settings"].clone();
-                let agent = incoming
+                let fields = incoming
                     .as_object_mut()
-                    .ok_or_else(|| Fault::invalid("settings must be an object"))?
-                    .entry("agent")
-                    .or_insert_with(|| json!({}));
+                    .ok_or_else(|| Fault::invalid("settings must be an object"))?;
+                // Older clients construct full settings without a revision.
+                // Compare versioned requests under the same lock as commit.
+                if let Some(expected) = fields.remove("_revision")
+                    && expected != revision(v)
+                {
+                    return Err(Fault::new(
+                        "stale",
+                        "Settings changed in another window. Reload and try again.",
+                    ));
+                }
+                let agent = fields.entry("agent").or_insert_with(|| json!({}));
                 // Memory has its own compare-and-edit API. Take the live
                 // value under the writer lock, including an empty list after
                 // the last fact is deleted. Import deliberately replaces it.
@@ -315,6 +345,6 @@ pub(super) fn route(session: &Session, r: &Input) -> Result {
     Ok(if r.path == "/ui" {
         json!({"ok":true,"ui":saved.value.ui})
     } else {
-        json!({"ok":true,"settings":saved.value})
+        versioned(json!({"ok":true,"settings":saved.value}))
     })
 }

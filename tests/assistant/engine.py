@@ -159,6 +159,7 @@ ExecStart="{binary}" serve
     assert deleted == [{"model": fixture}] and not manifest.exists()
     assert call("/settings")["settings"]["model_order"] == original["model_order"]
     http.shutdown()
+original["_revision"] = call("/settings")["settings"]["_revision"]
 assert call("/settings", "PUT", settings=original)["ok"]
 for file in (binary, ctl, unit):
     file.unlink()

@@ -263,6 +263,12 @@ fn golden_case(name: &str, f: &Value, reference: &Value, clean: bool) {
         expected[key] = reference["settings"][key].clone();
     }
     let mut result = d.get("/settings");
+    let revision = result["settings"]
+        .as_object_mut()
+        .unwrap()
+        .remove("_revision")
+        .unwrap();
+    assert_eq!(revision.as_str().unwrap().len(), 64);
     if clean {
         assert_eq!(
             result["settings"]
@@ -1090,6 +1096,29 @@ fn private_settings_round_trip_and_endpoint_change() {
     assert_eq!(raw["pim"]["dav"]["password"], "synthetic-secret");
     assert_eq!(raw["voice"]["api_key"], "");
 }
+#[test]
+fn stale_settings_are_refused_and_revisions_stay_out_of_files() {
+    let d = Daemon::start(make_root());
+    let mut first = d.get("/settings")["settings"].take();
+    let mut second = first.clone();
+    first["agent"]["max_steps"] = json!(100);
+    second["agent"]["command_timeout_seconds"] = json!(300);
+    let changed = d.save(first, 200);
+    assert_eq!(d.save(second, 409)["code"], "stale");
+    let mut latest = d.get("/settings")["settings"].take();
+    assert_eq!(changed["settings"], latest);
+    assert_eq!(latest["agent"]["max_steps"], 100);
+    latest["agent"]["command_timeout_seconds"] = json!(300);
+    d.save(latest, 200);
+    let file = fs::read_to_string(d.root.path().join("config/happy-bot/config.json")).unwrap();
+    assert!(!file.contains("_revision"));
+    assert!(
+        d.get("/export")["data"]["settings"]
+            .get("_revision")
+            .is_none()
+    );
+}
+
 #[test]
 fn unrelated_saves_never_roll_back_a_fact_add_edit_or_deletion() {
     let d = Daemon::start(make_root());

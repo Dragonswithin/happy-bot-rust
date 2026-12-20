@@ -101,6 +101,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Tool) as http:
     assert "approval was withheld" in run("ask", "--model", "Demo", "--ephemeral", "App fixture")
     assert http.calls == 2
     http.shutdown()
+original["_revision"] = call("/settings")["settings"]["_revision"]
 update(original)
 assert not call("/tools/catalog")["ok"]
 print("PASS file, SearXNG, MCP stdio, lending policy, direct and on-demand tools, allowlist and refusal")
