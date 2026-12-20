@@ -301,18 +301,67 @@ pub(super) fn versioned(mut reply: Value) -> Value {
     reply
 }
 
+// A QML round trip can turn a stored threshold of 80.0 into 80. Compare
+// numbers by value, while still distinguishing a missing field from null.
+fn same_sensor_rule(saved: &Value, expected: &Value) -> bool {
+    match (saved.as_object(), expected.as_object()) {
+        (Some(a), Some(b)) => {
+            a.len() == b.len()
+                && a.iter().all(|(key, value)| {
+                    b.get(key).is_some_and(|other| {
+                        value == other || value.is_number() && value.as_f64() == other.as_f64()
+                    })
+                })
+        }
+        _ => saved == expected,
+    }
+}
+
+fn change_ui(ui: &mut Value, body: &Value) -> Result<()> {
+    let changes = body["changes"]
+        .as_object()
+        .ok_or_else(|| Fault::invalid("changes must be an object"))?;
+    for (key, value) in changes {
+        if key != "sensor_rules" {
+            ui[key] = value.clone();
+            continue;
+        }
+        // /ui patches individual channels. A null entry restores that
+        // channel's defaults. A full settings import still replaces the map.
+        let edits = value
+            .as_object()
+            .ok_or_else(|| Fault::invalid("Sensor settings must be an object"))?;
+        let rules = ui[key].as_object_mut().ok_or_else(store::storage)?;
+        for (id, rule) in edits {
+            // Compare under the same lock as the write. Older clients send
+            // no precondition. The app and panel can edit different rows.
+            if let Some(expected) = body.get("expected_sensor_rules")
+                && !expected.get(id).is_some_and(|prior| {
+                    same_sensor_rule(rules.get(id).unwrap_or(&Value::Null), prior)
+                })
+            {
+                return Err(Fault::new(
+                    "stale",
+                    "This sensor changed in another window. Check its limits and try again.",
+                ));
+            }
+            if rule.is_null() {
+                rules.remove(id);
+            } else {
+                rules.insert(id.clone(), rule.clone());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn route(session: &Session, r: &Input) -> Result {
     if r.method == axum::http::Method::GET {
         return Ok(json!({"ok":true,"facts":session.settings().value.agent.remembered_facts}));
     }
     let saved = session.profile().change(|v| {
         match r.path.as_str() {
-            "/ui" => v["ui"].as_object_mut().ok_or_else(store::storage)?.extend(
-                r.body["changes"]
-                    .as_object()
-                    .ok_or_else(|| Fault::invalid("changes must be an object"))?
-                    .clone(),
-            ),
+            "/ui" => change_ui(&mut v["ui"], &r.body)?,
             "/memory" => edit_fact(&mut v["agent"], &r.body)?,
             _ => {
                 let mut incoming = r.body["settings"].clone();

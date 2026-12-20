@@ -60,6 +60,40 @@ try:
     wait(lambda: call("/system/overview")["health"]["sensors"][1]["mode"] == "ignore")
     assert len(sent.read_text().splitlines()) == 1
     assert len(call("/system/overview")["history"]["temp"]) >= 2
+
+    # Saving one row must leave all the other rows alone. Include a SMART
+    # setting and a fractional calibration alongside the temperature rules.
+    die = changed["id"]
+    control = before["health"]["sensors"][0]["id"]
+    custom = {"mode": "custom", "note": "Cooling control", "offset": -0.5, "high": 110.0}
+    smart = {"enabled": False, "error_step": 3}
+    rules = {control: custom, "smart:test": smart}
+    edited = call("/ui", changes={"sensor_rules": rules})
+    assert edited["ui"]["sensor_rules"] == {**rules, die: {"mode": "ignore"}}
+    # An old window cannot reset a newly edited sensor.
+    stale = call("/ui", changes={"sensor_rules": {control: None}}, expected_sensor_rules={control: None})
+    assert not stale["ok"] and stale["code"] == "stale", stale
+    # JavaScript serializes 110.0 as 110.
+    reset = call("/ui", changes={"sensor_rules": {control: None}},
+                 expected_sensor_rules={control: {**custom, "high": 110}})
+    assert reset["ui"]["sensor_rules"] == {die: {"mode": "ignore"}, "smart:test": smart}
+    (chip / "temp2_input").write_text("71000")
+    assert call("/ui", changes={"sensor_rules": {die: None}})["ui"]["sensor_rules"] == {"smart:test": smart}
+    wait(lambda: call("/system/overview")["health"]["sensors"][1]["mode"] == "recommended")
+    assert call("/system/overview")["health"]["sensors"][1]["high"] == 80
+
+    # A device range on a fan is informational until a custom alarm is enabled.
+    (chip / "fan1_input").write_text("1600")
+    (chip / "fan1_max").write_text("1200")
+    wait(lambda: len(call("/system/overview")["health"]["sensors"]) == 3)
+    fan = call("/system/overview")["health"]["sensors"][0]
+    assert fan["unit"] == "RPM" and fan["alarm"] == ""
+    enabled = {"mode": "custom", "low": 400, "critical": 1500}
+    assert call("/ui", changes={"sensor_rules": {fan["id"]: enabled}})["ok"]
+    wait(lambda: "Critical reading" in sent.read_text())
+    assert call("/ui", changes={"sensor_rules": {fan["id"]: {"mode": "custom", "low": 400}}})["ok"]
+    wait(lambda: call("/system/overview")["health"]["sensors"][0]["alarm"] == "")
+    assert call("/ui", changes={"sensor_rules": {fan["id"]: None}})["ui"]["sensor_rules"] == {"smart:test": smart}
     assert not call("/system/smart-access", drives=["/dev/sda"], enable=True)["ok"]
     programs = call("/system/programs?sort=user&order=asc")["programs"]
     selected = next(p for p in programs if p["pid"] == target.pid)
