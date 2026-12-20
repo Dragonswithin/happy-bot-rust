@@ -175,7 +175,10 @@ ResultsView {
             text = (kind === "web" ? qsTr("Search the web for: ") :
                     kind === "calculate" ? qsTr("Work this out: ") : qsTr("Find the file: ")) + text
         }
-        if (session.ask(BarInput.request(BarInput.parse(text)))) {
+        const message = BarInput.request(BarInput.parse(text))
+        // Panel and speech requests may arrive before the composer has text.
+        if (!session.messageFits(message) && !inputText) setInput(text)
+        if (session.ask(message)) {
             sent = sent.concat([text]).slice(-50)
             recall = sent.length
             session.stopFinding()

@@ -120,6 +120,7 @@ Item {
     ThemedControls.TextField {
         id: field
         objectName: "panelSearch"
+        maximumLength: 2147483647  // retain a full Unicode draft for the assistant
         Keys.onTabPressed: bar.completeRequested()
         Keys.onMenuPressed: bar.actionsRequested()
         Keys.onPressed: event => {

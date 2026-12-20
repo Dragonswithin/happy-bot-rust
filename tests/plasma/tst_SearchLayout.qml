@@ -107,6 +107,12 @@ Item {
                         String(Original.Look.robotImage(mascot.id)).split("/images/").pop())
             }
         }
+        function test_panelDraftLength() {
+            const draft = "🦀".repeat(19999) + "end"
+            bar.setText(draft)
+            verify(input.text === draft)
+            bar.setText("")
+        }
         function test_panelGeometry() {
             fixture.style = "rivet"
             for (const useNative of [false, true, false]) {

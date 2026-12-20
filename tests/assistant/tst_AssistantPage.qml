@@ -162,6 +162,10 @@ Item {
             tryCompare(findChild(page, "attachmentMessage"), "visible", true)
             page.setInput("shorter")
             compare(session.messageError, "")
+            page.setInput("")
+            page.ask(over)
+            verify(page.inputText === over)
+            verify(session.messageError.includes("20,000"))
         }
         function test_transcript() {
             page.ask("Hello from the window")
