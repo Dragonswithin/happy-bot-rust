@@ -492,8 +492,9 @@ installed here. Port status: 86 of 216 tool dispatch names.
 
 Unverified: real KDE Connect devices, a running Plasma shell's menu cache and
 restart, dpkg and rpm hosts, the live Nominatim, router and Open-Meteo, and
-PDF pages. The fixture origin `HAPPY_BOT_TEST_PUBLIC_ORIGIN` exists only in
-debug builds. HTML entity decoding covers numeric and common named
+PDF pages. Public-service successes use a task-local loopback fixture in
+the Rust test harness. Both debug and release daemon binaries ignore the old
+fixture variable and the process tests check that they refuse loopback. HTML entity decoding covers numeric and common named
 references, not the full HTML5 table.
 
 ## Device and desktop settings tools · 18 December 2026

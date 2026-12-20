@@ -4,15 +4,14 @@
 //! drives tools through ordinary assistant turns. Host programs are fake shell scripts in the
 //! private `bin` folder (the daemon's whole `PATH`), and they only record their arguments in
 //! the temporary root. Desktop entries, autostart entries, browser bookmarks and the menu
-//! cache live under private HOME and XDG folders. Public services are a loopback fixture
-//! server reached through the debug-only `HAPPY_BOT_TEST_PUBLIC_ORIGIN`; no test contacts
-//! the internet, starts a real application, or changes the user's settings or packages.
+//! cache live under private HOME and XDG folders. Public tool successes are tested with a
+//! task-local loopback fixture in tools/public/fixture.rs. The real process always rejects
+//! loopback for public lookups. No test needs internet access or opens a real application.
 //! `turn` is shared with `phone_tools.rs`.
 use super::*;
 use std::{
     io::{BufRead, BufReader},
     net::TcpListener,
-    sync::{Arc, Mutex},
 };
 
 pub(super) fn script(root: &Path, name: &str, body: &str) {
@@ -396,77 +395,8 @@ esac"#,
     );
 }
 
-/// A loopback stand-in for Nominatim, the router, Open-Meteo and a public web page.
-fn services(seen: Arc<Mutex<Vec<String>>>) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            let target = line
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or_default()
-                .to_owned();
-            let mut agent = String::new();
-            loop {
-                let mut h = String::new();
-                if reader.read_line(&mut h).unwrap() == 0 || h.trim().is_empty() {
-                    break;
-                }
-                if let Some(v) = h.to_lowercase().strip_prefix("user-agent: ") {
-                    agent = v.trim().to_owned();
-                }
-            }
-            seen.lock().unwrap().push(format!("{target} {agent}"));
-            let path = target.split('?').next().unwrap_or_default();
-            let (kind, body) = if path == "/search" && target.contains("Zoo") {
-                (
-                    "application/json",
-                    r#"[{"lat":"52.5","lon":"13.3","display_name":"Zoo, Berlin","type":"zoo"}]"#
-                        .to_owned(),
-                )
-            } else if path == "/search" {
-                ("application/json", r#"[{"lat":"52.52","lon":"13.40","display_name":"Town Hall, Berlin","type":"townhall"},{"display_name":"no coordinates"}]"#.to_owned())
-            } else if path.starts_with("/routed-foot/") {
-                (
-                    "application/json",
-                    r#"{"code":"Ok","routes":[{"distance":2500.0,"duration":1860.0}]}"#.to_owned(),
-                )
-            } else if path == "/v1/search" {
-                ("application/json", r#"{"results":[{"name":"Paris","admin1":"Texas","country":"United States","country_code":"US","latitude":33.66,"longitude":-95.55},{"name":"Paris","admin1":"Île-de-France","country":"France","country_code":"FR","latitude":48.85,"longitude":2.35}]}"#.to_owned())
-            } else if path == "/v1/forecast" {
-                ("application/json", r#"{"current":{"temperature_2m":5.3,"apparent_temperature":2.0,"weather_code":3,"wind_speed_10m":11.2},"daily":{"time":["2026-12-18"],"temperature_2m_min":[1.5],"temperature_2m_max":[6.0],"precipitation_probability_max":[80],"weather_code":[61],"sunrise":["2026-12-18T08:40"],"sunset":["2026-12-18T16:56"]}}"#.to_owned())
-            } else if path == "/page" {
-                ("text/html; charset=utf-8", "<html><head><title>Fixture &amp; Page</title><script>x()</script></head><body><nav>menu</nav><p>Hello   world</p></body></html>".to_owned())
-            } else if path == "/redirect" {
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.2:{port}/page\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                );
-                continue;
-            } else {
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                );
-                continue;
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-        }
-    });
-    port
-}
-
 #[test]
-fn places_weather_pages_and_bookmarks_respect_origins_and_local_only() {
+fn public_tools_reject_invalid_requests_and_bookmarks_use_local_data() {
     let root = make_root();
     let r = root.path().to_owned();
     let marks = r.join("config/chromium/Default");
@@ -479,90 +409,55 @@ fn places_weather_pages_and_bookmarks_respect_origins_and_local_only() {
         .to_string(),
     )
     .unwrap();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let port = services(seen.clone());
-    let origin = format!("http://127.0.0.1:{port}");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    // A regular daemon must ignore the old debug override in both profiles.
     let (d, model) = start(root, &[("HAPPY_BOT_TEST_PUBLIC_ORIGIN", origin.clone())]);
     let (results, offered) = turn(
         &d,
         &model,
         &[
-            Step("weather", json!({"place":"Paris, France","days":1}), None),
-            Step("find_place", json!({"query":"Town Hall"}), None),
-            Step(
-                "directions",
-                json!({"destination":"Zoo","start":"Town Hall","mode":"walk"}),
-                None,
-            ),
+            Step("weather", json!({}), None),
+            Step("find_place", json!({}), None),
+            Step("directions", json!({}), None),
             Step(
                 "read_web_page",
                 json!({"url":format!("{origin}/page")}),
                 None,
             ),
-            Step(
-                "read_web_page",
-                json!({"url":format!("{origin}/redirect")}),
-                None,
-            ),
-            Step("read_web_page", json!({"url":"http://127.0.0.1:9/"}), None),
             Step("browser_bookmarks", json!({"contains":"fixture"}), None),
         ],
     );
-    assert!(offered.contains(&json!("weather")));
-    assert_eq!(
-        text(&results[0]),
-        "Paris, Île-de-France, France: now 5.3°C (feels 2.0°C), overcast, wind 11.2 km/h\n\
-         2026-12-18: 1.5–6.0°C, light rain, rain 80%, sunrise 08:40, sunset 16:56\n(Open-Meteo)"
-    );
-    assert_eq!(results[0]["card"]["kind"], "weather");
-    assert_eq!(results[0]["card"]["days"][0]["high"], "6.0");
-    assert_eq!(
-        text(&results[1]),
-        "- Town Hall, Berlin (townhall): https://www.openstreetmap.org/?mlat=52.52&mlon=13.40#map=16/52.52/13.40"
-    );
-    assert_eq!(
-        text(&results[2]),
-        "Walking from Town Hall, Berlin to Zoo, Berlin: 2.5 km (1.6 mi), about 31 min without traffic.\n\
-         Route: https://www.openstreetmap.org/directions?engine=fossgis_osrm_foot&route=52.52%2C13.40%3B52.5%2C13.3"
-    );
-    assert_eq!(results[2]["card"]["mode"], "walk");
-    assert_eq!(results[2]["card"]["start"], "Town Hall");
+    for name in ["weather", "find_place", "directions", "read_web_page"] {
+        assert!(offered.contains(&json!(name)), "{name}");
+    }
+    assert_eq!(text(&results[0]), "Missing place.");
+    assert_eq!(text(&results[1]), "Missing query.");
+    assert_eq!(text(&results[2]), "Missing destination.");
     assert_eq!(
         text(&results[3]),
-        format!("Fixture & Page\n{origin}/page\n\nHello world")
+        "the page could not be fetched: The resolved address is outside the allowed network."
     );
     assert_eq!(
         text(&results[4]),
-        "the page could not be fetched: The resolved address is outside the allowed network."
-    );
-    assert_eq!(results[5]["ok"], false);
-    assert_eq!(
-        text(&results[6]),
         "Fixture Docs  https://docs.example/fixture  [Chromium]"
     );
-    let seen = seen.lock().unwrap().clone();
-    assert!(
-        seen.iter()
-            .any(|s| s.starts_with("/v1/forecast?") && s.ends_with(" happy-bot"))
+    assert_no_requests(&listener);
+}
+
+fn assert_no_requests(listener: &TcpListener) {
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
     );
-    assert!(
-        seen.iter()
-            .any(|s| s.starts_with("/search?q=Town+Hall&format=jsonv2&limit=5 happybot/1.0"))
-    );
-    // The redirect to another loopback address and the other port were never contacted.
-    assert_eq!(seen.iter().filter(|s| s.starts_with("/page ")).count(), 1);
-    assert!(seen.iter().any(|s| s == "/page mozilla/5.0 (happy bot)"));
 }
 
 #[test]
 fn local_only_withholds_public_lookups() {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let origin = format!("http://127.0.0.1:{}", services(seen.clone()));
-    let (d, model) = start_with(
-        make_root(),
-        &[("HAPPY_BOT_TEST_PUBLIC_ORIGIN", origin.clone())],
-        json!({"local_only":true}),
-    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (d, model) = start_with(make_root(), &[], json!({"local_only":true}));
     let (results, offered) = turn(
         &d,
         &model,
@@ -585,7 +480,7 @@ fn local_only_withholds_public_lookups() {
         "{}",
         text(&results[0])
     );
-    assert!(seen.lock().unwrap().is_empty());
+    assert_no_requests(&listener);
     assert_eq!(
         text(&results[1]),
         "KDE Connect is not installed (kdeconnect-cli is missing)"

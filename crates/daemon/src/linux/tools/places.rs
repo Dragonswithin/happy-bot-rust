@@ -49,7 +49,7 @@ fn py(v: &Value) -> String {
 }
 
 fn with_query(base: &str, pairs: &[(&str, String)]) -> String {
-    let mut url = Url::parse(&public::service(base)).expect("fixed service address");
+    let mut url = Url::parse(base).expect("fixed service address");
     url.query_pairs_mut().extend_pairs(pairs);
     url.into()
 }
@@ -164,7 +164,7 @@ async fn directions(args: &Value) -> Result<String> {
     let coords = |p: &Value| format!("{},{}", py(&p["lon"]), py(&p["lat"]));
     let route = map_get(&format!(
         "{}/routed-{profile}/route/v1/driving/{};{}?overview=false",
-        public::service(ROUTER).trim_end_matches('/'),
+        ROUTER,
         coords(origin),
         coords(target)
     ))

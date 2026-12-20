@@ -13,9 +13,7 @@
 //! Errors are short user-facing strings that callers prefix ("the page could not be fetched:
 //! …"). Bodies are capped at the caller's byte limit. Callers check Local Only before calling.
 //!
-//! Debug builds only: `HAPPY_BOT_TEST_PUBLIC_ORIGIN` (an `http://127.0.0.1:PORT` origin) lets
-//! process tests serve fixtures. `service` rebases fixed service addresses onto it and that
-//! exact origin passes the address check. Release builds compile this out.
+//! The unit-test harness alone can route fixed services to a task-local loopback fixture.
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -67,29 +65,8 @@ pub(super) fn global(ip: IpAddr) -> bool {
     }
 }
 
-#[cfg(debug_assertions)]
-fn fixture() -> Option<Url> {
-    std::env::var("HAPPY_BOT_TEST_PUBLIC_ORIGIN")
-        .ok()
-        .and_then(|v| Url::parse(&v).ok())
-}
-#[cfg(not(debug_assertions))]
-fn fixture() -> Option<Url> {
-    None
-}
-
-/// A fixed service address, rebased onto the test fixture origin in debug test runs.
-pub(super) fn service(address: &str) -> String {
-    match (fixture(), Url::parse(address)) {
-        (Some(base), Ok(mut url)) => {
-            let _ = url.set_scheme(base.scheme());
-            let _ = url.set_host(base.host_str());
-            let _ = url.set_port(base.port());
-            url.into()
-        }
-        _ => address.to_owned(),
-    }
-}
+#[cfg(test)]
+mod fixture;
 
 fn checked(url: &Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https")
@@ -104,6 +81,17 @@ fn checked(url: &Url) -> Result<(), String> {
 }
 
 async fn addresses(url: &Url) -> Result<Vec<SocketAddr>, String> {
+    #[cfg(test)]
+    if let Ok(origin) = fixture::ORIGIN.try_with(Clone::clone) {
+        if url.origin() == origin.origin() {
+            return Ok(vec![SocketAddr::from((
+                Ipv4Addr::LOCALHOST,
+                origin.port().unwrap(),
+            ))]);
+        }
+        // Never resolve the target of a fixture redirect.
+        return Err("The resolved address is outside the allowed network.".into());
+    }
     let port = url.port_or_known_default().unwrap_or(80);
     let found: Vec<SocketAddr> = match url.host() {
         Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(ip.into(), port)],
@@ -114,8 +102,7 @@ async fn addresses(url: &Url) -> Result<Vec<SocketAddr>, String> {
             .collect(),
         None => Vec::new(),
     };
-    let test = fixture().is_some_and(|f| f.origin() == url.origin());
-    if found.is_empty() || !test && found.iter().any(|a| !global(a.ip())) {
+    if found.is_empty() || found.iter().any(|a| !global(a.ip())) {
         return Err("The resolved address is outside the allowed network.".into());
     }
     Ok(found)
@@ -131,6 +118,10 @@ pub(super) async fn get(
 ) -> Result<Document, String> {
     let mut url = Url::parse(address)
         .map_err(|_| "A valid public HTTP or HTTPS address is required.".to_owned())?;
+    #[cfg(test)]
+    if !follow && let Ok(origin) = fixture::ORIGIN.try_with(Clone::clone) {
+        url = origin.join(&url[url::Position::BeforePath..]).unwrap();
+    }
     let mut map = HeaderMap::new();
     for (k, v) in headers {
         if let (Ok(k), Ok(v)) = (HeaderName::try_from(*k), HeaderValue::try_from(*v)) {
