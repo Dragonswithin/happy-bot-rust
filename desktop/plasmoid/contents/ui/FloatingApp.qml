@@ -28,10 +28,14 @@ FloatingButton {
     /** Open noting the application the user is in (the original's openForApplication). */
     function openForApplication() {
         session.captureApplication()
-        session.refreshHistory()
-        session.refreshStatus()
-        if (!expanded) prepareOpen()
-        open()
+        // AssistantPage prepares and refreshes itself when it becomes shown.
+        // Only a second activation of an already open window needs a refresh here.
+        if (expanded) {
+            session.refreshHistory()
+            session.refreshStatus()
+        } else {
+            open()
+        }
     }
     onCloseRequested: close()
     onMenuRequested: {

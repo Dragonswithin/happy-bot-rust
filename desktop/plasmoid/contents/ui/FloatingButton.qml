@@ -42,8 +42,8 @@ import org.kde.layershell as LayerShell
  * or a press held still (for a finger), emits `menuRequested`. It is drawn at `idleOpacity`, fully under the
  * pointer, with a ring turning while `busy`.
  *
- * Open (`expanded`): the window grows from the button toward the middle of
- * the screen and holds ResultsView.qml, the same view as the panel popup:
+ * Open (`expanded`): the popup fades in at its final size next to the
+ * shortcut or at its saved position. It holds the same view as the panel:
  * the "Ask or search anything" field on the side nearest the button, then
  * file matches or the conversation. It takes keyboard focus while open
  * (layer-shell "on demand") and closes when the user clicks elsewhere, or
@@ -98,21 +98,43 @@ PositionedWindow {
     readonly property int tabReach: Math.max(tabWidth, Math.min(size, Look.touchTarget))
     readonly property int tabLength: Math.max(tabHeight, Look.touchTarget)
     property bool dockHovered: false
-    property real dockSlide: !docked || dockHovered || mouse.pressed || menuOpen || expanded ? 1 : 0
+    property real dockSlide: !docked || dockHovered || mouse.pressed || menuOpen ? 1 : 0
     Behavior on dockSlide {
         enabled: floating.docked && !floating.expanded && Kirigami.Units.longDuration > 1
         NumberAnimation { duration: Math.max(140, Kirigami.Units.shortDuration); easing.type: Easing.OutCubic }
     }
     // Grow the input surface once on entry, then slide the face within it. At rest
     // the native surface is only the tab, so nearby application controls receive clicks.
-    readonly property bool tabOnly: docked && dockSlide === 0 && !dockHovered && !expanded
+    readonly property bool tabOnly: docked && dockSlide === 0 && !dockHovered && !popupSurface
     readonly property int closedWidth: tabOnly ? (horizontalDock ? tabLength : tabReach) : size
     readonly property int closedHeight: tabOnly ? (horizontalDock ? tabReach : tabLength) : size
 
-    // 0 closed, 1 open; animated, so the field slides out of the button.
-    property real reveal: expanded ? 1 : 0
-    Behavior on reveal {
-        NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
+    // A focus change makes Plasma repaint the controls with the active palette.
+    // Keep the shortcut in place until then so that work happens only once.
+    // A compositor can decline activation. In that case still show the popup.
+    Timer { id: focusTimeout; interval: 90 }
+    readonly property bool presenting: expanded && !focusTimeout.running
+    property real reveal: 0
+    readonly property bool popupSurface: reveal > 0
+    NumberAnimation {
+        id: fade
+        target: floating
+        property: "reveal"
+        duration: Kirigami.Units.shortDuration
+        easing.type: Easing.OutQuad
+    }
+    onPresentingChanged: {
+        fade.stop();
+        // Start with a visible first frame. Reverse an interrupted fade in place.
+        if (presenting && reveal === 0)
+            reveal = 0.45;
+        if (presenting)
+            dockHovered = false;
+        fade.to = presenting ? 1 : 0;
+        if (fade.duration > 1)
+            fade.start();
+        else
+            reveal = fade.to;
     }
     // Open, the window is exactly the view's size.
     readonly property int openWidth: Math.min(screenWidth, Math.max(1, view.width))
@@ -158,14 +180,11 @@ PositionedWindow {
         if (mouse.dragging || view.windowMoveInProgress) {
             return;
         }
-        if (expanded) {
-            // The list's width and the final window width, from their sources (see PositionedWindow.qml).
-            // The same formula as `width` below, from the sources: exact part way through opening, and once
-            // open (where `reveal` can rest a hair under 1) the full width, list included.
+        if (popupSurface) {
+            // Keep the chat anchored while the conversation list extends to its left.
             const extra = view.sidebarShownWidth;
             const fullWidth = Math.min(screenWidth, view.mainWidth + extra);
-            const target = Math.round(closedWidth + (fullWidth - closedWidth) * reveal);
-            placeResizedPopup(openHeight, growLeft ? fullWidth - target : 0, extra, target);
+            placeResizedPopup(openHeight, 0, extra, fullWidth);
             return;
         }
         if (horizontalDock) {
@@ -190,15 +209,17 @@ PositionedWindow {
     function open() {
         if (expanded)
             return;
+        if (!active && visible && !popupSurface)
+            focusTimeout.start();
+        floating.expanded = true;
         toolOpened = view.fullSizeTool;
         anchorOnOpen();
-        floating.expanded = true;
-        layout();
-        // Ask for keyboard focus once the "may take the keyboard" change has reached the compositor.
-        Qt.callLater(function() {
-            floating.requestActivate();
-            view.focusInput();
-        });
+        // Send the new keyboard interactivity even if the shortcut is still.
+        if (focusTimeout.running)
+            surface.commitLayer(floating);
+        else if (!resizePending)
+            layout();
+        Qt.callLater(refocus);
     }
 
     /** Takes the keyboard back after another window was briefly made active (a screenshot for "Help with …"). */
@@ -212,8 +233,7 @@ PositionedWindow {
     function close() {
         if (floating.expanded) {
             floating.expanded = false;
-            layout();
-            view.popupHidden();
+            focusTimeout.stop();
             floating.dismissed();
         }
     }
@@ -224,10 +244,6 @@ PositionedWindow {
 
     function resumeChat(id) {
         view.resumeChat(id);
-    }
-
-    function prepareOpen() {
-        view.prepareOpen(Date.now());
     }
 
     function closingPopup() {
@@ -246,12 +262,28 @@ PositionedWindow {
         view.openSetup(step);
     }
 
-    width: Math.round(closedWidth + (openWidth - closedWidth) * reveal)
-    height: Math.round(closedHeight + (openHeight - closedHeight) * reveal)
+    // Changing width and height separately can make Wayland present the old
+    // square logo in a wide viewport. Apply both dimensions together, after
+    // the animation step and before Qt synchronizes the next frame.
+    readonly property size surfaceSize: popupSurface ? Qt.size(openWidth, openHeight)
+                                                     : Qt.size(closedWidth, closedHeight)
+    property bool resizePending: false
+    onSurfaceSizeChanged: {
+        resizePending = true;
+        update();
+    }
+    onAfterAnimating: if (resizePending) fitSurface()
+    function fitSurface() {
+        resizePending = false;
+        const target = surfaceSize;
+        if (target.width > 0 && target.height > 0 && (width !== target.width || height !== target.height))
+            setGeometry(x, y, target.width, target.height);
+        layout();
+    }
+
     // main.qml hides plasmawindowed's host window. With it as the implicit
     // transient parent, Qt defers showing the shortcut until the host reappears.
     transientParent: null
-    visible: true
     title: Messages.i18n("Happy Bot")
 
     settingsInFront: view.settingsVisible
@@ -259,7 +291,10 @@ PositionedWindow {
     LayerShell.Window.keyboardInteractivity: expanded ? LayerShell.Window.KeyboardInteractivityOnDemand
                                                       : LayerShell.Window.KeyboardInteractivityNone
 
-    Component.onCompleted: layout()
+    Component.onCompleted: {
+        fitSurface();
+        visible = true;
+    }
     onSizeChanged: layout()
 
     // Qt supplies a zero-sized placeholder when the last display disconnects.
@@ -268,11 +303,10 @@ PositionedWindow {
         interval: 250
         running: !floating.visible && floating.screen?.width > 0 && floating.screen?.height > 0
         onTriggered: {
+            floating.fitSurface();
             floating.visible = true;
-            floating.layout();
         }
     }
-    onWidthChanged: layout()
     // Home's width follows the columns its cards use (ResultsView.qml `mainWidth`); opened towards the left
     // from the button, the window keeps its edge by the button when that changes, as it does when it opens.
     property int lastMainWidth: view.mainWidth
@@ -289,12 +323,9 @@ PositionedWindow {
         }
     }
     // The conversation list grows the window on its left, so the chat itself stays put.
-    leftExtra: expanded ? view.sidebarShownWidth : 0
-    // Its right edge stays put while it opens towards the left and once open (the list only grows it on the
-    // left), so anchor it there and the list sliding out does not flicker (PositionedWindow.qml).
-    keepRightEdge: expanded && (growLeft || reveal >= 1)
+    leftExtra: popupSurface ? view.sidebarShownWidth : 0
+    keepRightEdge: popupSurface
     onLeftExtraChanged: layout()
-    onHeightChanged: layout()
     onOpenHeightChanged: {
         if (!expanded)
             return;
@@ -322,7 +353,12 @@ PositionedWindow {
     // A click anywhere else takes focus away: close, as the panel popup does; not while `holdOpen`
     // (the application is briefly made active for a "Help with …" screenshot).
     readonly property bool holdOpen: session.capturing || view.settingsVisible || view.windowPinned || openChoosers > 0
-    onActiveChanged: if (!active && expanded && !holdOpen) close()
+    onActiveChanged: {
+        if (active)
+            focusTimeout.stop();
+        else if (expanded && !holdOpen)
+            close();
+    }
 
     Timer {
         id: tuckDelay
@@ -333,16 +369,13 @@ PositionedWindow {
     // --- open: Happy Bot itself ------------------------------------------------
     Item {
         anchors.fill: parent
-        visible: floating.reveal > 0
+        visible: floating.popupSurface
         opacity: floating.reveal
         clip: true
 
         AssistantPage {
             id: view
 
-            // Pinned to the button's corner, so it slides out of the button.
-            x: floating.growLeft && floating.reveal < 1 ? parent.width - width : 0
-            y: (floating.expanded ? floating.popupGrowsUp : floating.growUp) ? parent.height - height : 0
             session: floating.session
             width: Math.min(implicitWidth, floating.screenWidth)
             height: Math.min(implicitHeight, floating.screenHeight)
@@ -378,8 +411,7 @@ PositionedWindow {
         width: floating.closedWidth
         height: floating.closedHeight
         clip: true
-        visible: floating.reveal < 1
-        opacity: 1 - floating.reveal
+        visible: !floating.popupSurface
 
         Item {
             width: floating.size
@@ -406,6 +438,7 @@ PositionedWindow {
             }
 
             MascotIcon {
+                objectName: "shortcutIcon"
                 anchors.centerIn: parent
                 width: Math.round(Kirigami.Units.iconSizes.medium * floating.shortcutScale)
                 height: width
@@ -464,7 +497,7 @@ PositionedWindow {
             property bool held: false  // a press held still opened the menu; its release is not a click
 
             anchors.fill: parent
-            enabled: !floating.expanded
+            enabled: !floating.expanded && !floating.popupSurface
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
