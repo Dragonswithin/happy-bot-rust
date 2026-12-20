@@ -131,14 +131,19 @@ scripts/install.sh --uninstall --purge    # remove settings and stored keys too
 scripts/install.sh --uninstall --dry-run  # list what would be removed
 ```
 
-The uninstaller ([`scripts/uninstall.sh`](../scripts/uninstall.sh)) follows the original's.
-While the session service still runs, it asks the service to remove the SearXNG Happy Bot set up
-and to stop its Immich, Radicale and Home Assistant, whose data stays. It then quits the app.
-It stops and deletes the session unit and the local chat, picture, reminder, routine and offline
-library units Happy Bot wrote. It takes the field off every Plasma panel, then deletes the
-commands, menu entry, icon, widget, KRunner plugin, login entry and every kept release. It only
-removes files that carry Happy Bot's marker or link into its store, and reports any others it
-leaves.
+The [uninstaller](../scripts/uninstall.sh) checks the active Rust release, command links
+and session ownership under the install lock. It leaves an absent installation alone.
+When the installed daemon answers, it asks that daemon to remove managed SearXNG
+and stop Immich, Radicale and Home Assistant. Offline it disables their Rust units
+directly and keeps their data. A failed stop or removal leaves the installation
+available for a retry. The user service manager must be available.
+
+Uninstall stops and deletes the Rust session unit and its marked local chat, picture,
+reminder, routine and library units. It reports older units bearing only the shared
+KDE marker and leaves them in place unless they explicitly belong to the Rust service.
+It removes the field from Plasma panels, the Rust commands, menu entry, icon, widget,
+KRunner plugin, login entry and kept releases. Pass `--purge` during uninstall
+if needed. Once the installation is gone, the script refuses to erase shared settings.
 
 Settings in `~/.config/happy-bot` stay unless you pass `--purge`. Saved conversations and
 downloads in `~/.local/share/happy-bot` always stay. To erase conversations first, use

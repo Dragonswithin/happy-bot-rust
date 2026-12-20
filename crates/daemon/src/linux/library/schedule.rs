@@ -60,10 +60,10 @@ pub(super) fn units(launcher: &Path) -> (String, String) {
         .map(quote)
         .join(" ");
     let service = format!(
-        "[Unit]\nDescription={DESCRIPTION}\n{MARKER}\n\n[Service]\nType=oneshot\nExecStart={command}\n"
+        "[Unit]\nDescription={DESCRIPTION}\n{MARKER}\nX-HappyBotRust=yes\n\n[Service]\nType=oneshot\nExecStart={command}\n"
     );
     let timer = format!(
-        "[Unit]\nDescription={DESCRIPTION}\n{MARKER}\n\n[Timer]\nOnCalendar={CALENDAR}\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n"
+        "[Unit]\nDescription={DESCRIPTION}\n{MARKER}\nX-HappyBotRust=yes\n\n[Timer]\nOnCalendar={CALENDAR}\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n"
     );
     (service, timer)
 }

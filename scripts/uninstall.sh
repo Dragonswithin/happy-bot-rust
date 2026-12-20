@@ -50,6 +50,38 @@ sources=(bin/happy-bot bin/happy-bot-daemon bin/happy-bot-app
          "share/$runner")
 login=$config/autostart/$id.desktop
 
+marked() { [[ -f "$1" && ! -L "$1" ]] && grep -Fxq "$2" "$1"; }
+# The legacy installer uses the same command names, config and generic unit
+# marker. Never infer Rust ownership from the presence of any of those.
+if [[ ! -e "$store" && ! -L "$store" ]]; then
+    (( !purge )) || fail 'No Rust installation owns these settings.'
+    echo 'No Rust installation found. Nothing changed.'
+    exit 0
+fi
+[[ -d "$store" && ! -L "$store" && ! -L "$store/releases" ]] || fail "Unmanaged $store."
+exec 9<>"$store/install.lock"
+flock -n 9 || fail 'An update is in progress.'
+current=$(readlink "$store/current") || fail 'Missing Rust release.'
+[[ "$current" =~ ^releases/[0-9a-f]{20}$ && -d "$store/$current" && ! -L "$store/$current" ]] ||
+    fail 'Invalid Rust release.'
+release=$store/$current
+marked "$release/share/systemd/user/$unit" 'X-HappyBotRust=yes' || fail 'Unknown release owner.'
+digest=$(cd "$release" && find . -type f -print0 | LC_ALL=C sort -z |
+    xargs -0 sha256sum | sha256sum) || fail 'Could not check the current release.'
+[[ "releases/${digest:0:20}" == "$current" ]] || fail 'The installed release was modified.'
+for i in 0 1 2; do
+    path=${destinations[i]}
+    if [[ -e "$path" || -L "$path" ]]; then
+        [[ -L "$path" && $(readlink "$path") == "$store/current/${sources[i]}" ]] ||
+            fail "Another installation owns $path. Nothing changed."
+    fi
+done
+legacy=$units/app-io.github.dragonswithin.happybot.service
+[[ ! -e "$legacy" && ! -L "$legacy" ]] || fail 'The KDE session is also installed. Nothing changed.'
+if [[ -e "$units/$unit" || -L "$units/$unit" ]]; then
+    marked "$units/$unit" 'X-HappyBotRust=yes' || fail "Another installation owns $unit."
+fi
+
 if ((dry)); then
     echo "Would remove the SearXNG Happy Bot set up for web search, and stop its Immich, Radicale and Home Assistant (their data stays)"
     echo "Would stop the Happy Bot app and remove its menu, icon and login entries"
@@ -60,47 +92,73 @@ if ((dry)); then
     if ((purge)); then echo "Would remove settings in $settings"; else echo "Would keep settings in $settings"; fi
     exit 0
 fi
-if [[ -e "$store" && ! -d "$store" ]] || [[ -L "$store" ]]; then fail "Unmanaged $store."; fi
-if [[ -d "$store" ]]; then
-    exec 9>>"$store/install.lock"
-    flock -n 9 || fail 'An update is in progress.'
+rust_unit() {
+    marked "$1" 'X-HappyBotRust=yes' ||
+        { marked "$1" 'X-HappyBot=yes' && marked "$1" "PartOf=$unit"; }
+}
+# Ask only the running daemon of this release, and only for units that
+# belong to it. Record the files before the daemon can remove any of them.
+cli=$release/bin/happy-bot
+online=0
+if pid=$(timeout 10 "$cli" status 2>/dev/null | jq -er '.pid' 2>/dev/null); then
+    [[ "$pid" =~ ^[1-9][0-9]*$ && /proc/$pid/exe -ef "$release/bin/happy-bot-daemon" ]] ||
+        fail 'Another Happy Bot session is running. Nothing changed.'
+    online=1
 fi
-
-cli=$prefix/bin/happy-bot
-if [[ -x "$cli" ]] && timeout 10 "$cli" status >/dev/null 2>&1; then
-    for service in searxng immich radicale homeassistant; do
-        timeout 300 "$cli" "$service" remove >/dev/null 2>&1 || true
+owned=()
+for file in "$units"/happy-bot-{local-chat,pictures,immich,homeassistant,radicale,searxng}.service \
+            "$units"/happy-bot-{reminder,routine,wikipedia,library}-*.{timer,path,service}; do
+    [[ -f "$file" && ! -L "$file" ]] || continue
+    if rust_unit "$file"; then
+        owned+=("$file")
+    else
+        echo "Left $file because Rust ownership could not be verified." >&2
+    fi
+done
+# Stop and unlink enabled units even if the daemon is offline. Do not leave
+# dangling wants links on systems whose manager no longer sees the unit.
+disable_unit() {
+    local file=$1 name=${1##*/} link
+    systemctl --user disable --now "$name" >/dev/null ||
+        fail "Could not stop and disable $name. The Rust installation was kept for retry."
+    for link in "$units"/*.wants/"$name" "$units"/*.requires/"$name"; do
+        [[ -L "$link" && "$link" -ef "$file" ]] || continue
+        unlink "$link"
     done
-fi
+}
+for file in "${owned[@]}"; do
+    disable_unit "$file"
+    case "${file##*/}" in
+        happy-bot-immich.service|happy-bot-radicale.service|happy-bot-searxng.service|happy-bot-homeassistant.service) ;;
+        *) continue ;;
+    esac
+    service=${file##*/happy-bot-}
+    service=${service%.service}
+    if ((online)); then
+        timeout 300 "$cli" "$service" remove >/dev/null ||
+            fail "Could not remove $service. The Rust installation was kept for retry."
+    else
+        echo "Stopped $service offline. Its data remains on disk." >&2
+    fi
+done
 
 lock=${XDG_RUNTIME_DIR:-}/happy-bot-rust-ui.lock
 if [[ -n ${XDG_RUNTIME_DIR:-} && -r $lock ]]; then
     pid=$(head -n 1 -- "$lock")
-    if [[ "$pid" =~ ^[1-9][0-9]*$ && $(readlink "/proc/$pid/exe" 2>/dev/null) == */libexec/happy-bot-ui ]]; then
+    if [[ "$pid" =~ ^[1-9][0-9]*$ && /proc/$pid/exe -ef "$release/libexec/happy-bot-ui" ]]; then
         kill "$pid" 2>/dev/null || true
     fi
 fi
-
-marked() { [[ -f "$1" && ! -L "$1" ]] && grep -qx "$2" "$1"; }
-if [[ -e "$units/$unit" || -L "$units/$unit" ]]; then
-    if marked "$units/$unit" 'X-HappyBotRust=yes'; then
-        systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
-        rm -f -- "$units/$unit"
-    else
-        echo "Left $units/$unit: another installation owns it." >&2
-    fi
+if marked "$units/$unit" 'X-HappyBotRust=yes'; then
+    disable_unit "$units/$unit"
+    unlink "$units/$unit"
 fi
-# Reminder, routine and library units (routines/units.rs, library/schedule.rs) and
-# the managed engines (models/starter.rs, pictures/unit.rs) carry this marker.
-for file in "$units"/happy-bot-{local-chat,pictures}.service "$units"/happy-bot-{reminder,routine,wikipedia,library}-*; do
-    marked "$file" 'X-HappyBot=yes' || continue
-    case "$file" in
-        *.timer|*.path|*local-chat.service|*pictures.service)
-            systemctl --user disable --now "$(basename -- "$file")" >/dev/null 2>&1 || true ;;
-    esac
-    rm -f -- "$file"
+for file in "${owned[@]}"; do
+    if rust_unit "$file"; then
+        unlink "$file"
+    fi
 done
-systemctl --user daemon-reload >/dev/null 2>&1 || true
+systemctl --user daemon-reload >/dev/null || fail 'The user manager could not reload the remaining services.'
 
 if [[ ${XDG_CURRENT_DESKTOP:-} == *KDE* ]] && command -v qdbus6 >/dev/null; then
     qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
@@ -126,5 +184,5 @@ if ((purge)); then
     rm -rf -- "$settings"
     echo 'Happy Bot removed, including its settings.'
 else
-    echo "Happy Bot removed. Your settings remain in $settings (use --purge to remove them too)."
+    echo "Happy Bot removed. Your settings remain in $settings."
 fi

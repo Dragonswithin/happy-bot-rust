@@ -172,10 +172,23 @@ pub(super) fn write(dir: &Path, files: &BTreeMap<String, String>) -> Result<bool
     let mut changed = false;
     for (file, text) in files {
         let path = dir.join(file);
-        if read(&path).as_deref() == Some(text.as_str()) {
-            continue;
+        // An identical adopted KDE pair stays untouched. Attribute a file
+        // only when this installation actually creates or changes it.
+        let attributed = text.replacen(
+            "X-HappyBot=yes\n",
+            "X-HappyBot=yes\nX-HappyBotRust=yes\n",
+            1,
+        );
+        if path.symlink_metadata().is_ok() {
+            let old = read(&path).ok_or_else(|| format!("cannot read {file}"))?;
+            if &old == text || old == attributed {
+                continue;
+            }
+            if !old.lines().any(|line| line == "X-HappyBot=yes") {
+                return Err(format!("{file} belongs to another application"));
+            }
         }
-        store::replace(&path, text.as_bytes()).map_err(|e| e.message)?;
+        store::replace(&path, attributed.as_bytes()).map_err(|e| e.message)?;
         changed = true;
     }
     Ok(changed)

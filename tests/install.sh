@@ -84,6 +84,10 @@ set -eu
 [[ $1 == --user ]]
 case $2 in
     is-active|daemon-reload|enable) ;;
+    disable)
+        echo "$*" >> /tmp/disables
+        [[ ${4:-} != "${FAIL_UNIT:-none}" ]]
+        ;;
     restart)
         readlink "$HOME/.local/lib/happy-bot-rust/current" >> /tmp/restarts
         [[ $(readlink "$HOME/.local/lib/happy-bot-rust/current") == "$FIRST" ]]
@@ -107,7 +111,26 @@ cmp "$config" /tmp/profile
 
 # Uninstall keeps settings and data, removes only what carries Happy Bot's marks.
 units=$XDG_CONFIG_HOME/systemd/user
-printf '[Unit]\nX-HappyBot=yes\n' > "$units/happy-bot-reminder-a.timer"
+printf '[Unit]\nX-HappyBot=yes\nX-HappyBotRust=yes\n' > "$units/happy-bot-reminder-a.timer"
+printf '[Unit]\nX-HappyBot=yes\n' > "$units/happy-bot-routine-legacy.timer"
+# Even a working foreign client must never be asked for its status or to remove services.
+mv "$HOME/.local/bin/happy-bot" /tmp/rust-link
+printf '#!/bin/sh\ntouch /tmp/foreign-called\n' > "$HOME/.local/bin/happy-bot"
+chmod +x "$HOME/.local/bin/happy-bot"
+if "$installer" --uninstall 2>/dev/null; then exit 1; fi
+[[ ! -e /tmp/foreign-called && -L "$store/current" ]]
+mv -Tf /tmp/rust-link "$HOME/.local/bin/happy-bot"
+# With the session stopped, failures must be visible and retryable.
+kill "$pid"
+wait "$pid"
+trap - EXIT
+immich=happy-bot-immich.service
+mkdir -p "$units/default.target.wants"
+printf '[Unit]\nX-HappyBot=yes\nX-HappyBotRust=yes\n' > "$units/$immich"
+ln -s "$units/$immich" "$units/default.target.wants/$immich"
+if FAIL_UNIT=$immich "$installer" --uninstall 2>/tmp/error; then exit 1; fi
+grep -q "$immich" /tmp/error
+[[ -L "$store/current" && -f "$units/$immich" ]]
 printf '[Unit]\nDescription=Not ours\n' > "$units/happy-bot-routine-b.timer"
 mkdir -p "$XDG_CONFIG_HOME/autostart" "$XDG_DATA_HOME/happy-bot"
 printf '[Desktop Entry]\nX-HappyBotRust=true\n' > "$XDG_CONFIG_HOME/autostart/$id.desktop"
@@ -117,6 +140,8 @@ touch "$XDG_DATA_HOME/happy-bot/kept"
 if "$installer" --uninstall --bogus 2>/dev/null; then exit 1; fi
 "$installer" --uninstall | grep -q 'Your settings remain'
 [[ ! -e "$store" && ! -e "$units/app-$id.service" && ! -e "$units/happy-bot-reminder-a.timer" ]]
+[[ -e "$units/happy-bot-routine-legacy.timer" && ! -e "$units/$immich" && ! -L "$units/default.target.wants/$immich" ]]
+grep -qx -- "--user disable --now $immich" /tmp/disables
 [[ -f "$units/happy-bot-routine-b.timer" && ! -e "$XDG_CONFIG_HOME/autostart/$id.desktop" ]]
 for path in "$HOME"/.local/bin/happy-bot{,-daemon,-app} "$XDG_DATA_HOME/applications/$id.desktop" \
     "$XDG_DATA_HOME/plasma/plasmoids/$id" "$icon" "$runner"; do
@@ -124,6 +149,9 @@ for path in "$HOME"/.local/bin/happy-bot{,-daemon,-app} "$XDG_DATA_HOME/applicat
 done
 cmp "$config" /tmp/profile
 [[ -f "$XDG_DATA_HOME/happy-bot/kept" ]]
+if "$installer" --uninstall --purge 2>/dev/null; then exit 1; fi
+cmp "$config" /tmp/profile
+"$installer" --from-build --no-start
 /src/scripts/install.sh --uninstall --purge | grep -q 'including its settings'
 [[ ! -e "$XDG_CONFIG_HOME/happy-bot" && -f "$XDG_DATA_HOME/happy-bot/kept" ]]
 

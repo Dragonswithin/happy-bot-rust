@@ -187,7 +187,7 @@ fn unit_text(current: &Value) -> Result<String> {
         )
     };
     Ok(format!(
-        "[Unit]\nDescription=Happy Bot web search (SearXNG)\nX-HappyBot=yes\nPartOf={DAEMON_UNIT}\n[Service]\n{service}Restart=on-failure\nRestartSec=5\n[Install]\nWantedBy={DAEMON_UNIT}\n"
+        "[Unit]\nDescription=Happy Bot web search (SearXNG)\nX-HappyBot=yes\nX-HappyBotRust=yes\nPartOf={DAEMON_UNIT}\n[Service]\n{service}Restart=on-failure\nRestartSec=5\n[Install]\nWantedBy={DAEMON_UNIT}\n"
     ))
 }
 async fn systemctl(args: &[&str]) -> Result<()> {
@@ -485,7 +485,7 @@ mod tests {
         assert!(unit.contains("run --rm --name happy-bot-searxng --pull=never -p 127.0.0.1:49341:8080 -e FORCE_OWNERSHIP=false -v \""));
         assert!(unit.contains(":/etc/searxng:ro,Z\" \"docker.io/searxng/searxng@sha256:ab\"\n"));
         assert!(unit.contains(
-            "X-HappyBot=yes\nPartOf=app-io.github.dragonswithin.happybot.rust.service\n"
+            "X-HappyBot=yes\nX-HappyBotRust=yes\nPartOf=app-io.github.dragonswithin.happybot.rust.service\n"
         ));
         // The existing adoption check still recognizes the unit.
         let exec = managed::setting(&unit, "ExecStart").unwrap();
