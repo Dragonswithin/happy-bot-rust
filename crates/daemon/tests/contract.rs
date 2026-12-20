@@ -31,7 +31,11 @@ fn command(root: &Path, port: &str) -> Command {
     // The desktop user cannot bypass modes on a read-only fixture.
     let mut cmd = if happy_bot_platform::uid() == 0 {
         let mut user = Command::new("/usr/bin/setpriv");
+        // Some namespace launchers populate the inheritable and ambient
+        // sets. Dropping the bounding bits alone can leave access intact.
         user.args([
+            "--inh-caps=-all",
+            "--ambient-caps=-all",
             "--bounding-set=-dac_override,-dac_read_search",
             "--",
             daemon,
