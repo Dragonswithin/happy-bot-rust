@@ -327,7 +327,7 @@ fn extract(archive: &Path, destination: &Path) -> Result<()> {
 }
 pub(super) async fn run(ws: &str, name: &str, args: &Value) -> Result<String> {
     let (ws, name, args) = (ws.to_owned(), name.to_owned(), args.clone());
-    let text = gate::work(move || match name.as_str() {
+    let text = gate::commit(move || match name.as_str() {
         "create_archive" => {
             let mut sources = vec![];
             for item in args["paths"].as_array().into_iter().flatten() {

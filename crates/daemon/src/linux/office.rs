@@ -464,7 +464,7 @@ pub(super) async fn run(s: &Session, workspace: &str, name: &str, a: &Value) -> 
     let path = target(c, workspace, a, extension)?;
     let (bytes, note) = make(c, kind, &path, &job).await?;
     let (tool, file) = (name.to_owned(), path.clone());
-    super::api::blocking(move || save_new(&tool, &file, &bytes)).await?;
+    super::tools::gate::commit(move || save_new(&tool, &file, &bytes)).await?;
     let opened = if a["open"] == false {
         String::new()
     } else {

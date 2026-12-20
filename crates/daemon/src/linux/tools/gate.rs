@@ -25,7 +25,14 @@ use super::{
     inspect, listing, moves, observe, paths, renames, services, shell, trash,
 };
 use crate::linux::{platform, process};
-use std::{future::Future, path::PathBuf};
+use std::{
+    future::Future,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 /// What the gate needs to know about one call.
 pub(in crate::linux) struct Assessment {
@@ -61,6 +68,7 @@ impl Assessment {
         Call {
             id: id.clone(),
             state: Some(self.state.clone()),
+            progress: None,
         }
     }
 }
@@ -79,6 +87,7 @@ pub(super) enum State {
 pub(in crate::linux) struct Call {
     pub id: Value,
     state: Option<State>,
+    pub(super) progress: Option<Arc<Progress>>,
 }
 impl Call {
     /// A call the gate did not assess, known only by its id (for progress events).
@@ -86,6 +95,7 @@ impl Call {
         Self {
             id: id.clone(),
             state: None,
+            progress: None,
         }
     }
 }
@@ -103,6 +113,55 @@ pub(super) fn assessed() -> Option<State> {
 /// The running call's id, for progress events.
 pub(super) fn call_id() -> Value {
     CALL.try_with(|c| c.id.clone()).unwrap_or_default()
+}
+
+/// A turn polls one tool at a time. A blocking writer cannot be interrupted
+/// by dropping its JoinHandle, so keep polling through its recorded result.
+#[derive(Default)]
+pub(in crate::linux) struct Progress {
+    writing: AtomicBool,
+    cancelled: AtomicBool,
+}
+impl Progress {
+    pub(in crate::linux) fn cancel_and_drain(&self) -> bool {
+        self.cancelled.store(true, Ordering::Release);
+        self.writing.load(Ordering::Acquire)
+    }
+    pub(super) fn check(&self) -> Result<()> {
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err(Fault::new("cancelled", "Not run: the user cancelled."));
+        }
+        Ok(())
+    }
+}
+
+/// Also usable after waiting for a writer lock, before the first change.
+pub(in crate::linux) fn before_commit() -> Result<()> {
+    if let Ok(Some(progress)) = CALL.try_with(|c| c.progress.clone()) {
+        progress.check()?;
+    }
+    Ok(())
+}
+
+pub(in crate::linux) async fn commit<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let Ok(call) = CALL.try_with(Clone::clone) else {
+        return work(job).await;
+    };
+    let Some(progress) = call.progress.clone() else {
+        return work(job).await;
+    };
+    progress.writing.store(true, Ordering::Release);
+    let result = work(move || {
+        CALL.sync_scope(call, || {
+            before_commit()?;
+            job()
+        })
+    })
+    .await;
+    progress.writing.store(false, Ordering::Release);
+    result
 }
 
 /// Run a blocking owner job to completion on the blocking pool.

@@ -209,9 +209,9 @@ fn folders(data: &Value) -> Result<String> {
 pub(in crate::linux) async fn reverse(entry: &Value) -> Result<String> {
     let data = entry["data"].clone();
     match entry["kind"].as_str() {
-        Some("moved") => gate::work(move || moved_back(&data)).await,
-        Some("file_appended") => gate::work(move || appended(&data)).await,
-        Some("folder_created") => gate::work(move || folders(&data)).await,
+        Some("moved") => gate::commit(move || moved_back(&data)).await,
+        Some("file_appended") => gate::commit(move || appended(&data)).await,
+        Some("folder_created") => gate::commit(move || folders(&data)).await,
         Some("copied" | "output_created") => {
             let copy = path(&data, "copy")?;
             if !paths::present(&copy) {

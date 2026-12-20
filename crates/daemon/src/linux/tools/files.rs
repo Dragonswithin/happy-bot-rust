@@ -386,7 +386,7 @@ fn permissions(path: &Path, args: &Value) -> Result<String> {
 pub(super) async fn run(ws: &str, name: &str, args: &Value) -> Result<String> {
     let (ws, name, args) = (ws.to_owned(), name.to_owned(), args.clone());
     let assessed = gate::assessed();
-    gate::work(move || {
+    gate::commit(move || {
         let ws = ws.as_str();
         let path: PathBuf = paths::path(ws, required(&args, "path")?)?;
         let expected = match &assessed {

@@ -140,7 +140,7 @@ pub(super) fn assess(ws: &str, args: &Value) -> Result<Assessment> {
 }
 pub(super) async fn run(ws: &str, args: &Value) -> Result<String> {
     let (ws, args) = (ws.to_owned(), args.clone());
-    gate::work(move || {
+    gate::commit(move || {
         let list = pairs(&ws, &args)?;
         check(&list)?;
         let mut done = vec![];

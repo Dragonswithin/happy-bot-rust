@@ -491,6 +491,7 @@ fn list(tasks: &[Task], a: &Value) -> String {
 }
 pub(super) fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
     let _lock = documents::EDIT.lock().map_err(|_| store::storage())?;
+    super::tools::gate::before_commit()?;
     let notes = matches!(name, "add_note" | "find_notes");
     let mut sheet = Sheet::open(&s.settings().value, notes)?;
     if name == "add_note" {

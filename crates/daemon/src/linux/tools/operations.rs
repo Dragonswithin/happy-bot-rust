@@ -33,7 +33,7 @@ pub(super) async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<
         n if super::super::tasks::NAMES.contains(&n) => {
             let (s, n, args) = (turn.session.clone(), n.to_owned(), args.clone());
             Ok(
-                super::super::api::blocking(move || super::super::tasks::run(&s, &n, &args))
+                gate::commit(move || super::super::tasks::run(&s, &n, &args))
                     .await?
                     .into(),
             )
@@ -56,7 +56,7 @@ pub(super) async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<
         n if super::super::routines::NAMES.contains(&n) => {
             let (s, n, args) = (turn.session.clone(), n.to_owned(), args.clone());
             Ok(
-                super::super::api::blocking(move || super::super::routines::run(&s, &n, &args))
+                gate::commit(move || super::super::routines::run(&s, &n, &args))
                     .await?
                     .into(),
             )

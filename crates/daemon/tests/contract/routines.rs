@@ -39,6 +39,84 @@ fn routine(request: &str, schedule: &str) -> Value {
 }
 
 #[test]
+fn cancelling_a_routine_before_approval_leaves_it_unstarted() {
+    let (server, root, mut config) = mock();
+    prepare(&root);
+    config["approval_policy"] = json!("changes");
+    let d = super::turns::launch(root, config);
+    let mut stream = ask(&d, json!({"message":"Set up a schedule"}));
+    let id = stream.next().unwrap()["conversation_id"].take();
+    let (mut peer, _) = request(&server);
+    tool(
+        &mut peer,
+        "save_routine",
+        json!({"name":"Deferred","request":"Check","schedule":"daily"}),
+    );
+    stream.find(|e| e["type"] == "approval_required").unwrap();
+    d.post("/cancel", json!({"conversation_id":id}), 200);
+    assert_eq!(stream.last().unwrap()["stop"], "cancelled");
+    assert_eq!(calls(&d), "");
+    assert!(d.get("/settings")["settings"]["routines"]["Deferred"].is_null());
+    let saved = d.get("/export")["data"]["conversations"][0]["messages"].take();
+    assert!(
+        saved.to_string().contains("Not run: the user cancelled."),
+        "{saved}"
+    );
+}
+
+#[test]
+fn cancelling_a_committed_routine_records_the_result_and_stops_the_turn() {
+    let (server, root, config) = mock();
+    prepare(&root);
+    utility(
+        &root,
+        "systemctl",
+        r#"
+echo "$*" >>systemctl.log
+if [ "$2" = daemon-reload ]; then
+    i=0
+    while [ ! -f resume ] && [ "$i" -lt 150 ]; do
+        /bin/sleep 0.02
+        i=$((i+1))
+    done
+fi"#,
+    );
+    let d = super::turns::launch(root, config);
+    let mut stream = ask(&d, json!({"message":"Set up a schedule"}));
+    let id = stream.next().unwrap()["conversation_id"].take();
+    let (mut peer, _) = request(&server);
+    tool(
+        &mut peer,
+        "save_routine",
+        json!({"name":"Committed","request":"Check","schedule":"daily"}),
+    );
+    for _ in 0..200 {
+        if calls(&d).contains("daemon-reload") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(calls(&d).contains("daemon-reload"));
+    assert_eq!(
+        d.post("/cancel", json!({"conversation_id":id}), 200)["cancelled"],
+        true
+    );
+    fs::write(d.root.path().join("resume"), "").unwrap();
+    let result = stream.find(|e| e["type"] == "tool_result").unwrap();
+    assert_eq!(result["ok"], true, "{result}");
+    let done = stream.last().unwrap();
+    assert_eq!(done["stop"], "cancelled");
+    assert_eq!(done["actions"][0]["outcome"], "done");
+    assert!(calls(&d).contains("enable --now"));
+    let saved = d.get("/export")["data"]["conversations"][0]["messages"].take();
+    assert!(
+        saved.to_string().contains("Saved the routine Committed"),
+        "{saved}"
+    );
+    assert!(!saved.to_string().contains("Not run"));
+}
+
+#[test]
 fn briefing_and_unit_lifecycle() {
     let root = make_root();
     prepare(&root);

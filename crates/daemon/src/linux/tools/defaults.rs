@@ -177,7 +177,7 @@ async fn add_autostart(args: &Value) -> Result<String> {
         )));
     };
     let app = (*app).clone();
-    api::blocking(move || {
+    super::gate::commit(move || {
         let folder = autostart_dir();
         let failed = |e: std::io::Error| Fault::failed(e.to_string());
         fs::create_dir_all(&folder).map_err(failed)?;

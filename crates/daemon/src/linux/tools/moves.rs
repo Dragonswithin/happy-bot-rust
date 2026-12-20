@@ -144,7 +144,7 @@ pub(super) fn relocate(
 pub(super) async fn run(ws: &str, name: &str, args: &Value) -> Result<String> {
     let (ws, moving, args) = (ws.to_owned(), name == "move_path", args.clone());
     let assessed = gate::assessed();
-    gate::work(move || {
+    gate::commit(move || {
         let source = paths::path(&ws, required(&args, "source")?)?;
         let destination = paths::path(&ws, required(&args, "destination")?)?;
         let landing = paths::landing(&source, &destination);

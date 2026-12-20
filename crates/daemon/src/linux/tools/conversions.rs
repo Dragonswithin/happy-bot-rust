@@ -221,7 +221,7 @@ async fn pdf(ws: &str, args: &Value) -> Result<String> {
             }
             if let [single] = parts.as_slice() {
                 let (single, target) = (single.clone(), output.clone());
-                gate::work(move || {
+                gate::commit(move || {
                     super::outputs::staged(&target, |pending| {
                         fs::copy(&single, pending)
                             .map(|_| ())

@@ -246,9 +246,13 @@ pub(in crate::linux) async fn dispatch(
                 } else {
                     args
                 };
-                let scope = assessed
+                let mut scope = assessed
                     .as_ref()
                     .map_or_else(|| gate::Call::unassessed(call_id), |a| a.call(call_id));
+                if risk != "read" {
+                    scope.progress = Some(turn.progress.clone());
+                }
+                turn.running_call = Some(call_id.clone());
                 let answer = gate::scope(scope, invoke(turn, name, args)).await?;
                 if search::private(&answer.text, current, &turn.session.token, false) {
                     return Err(Fault::new("private", "The result contains protected data."));
@@ -299,6 +303,7 @@ pub(in crate::linux) async fn dispatch(
         }
         let text = answer.text.chars().take(40_000).collect::<String>();
         turn.chat.messages.push(json!({"role":"tool","text":text,"tool_call_id":call_id,"private":info["private"]==true}));
+        turn.running_call = None;
         let mut event = json!({"type":"tool_result","id":call_id,"name":name,"ok":ok,"text":text.chars().take(2000).collect::<String>()});
         if blocked {
             event["reason"] = if already_done {
@@ -326,6 +331,7 @@ pub(in crate::linux) async fn dispatch(
             event["card"] = card;
         }
         turn.emit(event).await?;
+        turn.progress.check()?;
         handed_back |= ends;
     }
     if let Some(step) = denied {

@@ -310,7 +310,7 @@ async fn make_playlist(args: &Value) -> Result<String> {
             "Give a 'name' and 'include': a list of artists, albums, songs or folders.",
         ));
     }
-    api::blocking(move || {
+    crate::linux::tools::gate::commit(move || {
         let folder = music_folder();
         let mut tracks: Vec<PathBuf> = vec![];
         for words in &queries {
@@ -426,7 +426,7 @@ pub(super) async fn download(turn: &mut Turn, args: &Value) -> Result<String> {
         )));
     }
     let journal = saved.clone();
-    let missed = api::blocking(move || {
+    let missed = crate::linux::tools::gate::commit(move || {
         let mut missed = 0;
         for path in &journal {
             let bytes = store::bytes(Path::new(path), documents::LIMIT).ok().flatten();

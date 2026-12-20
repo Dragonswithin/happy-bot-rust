@@ -1082,7 +1082,7 @@ Item {
         session.showingTasks = false;
         session.showingPictures = false;
         if (session.busy) {
-            cancel();
+            cancel(true);
         }
         resetTranscript();
         refreshStatus();
@@ -1311,7 +1311,10 @@ Item {
                     : Messages.i18n("%1 · %2 tokens", event.model, Number(tokens).toLocaleString(Qt.locale(), "f", 0)));
             }
             if (event.stop === "cancelled") {
-                appendEntry("notice", Messages.i18n("Stopped"));
+                if (event.unconfirmed_call_id) {
+                    setEntryStage(event.unconfirmed_call_id, "cancelled", null, event.message);
+                }
+                appendEntry("notice", event.message || Messages.i18n("Stopped"));
             } else if (event.stop === "step_limit") {
                 appendEntry("notice", Messages.i18n("Stopped after too many steps. Ask again to continue."));
             }
@@ -1337,9 +1340,19 @@ Item {
         }
     }
 
-    function cancel() {
+    function cancel(detach) {
         const xhr = session.activeStream;
         if (!xhr) {
+            return;
+        }
+        // A tool may already be committing a change. Stay subscribed for
+        // the receipt unless the user is leaving this conversation.
+        if (!detach && session.conversationId && findEntry("stage", "running") >= 0) {
+            setStatus("thinking", Messages.i18n("Stopping"), Messages.i18n("Checking the result of the current action."));
+            request("POST", "/cancel", { conversation_id: session.conversationId }, () => {}, data => {
+                if (session.activeStream === xhr)
+                    appendEntry("error", data.error || Messages.i18n("Could not stop the current action."));
+            });
             return;
         }
         session.restoreFailedRequest();

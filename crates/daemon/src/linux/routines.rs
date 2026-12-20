@@ -406,6 +406,7 @@ fn save(
     edit: impl FnOnce(&mut serde_json::Map<String, Value>),
 ) -> Result<(std::sync::Arc<happy_bot_core::Settings>, String)> {
     let saved = s.profile().change(|doc| {
+        super::tools::gate::before_commit()?;
         if !doc["routines"].is_object() {
             doc["routines"] = json!({});
         }

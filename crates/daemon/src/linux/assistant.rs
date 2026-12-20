@@ -3,9 +3,9 @@
 //! attachments), stores the user's message and runs the turn; `assistant::chain`
 //! chooses and runs the models, `context` builds each request and
 //! `tools::dispatch` runs the calls. Each ask owns a bounded event queue.
-//! Closing the client, cancelling a chat or clearing its history drops the
-//! turn, interrupting provider I/O and pending approvals, and calls left
-//! without results are closed as not run. A request opened from an
+//! Cancelling stops provider I/O and pending approvals. A committed writer
+//! finishes before the turn closes. Interrupted calls of uncertain outcome
+//! remain distinct from those never started. A request opened from an
 //! application stores the `app_facts` background note on the user's message
 //! and carries the chosen Help screenshot for one turn.
 use super::{
@@ -66,6 +66,8 @@ pub(super) struct Turn {
     pub repeats: tools::Repeats,
     /// `name:arguments` of each change that succeeded in this turn.
     pub succeeded: BTreeSet<String>,
+    pub progress: Arc<tools::gate::Progress>,
+    pub running_call: Option<Value>,
     /// The answering model has written visible text in its attempt.
     pub answered: bool,
     /// The buttons-without-an-answer reminder was given in this attempt.
@@ -108,6 +110,8 @@ impl Turn {
             actions: vec![],
             repeats: Default::default(),
             succeeded: Default::default(),
+            progress: Default::default(),
+            running_call: None,
             answered: false,
             asked_for_answer: false,
             redact: false,
@@ -340,15 +344,32 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     if config.agent.app_context != happy_bot_core::schema::ContextPolicy::Off {
         turn.files.help_image = help;
     }
-    let terminal = tokio::select! {
-        biased;
-        _=claim.cancel.notified()=>turn.done("cancelled"),
-        _=tx.closed()=>turn.done("cancelled"),
-        output=turn.run(config,chain,skipped)=>output.unwrap_or_else(|e|error(e,&turn.model))
+    let progress = turn.progress.clone();
+    let outcome = {
+        let run = turn.run(config, chain, skipped);
+        tokio::pin!(run);
+        let outcome = tokio::select! {
+            biased;
+            _ = claim.cancel.notified() => None,
+            _ = tx.closed() => None,
+            result = &mut run => Some(result),
+        };
+        if outcome.is_none() && progress.cancel_and_drain() {
+            let _ = run.await;
+        }
+        outcome
+    };
+    let mut terminal = match outcome {
+        Some(result) => result.unwrap_or_else(|e| error(e, &turn.model)),
+        None => turn.done("cancelled"),
     };
     // Tools may have been interrupted between a complete model reply and the
     // last result. Make the archive a valid next request without replaying calls.
-    close_pending(&mut turn.chat);
+    close_pending(&mut turn.chat, turn.running_call.as_ref());
+    if let Some(id) = &turn.running_call {
+        terminal["unconfirmed_call_id"] = id.clone();
+        terminal["message"] = UNKNOWN_OUTCOME.into();
+    }
     turn.chat.record(terminal.clone());
     let ui = session.settings().value.ui.clone();
     turn.cues.after(&ui, &terminal);
@@ -394,7 +415,9 @@ async fn serve(session: Arc<Session>, r: Input, tx: Events) -> Result<()> {
     }
     Ok(())
 }
-fn close_pending(chat: &mut Chat) {
+const UNKNOWN_OUTCOME: &str =
+    "The operation started but its outcome is unknown. Check before retrying.";
+fn close_pending(chat: &mut Chat, running: Option<&Value>) {
     let Some(index) = chat.messages.iter().rposition(|m| m["role"] != "tool") else {
         return;
     };
@@ -410,9 +433,14 @@ fn close_pending(chat: &mut Chat) {
                 .iter()
                 .any(|m| m["tool_call_id"] == c["id"])
         })
-        .map(
-            |c| json!({"role":"tool","text":"Not run: the user cancelled.","tool_call_id":c["id"]}),
-        )
+        .map(|c| {
+            let text = if running == Some(&c["id"]) {
+                UNKNOWN_OUTCOME
+            } else {
+                "Not run: the user cancelled."
+            };
+            json!({"role":"tool","text":text,"tool_call_id":c["id"]})
+        })
         .collect::<Vec<_>>();
     chat.messages.extend(missing);
 }

@@ -92,4 +92,16 @@ TestCase {
         compare(session.busy, false)
         compare(session.entries.get(session.entries.count - 1).text, "Stopped")
     }
+    function test_cancelled_tool_outcome_is_visible_on_replay() {
+        const detail = "Check the outcome before retrying."
+        session.replay([{type:"tool_call", name:"save_routine", id:"one"},
+                        {type:"done", stop:"cancelled", unconfirmed_call_id:"one", message:detail}])
+        compare(session.entries.get(0).stage, "cancelled")
+        compare(session.entries.get(1).text, detail)
+        session.replay([{type:"tool_call", name:"save_routine", id:"two"},
+                        {type:"tool_result", name:"save_routine", id:"two", ok:true},
+                        {type:"done", stop:"cancelled"}])
+        compare(session.entries.get(0).stage, "ok")
+        compare(session.entries.get(1).text, "Stopped")
+    }
 }
