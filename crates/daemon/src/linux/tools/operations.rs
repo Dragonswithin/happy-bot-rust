@@ -39,8 +39,7 @@ pub(super) async fn invoke(turn: &mut Turn, name: &str, args: &Value) -> Result<
             )
         }
         n if super::super::photos::NAMES.contains(&n) => {
-            let (text, card) =
-                super::super::photos::run(&turn.session.settings().value, args).await?;
+            let (text, card) = super::super::photos::run(&turn.session, args).await?;
             Ok(Answer {
                 text,
                 card,

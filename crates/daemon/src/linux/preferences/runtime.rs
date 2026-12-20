@@ -1,7 +1,7 @@
 //! Update running services from a committed profile. Never wait for a service
 //! manager while holding the profile writer, archive or health status lock.
 use super::{Arc, Config, Fault, Mutex, Result, Session, Settings, Value, json};
-use crate::linux::{library, routines, speech};
+use crate::linux::{library, photos, routines, speech};
 use happy_bot_core::SessionState;
 use std::time::Duration;
 use tokio::sync::{Semaphore, oneshot};
@@ -12,6 +12,7 @@ struct Changes {
     routines: bool,
     library: bool,
     voice: bool,
+    photos: bool,
 }
 impl Changes {
     fn between(before: &Config, after: &Config) -> Self {
@@ -20,6 +21,8 @@ impl Changes {
             routines: json!(before.routines) != json!(after.routines),
             library: json!(before.library) != json!(after.library),
             voice: json!(before.voice) != json!(after.voice),
+            photos: before.photos != after.photos
+                || before.agent.local_only != after.agent.local_only,
         }
     }
 }
@@ -110,6 +113,9 @@ impl Session {
             problems.push(format!("Could not apply history retention. {}", e.message));
         }
         self.monitor.nudges.notify_one();
+        if changes.photos {
+            photos::follow(self, applied.settings.value.photos != c.photos);
+        }
         if changes.voice {
             speech::settings_saved();
         }

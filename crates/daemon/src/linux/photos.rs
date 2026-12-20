@@ -55,22 +55,33 @@ const DEFAULT_LIMIT: usize = 6;
 const MAX_LIMIT: usize = 12;
 const RESULT_CHARS: usize = 8000;
 static RECENT: Mutex<VecDeque<Value>> = Mutex::new(VecDeque::new());
-static PRIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ACTIVE: Mutex<Option<Photos>> = Mutex::new(None);
 
-/// Start the first pass of this daemon run over the chosen folders, like
-/// the reference does at daemon start; later passes follow `RESCAN`. Also
-/// keeps the indexer's view of Local Only current, so a later pass never
-/// downloads place names after it was turned on.
-fn prime(c: &Config) {
+/// The active index follows the latest accepted source, including imports.
+/// Starting a search with an older snapshot must never switch the worker back.
+pub(super) fn follow(s: &Session, refresh: bool) {
+    let mut active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = s.settings();
+    let c = &settings.value;
     let p = &c.photos;
-    if !(p.enabled && p.source == "folders") {
-        return;
+    let changed = active.as_ref() != Some(p);
+    if changed {
+        RECENT.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
-    if PRIMED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        index::indexer().offline(c.agent.local_only);
-    } else {
-        index::indexer().wake(p.folders.clone(), c.agent.local_only);
+    if p.enabled && p.source == "folders" {
+        if changed || refresh {
+            index::indexer().wake(p.folders.clone(), c.agent.local_only);
+        } else {
+            index::indexer().offline(c.agent.local_only);
+        }
+    } else if active
+        .as_ref()
+        .is_some_and(|old| old.enabled && old.source == "folders")
+        || (refresh && p.source == "folders")
+    {
+        index::indexer().forget();
     }
+    *active = Some(p.clone());
 }
 
 fn invalid(message: impl Into<String>) -> Fault {
@@ -115,7 +126,7 @@ fn setup_job(s: &Session) -> Value {
 async fn status(s: &Session) -> Result {
     let settings = s.settings();
     let p = &settings.value.photos;
-    prime(&settings.value);
+    follow(s, false);
     let mut found = Value::Null;
     if !p.enabled
         && let Some(mut local) = immich::find_local().await
@@ -159,12 +170,7 @@ fn use_folders(s: &Session, r: &Input) -> Result<()> {
     photos["source"] = "folders".into();
     photos["folders"] = json!(folders);
     save(s, photos)?;
-    PRIMED.store(true, std::sync::atomic::Ordering::Relaxed);
-    let settings = s.settings();
-    index::indexer().wake(
-        settings.value.photos.folders.clone(),
-        settings.value.agent.local_only,
-    );
+    follow(s, true);
     Ok(())
 }
 async fn save_immich(s: &Session, r: &Input) -> Result<()> {
@@ -174,14 +180,11 @@ async fn save_immich(s: &Session, r: &Input) -> Result<()> {
     let key = key(c, r, &url);
     allowed(c, &url)?;
     immich::check(&url, &key).await?;
-    let was_folders = c.photos.source == "folders";
     save(
         s,
         json!({"enabled":true,"source":"immich","folders":c.photos.folders,"url":url,"api_key":key,"library_folder":r.arg("library_folder").trim()}),
     )?;
-    if was_folders {
-        index::indexer().forget();
-    }
+    follow(s, false);
     Ok(())
 }
 fn start_immich(s: Arc<Session>, r: &Input) -> Result {
@@ -211,6 +214,7 @@ fn start_immich(s: Arc<Session>, r: &Input) -> Result {
             // Keep the chosen folders for a later switch back.
             photos["folders"] = json!(session.settings().value.photos.folders);
             save(&session, photos)?;
+            follow(&session, false);
             Ok(json!({"message":"Immich is set up and photo search is on. It is looking at your pictures now; photos show up in searches as it finds them."}))
         });
         work.finish(result);
@@ -250,16 +254,13 @@ pub(super) async fn route(s: Arc<Session>, r: &Input) -> Result {
         }
         (_, "/photos") => {
             if r.body["enabled"] == false {
-                let was_folders = s.settings().value.photos.source == "folders";
                 s.profile()
                     .change(|v| {
                         v["photos"]["enabled"] = false.into();
                         Ok(())
                     })
                     .map_err(|e| invalid(e.message))?;
-                if was_folders {
-                    index::indexer().forget();
-                }
+                follow(&s, true);
             } else if r.body["source"] == "folders" {
                 use_folders(&s, r)?;
             } else {
@@ -295,10 +296,11 @@ async fn search(c: &Config, text: &str, limit: usize, thumbnails: bool) -> Resul
         return Ok(vec![]);
     }
     if p.source == "folders" {
-        prime(c);
+        let folders = p.folders.clone();
         let today = chrono::Local::now().date_naive();
         let text: String = text.chars().take(300).collect();
-        return super::api::blocking(move || Ok(index::search(&text, limit, today))).await;
+        return super::api::blocking(move || Ok(index::search(&text, limit, today, &folders)))
+            .await;
     }
     allowed(c, &p.url)?;
     immich::search(p, &text, limit, thumbnails).await
@@ -316,7 +318,11 @@ async fn search_route(s: &Session, r: &Input) -> Result {
     if text.chars().count() < 3 || !settings.value.photos.enabled {
         return Ok(json!({"ok":true,"query":text,"hits":[],"available":false}));
     }
+    follow(s, false);
     Ok(match search(&settings.value, &text, limit, true).await {
+        _ if settings.value.photos != s.settings().value.photos => {
+            json!({"ok":true,"query":text,"hits":[],"available":false})
+        }
         Ok(hits) => json!({"ok":true,"query":text,"hits":hits,"available":true}),
         Err(e) => json!({"ok":true,"query":text,"hits":[],"available":true,"problem":e.message}),
     })
@@ -335,7 +341,10 @@ pub(super) fn describe(c: &Config, description: &mut String, args: &mut Value) {
     }
 }
 /// The tool's text for the model, and the card of thumbnails for the user.
-pub(super) async fn run(c: &Config, a: &Value) -> Result<(String, Option<Value>)> {
+pub(super) async fn run(s: &Session, a: &Value) -> Result<(String, Option<Value>)> {
+    follow(s, false);
+    let settings = s.settings();
+    let c = &settings.value;
     let text = a["query"].as_str().unwrap_or_default().trim();
     if text.is_empty() {
         return Err(invalid("Say what the photos show, or whose they are."));
@@ -357,6 +366,11 @@ pub(super) async fn run(c: &Config, a: &Value) -> Result<(String, Option<Value>)
     }
     {
         let mut recent = RECENT.lock().unwrap();
+        if s.settings().value.photos != c.photos {
+            return Err(invalid(
+                "Photo settings changed during this search. Please search again.",
+            ));
+        }
         for hit in &hits {
             recent.retain(|h| h["id"] != hit["id"]);
             recent.push_back(hit.clone());

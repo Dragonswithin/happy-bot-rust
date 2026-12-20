@@ -186,6 +186,10 @@ fn run(s: &Shared) {
             continue;
         }
         let _pass = s.pass.lock().unwrap();
+        // A new selection or a disable may have arrived while taking pass.
+        if s.folders.lock().unwrap().is_some() || s.stop.load(Ordering::Relaxed) {
+            continue;
+        }
         report(s, json!({"state":"reading","read":0,"message":""}));
         let offline = s.offline.load(Ordering::Relaxed);
         let note = places::prepare(offline, &s.stop, &|text| report(s, json!({"message":text})))
@@ -334,8 +338,15 @@ impl Indexer {
     }
     /// Read `folders` again soon; `offline` is Local Only.
     pub fn wake(&self, folders: Vec<String>, offline: bool) {
+        self.0.stop.store(true, Ordering::Relaxed);
+        let _pass = self.0.pass.lock().unwrap();
         self.0.offline.store(offline, Ordering::Relaxed);
+        report(
+            &self.0,
+            json!({"state":"reading","photos":0,"read":0,"message":""}),
+        );
         *self.0.folders.lock().unwrap() = Some(folders);
+        self.0.stop.store(false, Ordering::Relaxed);
         self.0.wake.notify_one();
     }
     /// Stop any pass and delete the index.
@@ -361,7 +372,7 @@ fn file_url(path: &str) -> String {
     url::Url::from_file_path(path).map_or_else(|_| String::new(), |u| u.to_string())
 }
 /// Photos matching `text`, newest first; none when there is no index.
-pub(super) fn search(text: &str, limit: usize, today: NaiveDate) -> Vec<Value> {
+pub(super) fn search(text: &str, limit: usize, today: NaiveDate, folders: &[String]) -> Vec<Value> {
     let path = database_path();
     if !path.is_file() {
         return vec![];
@@ -369,6 +380,20 @@ pub(super) fn search(text: &str, limit: usize, today: NaiveDate) -> Vec<Value> {
     let q = query::parse(text, today);
     let mut clauses: Vec<String> = Vec::new();
     let mut values: Vec<rusqlite::types::Value> = Vec::new();
+    // Scope before applying LIMIT, even while a replacement pass is reading.
+    // instr compares literal path prefixes (including the directory separator).
+    if folders.is_empty() {
+        return vec![];
+    }
+    clauses.push(format!(
+        "({})",
+        vec!["instr(path, ?) = 1"; folders.len()].join(" OR ")
+    ));
+    values.extend(
+        folders
+            .iter()
+            .map(|p| format!("{}/", p.trim_end_matches('/')).into()),
+    );
     if !q.ranges.is_empty() {
         clauses.push(format!(
             "({})",

@@ -315,7 +315,7 @@ impl Default for Personal {
         }
     }
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Photos {
     pub enabled: bool,

@@ -493,3 +493,53 @@ fn local_only_indexes_without_place_names() {
     assert_eq!(titles(&d, "samsung"), ["IMG_0002.JPG"]);
     assert!(titles(&d, "monterey").is_empty());
 }
+
+#[test]
+fn imports_and_regular_saves_scope_the_running_index_to_the_current_folders() {
+    let root = make_root();
+    let paris = root.path().join("Albums");
+    let toronto = root.path().join("Albums 2");
+    for (dir, file) in [(&paris, "Paris.jpg"), (&toronto, "Toronto.jpg")] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join(file), b"jpeg").unwrap();
+    }
+    let d = launch(root, json!({"agent":{"local_only":true}}), "");
+    d.post(
+        "/photos",
+        json!({"source":"folders","folders":[paris]}),
+        200,
+    );
+    let hits = |q: &str| {
+        d.get(&format!("/photos/search?q={q}"))["hits"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let wait = |name: &str| {
+        let start = Instant::now();
+        while hits(name) == 0 {
+            assert!(start.elapsed() < Duration::from_secs(5), "missing {name}");
+            thread::sleep(Duration::from_millis(30));
+        }
+    };
+    wait("Paris");
+    let mut data = d.get("/export")["data"].take();
+    data["settings"]["photos"]["folders"] = json!([toronto]);
+    d.post("/import", json!({"data":data}), 200);
+    assert_eq!(hits("Paris"), 0);
+    wait("Toronto");
+    let mut page = d.get("/settings")["settings"].take();
+    page["photos"]["folders"] = json!([paris]);
+    d.save(page, 200);
+    assert_eq!(hits("Toronto"), 0);
+    wait("Paris");
+    data["settings"]["photos"]["enabled"] = false.into();
+    d.post("/import", json!({"data":data}), 200);
+    assert_eq!(d.get("/photos/search?q=Paris")["available"], false);
+    assert!(
+        !d.root
+            .path()
+            .join("data/happy-bot/photo-index.sqlite")
+            .exists()
+    );
+}
