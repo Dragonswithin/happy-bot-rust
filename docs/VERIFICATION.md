@@ -1,5 +1,8 @@
 # Rewrite verification · 12 December 2026
 
+> Happy Bot KDE was deleted on 2026-12-21. Commands below that name `../happy-bot-kde`,
+> `tests/wire`, `tests/visual` or `tests/regenerate_fixtures.py` are a historical record and no longer run.
+
 This record covers the [original review](REVIEW.md) at `4024ce6`. See the
 [subsequent search and build results](SEARCH.md#verification) and [Wayland tests](WAYLAND.md)
 for the current prototype. The [roadmap](ROADMAP.md) describes release acceptance. All input data was synthetic. Tests used private copies, disposable HOME and XDG

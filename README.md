@@ -1,6 +1,6 @@
 # Happy Bot
 
-Happy Bot is a Rust rewrite of the [KDE desktop assistant](https://github.com/Dragonswithin/happy-bot-kde).
+Happy Bot is a Rust rewrite of the retired Happy Bot KDE desktop assistant ([archived decisions](docs/kde/DECISIONS.md)).
 The goal is one install and one setup for the user's model, web tool and existing file index.
 
 **The Wayland application and Plasma panel support search and chat.** Select a file and
@@ -44,16 +44,14 @@ cargo build --workspace --locked
 desktop/build.sh
 ```
 
-Use an **isolated test environment** and a disposable KDE checkout with both reference
-commits. See the [test prerequisites and results](docs/SEARCH.md#verification).
+Use an **isolated test environment**. See the [test prerequisites and results](docs/SEARCH.md#verification).
 
 ```sh
-kde=../happy-bot-kde
-python3 -IB tests/regenerate_fixtures.py "$kde" --check
 tests/session.sh
-tests/search.sh "$kde"
-tests/desktop/smoke.sh "$kde" --wayland
-tests/plasma/smoke.sh "$kde"
+tests/search.sh
+tests/desktop/smoke.sh --wayland
+tests/plasma/smoke.sh
+tests/plasma/ui.sh
 ```
 
 See [LICENSE](LICENSE) for the MIT terms.

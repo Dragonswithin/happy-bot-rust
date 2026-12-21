@@ -1,5 +1,8 @@
 # Happy Bot parity checkpoints
 
+> Happy Bot KDE was deleted on 2026-12-21. Commands below that name `../happy-bot-kde`,
+> `tests/wire`, `tests/visual` or `tests/regenerate_fixtures.py` are a historical record and no longer run.
+
 Use [current capabilities](CAPABILITIES.md) for supported workflows, evidence
 and limits, and the [review follow-up](REVIEW-FOLLOWUP.md) for fixes since
 `f879c3d`. The dated notes below preserve results and open work at the time
@@ -32,15 +35,14 @@ of each checkpoint. The [porting inventory](PORTING-INVENTORY.md) lists the targ
 ### Reproduce with a private session
 
 Build the workspace and UI as in the [README](../README.md). Run these inside a
-disposable home with private XDG roots and session bus. The argument points to a
-checkout of the KDE reference.
+disposable home with private XDG roots and session bus.
 
 ```sh
-tests/assistant/smoke.sh ../happy-bot-kde
-tests/assistant/smoke.sh ../happy-bot-kde portable
-tests/plasma/smoke.sh ../happy-bot-kde
-tests/plasma/reference.sh ../happy-bot-kde
-tests/desktop/smoke.sh ../happy-bot-kde --wayland
+tests/assistant/smoke.sh
+tests/assistant/smoke.sh portable
+tests/plasma/smoke.sh
+tests/plasma/ui.sh
+tests/desktop/smoke.sh --wayland
 ```
 
 At the first assistant checkpoint, the two assistant runs passed 15 checks each,

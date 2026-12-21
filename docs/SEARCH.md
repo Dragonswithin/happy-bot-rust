@@ -9,7 +9,7 @@ Use a disposable profile when testing chat and settings.
 ## Try it in isolation
 
 Run the [build and test commands](../README.md#build-and-test) in a disposable environment.
-`tests/desktop/smoke.sh ../happy-bot-kde --wayland` creates a private D-Bus session, home
+`tests/desktop/smoke.sh --wayland` creates a private D-Bus session, home
 and Sway compositor. It creates sample files and, if available, a temporary plocate database.
 It types into the real app, checks the selected file with a recording opener and measures
 connections at a local model endpoint. It discards the profile when finished.
@@ -166,9 +166,9 @@ predates the GUI and TLS dependency. Recheck the whole shipped artifact on every
   [Home and finder](../tests/plasma/tst_HomeAndFinder.qml) comparisons exercise both
   versions with identical results. Plasma CI repeats the checks with `QT_SCALE_FACTOR=2`.
   Fixture comparison needs Python 3.12+, Git and a disposable clone.
-  [The CI helper](../tests/ci-desktop.sh) accepts `KDE_REFERENCE`
-  for a local mirror. Use `wayland` or `plasma` after building the corresponding targets.
-- [KDE CPU alerts](https://github.com/Dragonswithin/happy-bot-kde/blob/11cf125968a2257c3f2f70ecffd0edfc561bc50e/docs/USAGE.md#cpu-temperature-alerts)
+  Happy Bot KDE has since been deleted; the smoke test now loads only the Rust package.
+  [The CI helper](../tests/ci-desktop.sh) takes `wayland` or `plasma` after building the corresponding targets.
+- [KDE CPU alerts](kde/USAGE.md#cpu-temperature-alerts)
   now distinguish cooling control and die readings. The old generic CPU fallback caused
   alerts under load. The KDE suite passed in two runs, 1,588 tests in a network-isolated
   namespace and two precheck tests in a separate temporary session where the process did

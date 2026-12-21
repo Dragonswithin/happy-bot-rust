@@ -1,5 +1,8 @@
 # Rust review follow-up
 
+> Happy Bot KDE was deleted on 2026-12-21. Commands below that name `../happy-bot-kde`,
+> `tests/wire`, `tests/visual` or `tests/regenerate_fixtures.py` are a historical record and no longer run.
+
 The 20 December 2026 review compared Rust `f879c3d` with Happy Bot KDE
 `b5f724f`. The IDs below follow that review. The [capability table](CAPABILITIES.md)
 lists live checks and remaining limits. All failure injection, account fixtures,
@@ -77,22 +80,17 @@ from the Rust checkout. The review runner exits unsuccessfully for both
 reproduced bugs and inconclusive checks.
 
 ```sh
-kde=../happy-bot-kde
 build=${CARGO_TARGET_DIR:-target}
 tests/release-offline.sh
 python3 -IB tests/review/regression.py "$build/release/happy-bot-daemon"
 python3 -IB tests/release-gate.py
-python3 -IB -m unittest discover -s tests/wire
-for profile in empty populated native; do
-    tests/wire/compare.sh "$kde" "tests/visual/profiles/$profile.json"
-done
-tests/assistant/smoke.sh "$kde"
-tests/assistant/smoke.sh "$kde" portable
-tests/plasma/reference.sh "$kde"
-QT_SCALE_FACTOR=2 tests/plasma/smoke.sh "$kde"
-tests/plasma/runner.sh "$kde"
-tests/desktop/floating-layer.sh "$build/debug" "$kde"
-tests/plasma/panel-focus.sh "$build/debug" "$kde"
+tests/assistant/smoke.sh
+tests/assistant/smoke.sh portable
+tests/plasma/ui.sh
+QT_SCALE_FACTOR=2 tests/plasma/smoke.sh
+tests/plasma/runner.sh
+tests/desktop/floating-layer.sh "$build/debug"
+tests/plasma/panel-focus.sh "$build/debug"
 cargo build --release --workspace --locked
 PROFILE=release desktop/build.sh -DCMAKE_REQUIRE_FIND_PACKAGE_KWayland=ON
 archive=$(scripts/package.sh)

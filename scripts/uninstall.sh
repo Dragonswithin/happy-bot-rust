@@ -2,8 +2,8 @@
 # Remove the user-local Rust install made by scripts/install.sh, keeping the user's data.
 #
 # Run as `scripts/install.sh --uninstall [--purge] [--dry-run]`, the original
-# installer's interface, or directly. It mirrors the reference uninstaller
-# (happy-bot-kde scripts/install.sh) for what this build installs:
+# installer's interface, or directly. It mirrors the retired Happy Bot KDE
+# uninstaller for what this build installs:
 #   1. While the session service still answers, ask it to remove the optional
 #      services Happy Bot set up (`happy-bot searxng|immich|radicale|homeassistant
 #      remove`). SearXNG goes entirely; the others keep their data, as in the original.

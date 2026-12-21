@@ -1,5 +1,8 @@
 # Happy Bot parity handoff · 19 December 2026
 
+> Happy Bot KDE was deleted on 2026-12-21. Commands below that name `../happy-bot-kde`,
+> `tests/wire`, `tests/visual` or `tests/regenerate_fixtures.py` are a historical record and no longer run.
+
 Ken resumed the rewrite on 18 December 2026 with the goal of full UI and
 feature parity with Happy Bot KDE. The Rust build is still a preview.
 

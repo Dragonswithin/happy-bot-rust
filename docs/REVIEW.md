@@ -1,5 +1,8 @@
 # Happy Bot rewrite review · 12 December 2026
 
+> Happy Bot KDE was deleted on 2026-12-21. Commands below that name `../happy-bot-kde`,
+> `tests/wire`, `tests/visual` or `tests/regenerate_fixtures.py` are a historical record and no longer run.
+
 **Historical review of Rust `4024ce6`.** See the [current status and finding tracker](SEARCH.md#review-follow-up)
 for fixes, remaining work and test results. The subsequent build can search and open files
 in the shared Wayland window and Plasma panel. The full KDE application is still needed.
@@ -9,7 +12,7 @@ its status. It had no field, search or open action. The descriptions and line nu
 refer to that revision.
 
 This review covers the Rust code and smoke tests at `4024ce6` and the
-[KDE reference at 82f87f3](https://github.com/Dragonswithin/happy-bot-kde/tree/82f87f383e1e76928f44fd1be10903361851c947).
+KDE reference at `82f87f3`.
 The two checkpoints include the pending changes from both working trees. The review adds documentation.
 The findings below preserve what was observed before implementation.
 

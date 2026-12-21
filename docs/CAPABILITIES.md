@@ -31,14 +31,9 @@ An unverified operation may still be offered in the UI.
   29 CLI groups and 214 static tool names. The two remaining fixture names,
   `index__search` and `web__search`, depend on configured servers. The
   [connected-app test](../tests/assistant/connected.py) calls each and checks its destination.
-- The [wire check](../tests/wire/compare.sh) compares 62 GET endpoints per
-  profile. It excludes the long poll, checks both daemons for healthy startup
-  and verifies selected values in addition to status and JSON structure.
-- The [screen comparison](../tests/visual/compare.sh) samples the empty,
-  populated and Native profiles. It covers 95 states. Notifications differs in
-  all three profiles because individual sensor controls moved to System info.
-  The empty calendar offers setup where the reference reports an internal
-  error. The [Wayland plan](WAYLAND.md) lists additional desktop checks.
+- The wire and screen comparisons against the Python daemon were retired with
+  Happy Bot KDE on 2026-12-21. Their last results are in [PARITY.md](PARITY.md).
+  The [Wayland plan](WAYLAND.md) lists additional desktop checks.
 
 The [inventory](PORTING-INVENTORY.md) defines the reference surface. The
 [roadmap](ROADMAP.md) lists the remaining release criteria.

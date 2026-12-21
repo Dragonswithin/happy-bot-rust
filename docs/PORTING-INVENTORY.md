@@ -1,6 +1,9 @@
 # Porting inventory · 12 December 2026
 
-This is the scope of the [KDE reference at 82f87f3](https://github.com/Dragonswithin/happy-bot-kde/tree/82f87f383e1e76928f44fd1be10903361851c947).
+> Happy Bot KDE was deleted on 2026-12-21. Commands below that name `../happy-bot-kde`,
+> `tests/wire`, `tests/visual` or `tests/regenerate_fixtures.py` are a historical record and no longer run.
+
+This is the scope of the KDE reference at `82f87f3`.
 The two Rust columns record the original review and the first search preview.
 Consult the [capability table](CAPABILITIES.md) for current behavior and limitations.
 Use the [roadmap](ROADMAP.md) to plan the remaining work.

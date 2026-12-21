@@ -7,7 +7,7 @@ verification. The [porting inventory](PORTING-INVENTORY.md) tracks entry points.
 earlier results.
 
 This plan follows [the six stages in the architecture](ARCHITECTURE.md#port-order) and the
-[KDE product decisions](https://github.com/Dragonswithin/happy-bot-kde/blob/82f87f383e1e76928f44fd1be10903361851c947/docs/ROADMAP.md#decisions).
+[KDE product decisions](kde/DECISIONS.md).
 The [original review](REVIEW.md), [inventory](PORTING-INVENTORY.md) and
 [verification record](VERIFICATION.md) preserve the starting point at `4024ce6`.
 No desktop has passed the release gate.
@@ -182,7 +182,7 @@ requires. Ken skipped the real mail, Home Assistant and non-Plasma desktop check
 - [ ] Restore local engines, provider presets, downloads, hardware-aware setup, draft tuning,
   catalog updates, storage placement, feature service management, diagnostics and recovery.
   Optional services must remain optional in a minimal installation.
-- [x] Port the [KDE CPU alert rules](https://github.com/Dragonswithin/happy-bot-kde/blob/11cf125968a2257c3f2f70ecffd0edfc561bc50e/docs/USAGE.md#cpu-temperature-alerts)
+- [x] Port the [KDE CPU alert rules](kde/USAGE.md#cpu-temperature-alerts)
   and its synthetic load tests. See [the monitoring record](PARITY.md#system-info-and-thermal-alerts).
   The Wayland session sampler applies the notification switch, recommended, custom and
   ignored modes, notes and offsets.
@@ -278,7 +278,7 @@ and native dependencies.
 ### Scope still open in the reference
 
 The KDE roadmap combines historical decisions, completed phases and future ideas. The
-[KDE feature backlog](https://github.com/Dragonswithin/happy-bot-kde/blob/82f87f383e1e76928f44fd1be10903361851c947/docs/FEATURES.md)
+[KDE feature backlog](kde/FEATURES.md)
 has separate status markers. Track built behavior separately from future work. In particular,
 the Phase 15 web reader with passage-linked answers and two-page comparison has a design,
 but the corresponding end-to-end workflow was not found in the inspected routes and UI.
