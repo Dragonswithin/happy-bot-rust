@@ -11,11 +11,14 @@ import org.kde.kirigami as Kirigami
 
 /**
  * "Behaviour" page of the applet's settings dialog (contents/config/config.qml):
- * approvals, what the assistant may do, the user's own instructions, limits and the terminal.
+ * starting at login, approvals, what the assistant may do, the user's own instructions,
+ * limits and the terminal.
  *
  * The settings belong to the daemon, not to Plasma: DaemonSettings.qml loads
  * them, shows the status line and saves each change at once, and is handed
- * to SetupBehavior.qml as their `page`.
+ * to SetupBehavior.qml as their `page`. Starting at login belongs to the daemon's
+ * app control instead and has its own section, StartupSettings.qml, shown even
+ * before the settings load.
  */
 ConfigPage {
     ColumnLayout {
@@ -25,6 +28,11 @@ ConfigPage {
         DaemonSettings {
             id: store
             Layout.fillWidth: true
+        }
+
+        StartupSettings {
+            Layout.fillWidth: true
+            appearance: store.settings?.ui
         }
 
         SetupBehavior {

@@ -22,8 +22,6 @@ import org.kde.kirigami as Kirigami
  *   They are read from `GET /health` and each change is saved
  *   at once with `POST /ui`, so the panel widget, which reads the same
  *   values, always matches the app.
- * - The app itself (`GET /app`, `POST /app`, src/happy_bot/app_control.py):
- *   whether it starts at login, read again every few seconds.
  * - The panel widget's look (`GET`/`POST /panel`, src/happy_bot/panel_widget.py):
  *   the icon or a search bar, and the bar's width. They are that widget's own
  *   Plasma settings, changed at once through the Plasma shell, so Happy Bot
@@ -31,7 +29,8 @@ import org.kde.kirigami as Kirigami
  *
  * `cfg_daemonUrl` (no field: the address is found by itself) is only read, so
  * this page talks to the daemon the copy was set up for. The page keeps only
- * what it shows: the values read, the app's state and the panel widgets.
+ * what it shows: the values read and the panel widgets. Starting at login
+ * is on the Behaviour page (StartupSettings.qml).
  */
 ConfigPage {
     id: page
@@ -39,7 +38,6 @@ ConfigPage {
     readonly property string cfg_daemonUrl: SharedUiPreferences.configuredUrl
 
     readonly property var ui: SharedUiPreferences.ui
-    property bool appAutostart: false
     property var panelWidgets: []  // [{id, search_bar, bar_width, vertical}], from GET /panel
     readonly property bool onPanel: panelWidgets.length > 0
     readonly property bool searchBar: panelWidgets.some(widget => widget.search_bar)
@@ -63,10 +61,6 @@ ConfigPage {
         });
     }
 
-    function readApp() {
-        client.request("GET", "/app", null, data => page.appAutostart = data.autostart === true, () => {});
-    }
-
     DaemonClient {
         id: client
         configuredUrl: page.cfg_daemonUrl || ""
@@ -80,14 +74,6 @@ ConfigPage {
     Component.onCompleted: {
         SharedUiPreferences.read();
         page.readPanel();
-    }
-
-    Timer {
-        interval: 2000
-        repeat: true
-        running: true
-        triggeredOnStart: true
-        onTriggered: page.readApp()
     }
 
     ColumnLayout {
@@ -164,13 +150,6 @@ ConfigPage {
             title: Messages.i18n("Floating Happy Bot")
             iconName: "window-keep-above"
             description: Messages.i18n("Drag the button to move it. When docked, hover over or tap the tab at the screen edge; press and hold it for the menu.")
-
-            SetupCheckBox {
-                text: Messages.i18n("Start Happy Bot at login")
-                checked: page.appAutostart
-                onToggled: client.request("POST", "/app", { autostart: checked },
-                                          data => page.appAutostart = data.autostart === true, () => page.readApp())
-            }
 
             SetupCheckBox {
                 text: Messages.i18n("Dock to screen edge")

@@ -106,8 +106,9 @@ the second write waits. The original wizard assertions and checkout are
 preserved. For sensor alerts the harness checks the Notifications shortcut
 and runs the editing scenarios at their new location in System info.
 
-The empty calendar and the updated Notifications page intentionally differ
-from KDE. The visual comparison still reports those differences.
+The empty calendar, the updated Notifications page and **Start Happy Bot at
+login**, moved from Appearance to a Startup section on Behaviour, intentionally
+differ from KDE. The visual comparison still reports those differences.
 For the other screens, compare the overlays
 before interpreting small changes to live system readings or caret positions.
 Local checks can verify job dependencies and failure propagation. Only a

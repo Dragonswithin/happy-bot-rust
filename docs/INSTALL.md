@@ -45,8 +45,8 @@ happy-bot app
 
 In a Wayland session the installer then starts the app (tray icon and floating Happy
 Bot) in its own transient user unit, or restarts it when the release changed, as the
-original installer did. It starts at login only when **Start at login** is on in
-Appearance settings (`~/.config/autostart/io.github.dragonswithin.happybot.rust.desktop`).
+original installer did. It starts at login only when **Start Happy Bot at login** is on in
+the Startup section of Behaviour settings (`~/.config/autostart/io.github.dragonswithin.happybot.rust.desktop`).
 That entry runs `~/.local/bin/happy-bot` by absolute path, because systemd's XDG
 autostart generator does not search `~/.local/bin`. The daemon rewrites an entry
 from an earlier build that named the launcher alone when it starts.
