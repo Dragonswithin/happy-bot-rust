@@ -112,7 +112,7 @@ FloatingButton {
         property bool visible: true
         text: Messages.i18n("Send feedback…")
         icon.name: "tools-report-bug"
-        onTriggered: button.page.activate({location: "https://github.com/Dragonswithin/happy-bot-kde/issues"})
+        onTriggered: button.page.activate({location: "https://github.com/Dragonswithin/happy-bot-rust/issues"})
     }
     component ButtonMenu: HappyBotMenu {
         parent: button.contentItem

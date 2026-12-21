@@ -13,7 +13,7 @@ use std::{
 use tokio::sync::Mutex;
 
 const GIB: f64 = 1073741824.;
-const FEED: &str = "https://raw.githubusercontent.com/Dragonswithin/happy-bot-kde/main/src/happy_bot/starter_models.json";
+const FEED: &str = "https://raw.githubusercontent.com/Dragonswithin/happy-bot-rust/main/crates/daemon/src/linux/models/starter_models.json";
 static BUNDLED: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("starter_models.json")).unwrap());
 static LOCK: Mutex<()> = Mutex::const_new(());

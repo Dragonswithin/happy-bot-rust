@@ -2,7 +2,8 @@
 //! build that "Set it up for me" offers, ported from the reference
 //! `picture_catalog.py`.
 //!
-//! `picture_models.json` is bundled from the reference checkout. `current`
+//! `picture_models.json` is maintained here and is also the published copy
+//! (`FEED`, this file on the project's main branch). `current`
 //! returns the newest good list: a copy published by the project and saved in
 //! the runtime folder (`picture-catalog.json`) when its revision is not older
 //! than the bundled one, else the bundled list. `refresh` fetches the published
@@ -22,7 +23,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 use std::{sync::LazyLock, time::Duration};
 
-const FEED: &str = "https://raw.githubusercontent.com/Dragonswithin/happy-bot-kde/main/src/happy_bot/picture_models.json";
+const FEED: &str = "https://raw.githubusercontent.com/Dragonswithin/happy-bot-rust/main/crates/daemon/src/linux/pictures/picture_models.json";
 const DAY: f64 = 86400.;
 const MAX_BYTES: usize = 256 * 1024;
 pub(super) const SIZES: [&str; 4] = ["cpu", "small", "middle", "large"];

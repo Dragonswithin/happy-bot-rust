@@ -52,7 +52,7 @@ Controls.ApplicationWindow {
             page.clearInput()
             showRequested()
         }
-        onFeedbackRequested: page.activate({location: "https://github.com/Dragonswithin/happy-bot-kde/issues"})
+        onFeedbackRequested: page.activate({location: "https://github.com/Dragonswithin/happy-bot-rust/issues"})
     }
     onClosing: close => {
         if (resident) {
