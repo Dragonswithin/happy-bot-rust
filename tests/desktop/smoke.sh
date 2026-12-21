@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Run against staged files only. The sibling checkout supplies an isolated bus.
+# Run against staged files only, on a private bus (tests/bus-session.sh).
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
-kde=$(cd "${1:-$root/../happy-bot-kde}" && pwd)
 bin=$(cd "${CARGO_TARGET_DIR:-$root/target}/debug" && pwd)
 source "$root/tests/qt-runner.sh"
 runner=$(find_qt_runner)
@@ -22,4 +21,4 @@ cp -R "$package/images" "$tmp/"
 cp "$bin/desktop/share/applications/"*.desktop "$tmp/data/applications/"
 cp "$root/tests/desktop/"{run.sh,wayland.py,compositor.py} "$tmp/"
 cd "$tmp"
-"$kde/scripts/test_session.sh" bash run.sh "$runner" "${2:-offscreen}"
+"$root/tests/bus-session.sh" bash run.sh "$runner" "${1:-offscreen}"

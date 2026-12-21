@@ -1,9 +1,9 @@
-// Exercise the actual KDE components and the port with identical results.
+// Exercise the panel field and results with mascot and Native looks: artwork,
+// live accent, padding, result rows, long drafts and the keyboard action menu.
 import QtQuick
 import QtQuick.Layouts
 import QtTest
 import org.kde.kirigami as Kirigami
-import "../contents/ui" as Original
 import "../rust/ui" as Rewrite
 
 Item {
@@ -20,31 +20,6 @@ Item {
     readonly property var hits: ["Tax return.pdf", "Tax return – Café.pdf", "Tax notes.txt"].map(
         (title, n) => ({kind: "file", title: title, location: Rewrite.Look.homePath + "/Finance/" + title, id: String(n)}))
 
-    Original.AssistantSession {
-        id: reference
-        configuredUrl: "http://127.0.0.1:9"
-        ui: fixture.prefs
-        fileHits: fixture.hits
-        searchedText: "tax"
-    }
-    Original.PanelBar {
-        id: oldBar
-        width: Layout.preferredWidth
-        height: Kirigami.Units.gridUnit * 2
-        iconName: Original.Look.assistantIcon(!fixture.useNative, fixture.style)
-        nativeLook: fixture.useNative
-        accent: oldResults.mainItem.accent
-    }
-    Original.PanelResults {
-        id: oldResults
-        session: reference
-        query: "tax"
-        selectedIndex: 0
-        minimumWidthInGridUnits: 30
-        maximumHeightInGridUnits: 26
-        assistantIcon: oldBar.iconName
-        useRobotMascot: !fixture.useNative
-    }
     Rewrite.AssistantSession {
         id: client
         autoConnect: false
@@ -91,20 +66,18 @@ Item {
         when: windowShown
         readonly property var input: findChild(bar, "panelSearch")
         function initTestCase() {
-            oldResults.mainItem.parent = fixture
-            oldResults.mainItem.y = oldBar.height
             results.mainItem.parent = fixture
             results.mainItem.x = fixture.width / 2
             results.mainItem.y = bar.height
         }
         function test_artworkAndLiveAccent() {
             fixture.useNative = false
-            for (const mascot of Original.Look.robotStyles) {
+            for (const mascot of Rewrite.Look.robotStyles) {
                 fixture.style = mascot.id
                 compare(robot.design.id, mascot.id)
-                compare(bar.accent, Original.Look.robotDesign(mascot.id).accent)
+                compare(bar.accent, Rewrite.Look.robotDesign(mascot.id).accent)
                 compare(String(robot.artwork).split("/images/").pop(),
-                        String(Original.Look.robotImage(mascot.id)).split("/images/").pop())
+                        String(Rewrite.Look.robotImage(mascot.id)).split("/images/").pop())
             }
         }
         function test_panelDraftLength() {
@@ -118,24 +91,24 @@ Item {
             for (const useNative of [false, true, false]) {
                 fixture.useNative = useNative
                 verify(waitForRendering(bar))
-                compare(bar.width, oldBar.width)
-                compare(bar.height, oldBar.height)
-                compare(input.leftPadding, oldBar.buttonWidth)
-                const originalField = Array.from(oldBar.children).find(child => child.placeholderText !== undefined)
-                verify(!!originalField)
-                compare(input.placeholderText, originalField.placeholderText)
-                compare(bar.nativeLook, oldBar.nativeLook)
-                compare(bar.accent, oldBar.accent)
-                compare(results.mainItem.width, oldResults.mainItem.width)
-                const oldRow = findChild(oldResults.mainItem, "resultRow-0")
+                compare(bar.nativeLook, useNative)
+                verify(bar.width > 0 && bar.height > 0)
+                compare(input.leftPadding, bar.buttonWidth)
+                verify(input.placeholderText.length > 0)
+                if (!useNative)
+                    compare(bar.accent, Rewrite.Look.robotDesign(fixture.style).accent)
+                verify(results.mainItem.width >= Kirigami.Units.gridUnit * 30 - 1)
+                verify(results.mainItem.height > 0)
                 const row = findChild(results.mainItem, "resultRow-0")
-                verify(oldRow && row)
-                compare(Rewrite.Look.hitWhere(fixture.hits[0]), Original.Look.hitWhere(fixture.hits[0]))
-                compare(Rewrite.Look.hitIcon(fixture.hits[0]), Original.Look.hitIcon(fixture.hits[0]))
-                compare(row.height, oldRow.height)
-                compare(row.mapToItem(results.mainItem, 0, 0).y, oldRow.mapToItem(oldResults.mainItem, 0, 0).y)
-                compare(results.mainItem.height, oldResults.mainItem.height)
-                compare(row.background.color, oldRow.background.color)
+                const next = findChild(results.mainItem, "resultRow-1")
+                verify(row && next)
+                verify(Rewrite.Look.hitWhere(fixture.hits[0]).length > 0)
+                verify(String(Rewrite.Look.hitIcon(fixture.hits[0])).length > 0)
+                verify(row.height > 0)
+                compare(next.height, row.height)
+                const top = row.mapToItem(results.mainItem, 0, 0).y
+                verify(top >= 0 && top + row.height <= results.mainItem.height)
+                verify(next.mapToItem(results.mainItem, 0, 0).y >= top + row.height)
             }
         }
         function test_panelMenuKeepsQuery() {

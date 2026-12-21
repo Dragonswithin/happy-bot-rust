@@ -1,8 +1,0 @@
-{
-  "commit": "82f87f383e1e76928f44fd1be10903361851c947",
-  "git_objects": {
-    "src/happy_bot": "e3ebaf10a69e5b664b34b658c25fae0845ac3295",
-    "plasmoid/io.github.dragonswithin.happybot/contents": "d43a9d1438834be22e00c40677109a1ebc1bac74",
-    "scripts/test_session.sh": "7a69b0621b2364e4401ac80702889058447f0c54"
-  }
-}

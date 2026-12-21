@@ -3,7 +3,6 @@
 # private session with no network, home, old index, live socket or system bus.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-kde=$(cd "${1:-$root/../happy-bot-kde}" && pwd)
 bin=${CARGO_TARGET_DIR:-$root/target}/debug
 bwrap --die-with-parent --new-session --unshare-all \
     --ro-bind /usr /usr --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 \
@@ -14,7 +13,7 @@ bwrap --die-with-parent --new-session --unshare-all \
     --ro-bind "$bin/happy-bot-daemon" /bin/happy-bot-daemon \
     --ro-bind /usr/bin/bash /bin/bash --ro-bind /usr/bin/sh /bin/sh \
     --ro-bind "$root/tests/search.py" /test.py \
-    --ro-bind "$kde/scripts/test_session.sh" /session.sh \
+    --ro-bind "$root/tests/bus-session.sh" /session.sh \
     --clearenv --setenv HOME /guest/home --setenv PATH /bin:/usr/bin \
     --setenv XDG_CONFIG_HOME /guest/config --setenv XDG_DATA_HOME /guest/data \
     --setenv XDG_CACHE_HOME /guest/cache --setenv XDG_STATE_HOME /guest/state \

@@ -1,6 +1,0 @@
-{"version":1,"id":"visual-chat-0001","title":"How warm is it in Berlin today?","created":@NOW@,"updated":@NOW@,"pinned":true,
- "messages":[{"role":"user","text":"How warm is it in Berlin today?","sent":@NOW@},
-             {"role":"assistant","text":"It is about **4 °C** in Berlin right now, with light rain this afternoon.\n\n- High: 6 °C\n- Low: 1 °C"}],
- "events":[{"type":"user","text":"How warm is it in Berlin today?"},
-           {"type":"text_delta","text":"It is about **4 °C** in Berlin right now, with light rain this afternoon.\n\n- High: 6 °C\n- Low: 1 °C"},
-           {"type":"done"}]}

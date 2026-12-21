@@ -3,7 +3,6 @@
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
-kde=$(cd "${1:-$root/../happy-bot-kde}" && pwd)
 build=$(cd "${CARGO_TARGET_DIR:-$root/target}/debug" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -28,7 +27,7 @@ printf '%s\n' "$@" "$XDG_ACTIVATION_TOKEN" >> "$HOME/opened"
 END
 chmod +x "$tmp"/bin/*
 cd "$tmp"
-"$kde/scripts/test_session.sh" bash -eu -c '
+"$root/tests/bus-session.sh" bash -eu -c '
     export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE WAYLAND_DISPLAY=synthetic
     if command -v krunner >/dev/null; then krunner --list | grep -i happy-bot; fi
     python3 -IB "$1/tests/assistant/model.py" & model=$!

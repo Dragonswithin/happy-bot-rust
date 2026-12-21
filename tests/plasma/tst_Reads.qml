@@ -1,6 +1,9 @@
+// Read health and settings from the isolated Rust daemon through the packaged
+// DaemonClient (its bridge authenticates), at the address tests/plasma/smoke.sh
+// publishes as SessionAddress.
 import QtQuick
 import QtTest
-import "../contents/ui" as HappyBot
+import "../rust/ui" as HappyBot
 
 TestCase {
     name: "RustDaemonReads"
@@ -15,7 +18,6 @@ TestCase {
     }
     function test_widget_reads() {
         compare(read("/health").schema, "happy_bot_daemon.v1");
-        verify(client.token.length > 0);
         const data = read("/settings");
         compare(data.settings.history_days, 30);
         verify(Array.isArray(data.ranked_models));

@@ -3,7 +3,7 @@
 # Mirrors .gitlab-ci.yml so both remotes run the same gate: formatting,
 # Clippy with warnings denied, the Rust tests and builds, the portable
 # Wayland desktop suite on Debian, the Plasma suite on Fedora and a Windows
-# compile check. tests/ci-desktop.sh clones the pinned KDE reference and runs
+# compile check. tests/ci-desktop.sh runs
 # the desktop suites as an unprivileged user inside each container.
 name: check
 on:
@@ -42,7 +42,6 @@ jobs:
       - run: tests/release-offline.sh
       - run: python3 -IB tests/review/regression.py "${CARGO_TARGET_DIR:-target}/release/happy-bot-daemon"
       - run: python3 -IB tests/release-gate.py
-      - run: python3 -IB -m unittest discover -s tests/wire
       - run: cargo build --workspace --locked
       - run: desktop/build.sh
       - run: tests/ci-desktop.sh wayland

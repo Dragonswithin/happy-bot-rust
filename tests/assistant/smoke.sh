@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
+# Run the assistant QML suite (tests/assistant/tst_*.qml) and its Python
+# scenario scripts against the debug Rust daemon and a synthetic model, with
+# fake desktop tools on PATH, in a disposable home on a private bus.
+#
+#   tests/assistant/smoke.sh [ui|portable]    which staged UI tree to load
+#
+# Requires the debug build and desktop/build.sh. The temporary folder is
+# removed on exit.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
-kde=$(cd "${1:-$root/../happy-bot-kde}" && pwd)
 bin=$(cd "${CARGO_TARGET_DIR:-$root/target}/debug" && pwd)
 source "$root/tests/qt-runner.sh"
 runner=$(find_qt_runner)
@@ -116,10 +123,10 @@ export HAPPY_BOT_GEONAMES_MIRROR=http://127.0.0.1:9/
 unset HAPPY_BOT_DAEMON_URL DBUS_SESSION_BUS_ADDRESS WAYLAND_SOCKET SWAYSOCK
 cp "$root/tests/assistant"/tst_*.qml "$tmp/qml/"
 package="$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents"
-cp -R "$package/${2:-ui}" "$tmp/ui"
+cp -R "$package/${1:-ui}" "$tmp/ui"
 cp -R "$package/images" "$tmp/"
 cd "$tmp"
-"$kde/scripts/test_session.sh" bash -eu -c '
+"$root/tests/bus-session.sh" bash -eu -c '
     python3 -IB "$1/tests/assistant/model.py" & model=$!
     daemon=""
     trap "kill $model; if [[ -n \${daemon:-} ]];then kill \$daemon;fi;wait" EXIT

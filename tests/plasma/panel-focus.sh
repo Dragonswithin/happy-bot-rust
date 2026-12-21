@@ -5,7 +5,6 @@ set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
 build=$(cd "${1:-${CARGO_TARGET_DIR:-$root/target}/debug}" && pwd)
-kde=$(cd "${2:-$root/../happy-bot-kde}" && pwd)
 activity=$(command -v kactivitymanagerd || true)
 for candidate in /usr/{lib,libexec}/kactivitymanagerd; do
     if [[ -x $candidate ]]; then activity=$candidate; break; fi
@@ -72,7 +71,7 @@ PANEL
 }
 TEST
 
-    if ! "$kde/scripts/test_session.sh" bash -euc '
+    if ! "$root/tests/bus-session.sh" bash -euc '
         children=()
         cleanup() { for pid in "${children[@]}"; do kill "$pid" 2>/dev/null || true; done; }
         trap cleanup EXIT

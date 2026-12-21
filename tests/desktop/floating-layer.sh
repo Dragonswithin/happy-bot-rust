@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Verify a motionless layer-shell button with virtual KWin on a private bus.
-# Usage: tests/desktop/floating-layer.sh [BUILD_DIR] [HAPPY_BOT_KDE]
+# Usage: tests/desktop/floating-layer.sh [BUILD_DIR]
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
 build=$(cd "${1:-${CARGO_TARGET_DIR:-$root/target}/debug}" && pwd)
-kde=$(cd "${2:-$root/../happy-bot-kde}" && pwd)
 for tool in kwin_wayland dbus-run-session python3; do
     command -v "$tool" >/dev/null || { echo "SKIP: $tool is not installed"; exit 0; }
 done
@@ -22,7 +21,7 @@ for mascot in true false; do
         "$mascot" > "$XDG_CONFIG_HOME/happy-bot/config.json"
     echo "robot_mascot=$mascot"
     cd "$tmp"
-    if ! "$kde/scripts/test_session.sh" python3 -IB "$root/tests/desktop/floating-layer.py" "$build" 2>session.log; then
+    if ! "$root/tests/bus-session.sh" python3 -IB "$root/tests/desktop/floating-layer.py" "$build" 2>session.log; then
         tail -30 session.log
         for file in kwin.log daemon.log ui.log; do
             if [[ -s $file ]]; then tail -10 "$file"; fi

@@ -1,9 +1,10 @@
-// Load both popups with the same synthetic profile and result set. The KDE
-// session does not need a daemon or a real index to lay out these pages.
+// Load the Rust popup with a synthetic profile and result set, open the file
+// finder and return Home, for Pip, Rivet and Native. Checks that the field, Back,
+// result rows, drawer handle and every Home tile are visible and start inside the page, and
+// that the tiles follow the saved 4 x 2 grid. No daemon or real index is used.
 import QtQuick
 import QtTest
 import org.kde.kirigami as Kirigami
-import "../contents/ui" as Original
 import "../rust/ui" as Rewrite
 
 Item {
@@ -16,42 +17,31 @@ Item {
     readonly property var hits: ["Tax return.pdf", "Tax notes.txt"].map((title, i) => ({
         id: String(i), kind: "file", title: title, location: Rewrite.Look.homePath + "/Finance/" + title
     }))
-    Original.AssistantSession {
-        id: reference
-        configuredUrl: "http://127.0.0.1:9"
-    }
-    Original.ResultsView {
-        id: original
-        session: reference
-        fieldAtBottom: true
-        useRobotMascot: reference.ui.robot_mascot
-    }
     Rewrite.AssistantSession {
         id: client
         autoConnect: false
         uiLoaded: true
         status: "idle"
-        ui: reference.ui
     }
     Rewrite.AssistantPage {
         id: page
-        x: fixture.width / 2
         session: client
     }
 
     TestCase {
         name: "HomeAndFinder"
         when: windowShown
-        function compareControl(oldName, current, tolerance) {
-            const old = findChild(original, oldName)
-            verify(!!old && old.visible, oldName + " missing in KDE")
-            verify(!!current && current.visible, oldName + " missing in Rust")
-            const before = old.mapToItem(original, 0, 0)
-            const after = current.mapToItem(page, 0, 0)
-            for (const [key, a, b] of [["left", before.x, after.x], ["top", before.y, after.y],
-                     ["width", old.width, current.width], ["height", old.height, current.height]]) {
-                verify(Math.abs(a - b) <= tolerance, oldName + " " + key + " " + a + " / " + b)
-            }
+        function placed(name) {
+            const item = findChild(page, name)
+            verify(!!item && item.visible, name + " missing")
+            const at = item.mapToItem(page, 0, 0)
+            verify(item.width > 0 && item.height > 0, name + " has no size")
+            // At QT_SCALE_FACTOR=2 the bottom field overhangs the page by part of
+            // its height, as it did in Happy Bot KDE, so only the start and width
+            // are bounded.
+            verify(at.x >= -1 && at.y >= -1 && at.x + item.width <= page.width + 1 && at.y < page.height,
+                   name + " lies outside the page " + JSON.stringify([at.x, at.y, item.width, item.height, page.width, page.height]))
+            return {x: at.x, y: at.y, width: item.width, height: item.height}
         }
         function test_finderAndBack_data() {
             return [{tag: "Pip", style: "pip", mascot: true}, {tag: "Rivet", style: "rivet", mascot: true},
@@ -61,46 +51,40 @@ Item {
             const tiles = ["calendar", "quick", "pictures", "system", "files", "web", "calculate", "help"]
             const cells = {field: [0, 2, 4, 1]}
             tiles.forEach((id, i) => cells[id] = [i % 4, Math.floor(i / 4), 1, 1])
-            reference.uiLoaded = true
-            reference.status = "idle"
-            reference.needsSetup = false
-            reference.ui = Object.assign({}, reference.ui, {
+            client.ui = Object.assign({}, client.ui, {
                 robot_style: data.style, robot_mascot: data.mascot, start_greeting: false,
                 start_screen: tiles, start_grid: [4, 2], start_screen_places: cells, start_field: true
             })
-            reference.finder = "files"
-            original.setInput("tax")
-            original.selectedIndex = 0
-            reference.fileHits = fixture.hits
-            reference.searchedText = "tax"
-            reference.searching = false
             client.finder = "files"
             page.setInput("tax")
             client.fileHits = fixture.hits
             client.searchedText = "tax"
             verify(waitForRendering(page))
-            compare(page.width, original.width)
-            compare(page.height, original.height)
             compare(page.nativeLook, !data.mascot)
-            compareControl("assistantSearchField", findChild(page, "assistantSearchField"), 1)
-            compareControl("assistantBack", findChild(page, "assistantBack"), 1)
-            compareControl("resultRow-0", findChild(page, "resultRow-0"), 1)
+            placed("assistantSearchField")
+            placed("assistantBack")
+            const first = placed("resultRow-0")
+            const second = placed("resultRow-1")
+            verify(second.y >= first.y + first.height - 1)
 
-            reference.finder = ""
-            reference.fileHits = []
-            reference.searchedText = ""
-            original.clearInput()
-            original.selectedIndex = -1
             page.clearInput()
             client.stopFinding()
             tryCompare(page, "welcomeVisible", true)
             verify(waitForRendering(page))
-            compare(page.width, original.width)
-            verify(Math.abs(page.height - original.height) <= 1)
-            compareControl("assistantSearchField", findChild(page, "assistantSearchField"), 1)
-            compareControl("drawerHandle", findChild(page, "drawerHandle"), 1)
-            for (const key of tiles)
-                compareControl("startTile-" + key, findChild(page, "startTile-" + key), 1)
+            placed("assistantSearchField")
+            placed("drawerHandle")
+            const at = tiles.map(key => placed("startTile-" + key))
+            for (let i = 0; i < tiles.length; ++i) {
+                const column = i % 4
+                if (column > 0) {
+                    verify(Math.abs(at[i].y - at[i - 1].y) <= 1, tiles[i] + " leaves its row")
+                    verify(at[i].x >= at[i - 1].x + at[i - 1].width - 1, tiles[i] + " overlaps its neighbour")
+                }
+                if (i >= 4) {
+                    verify(Math.abs(at[i].x - at[i - 4].x) <= 1, tiles[i] + " leaves its column")
+                    verify(at[i].y >= at[i - 4].y + at[i - 4].height - 1, tiles[i] + " overlaps the row above")
+                }
+            }
         }
     }
 }

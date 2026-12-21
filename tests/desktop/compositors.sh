@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the search window on other Wayland desktops, in containers.
 #
-#   tests/desktop/compositors.sh [KDE_CHECKOUT] [COMPOSITOR...]
+#   tests/desktop/compositors.sh [COMPOSITOR...]
 #
 # Builds two images (tests/desktop/compositors/*.Containerfile): Fedora 44
 # for GNOME's mutter, COSMIC's cosmic-comp and Sway, and Arch for Hyprland.
@@ -15,8 +15,6 @@
 # compositor fails.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-kde=$(cd "${1:-$root/../happy-bot-kde}" && pwd)
-shift || true
 wanted=("${@:-mutter cosmic sway hyprland}")
 read -r -a wanted <<<"${wanted[*]}"
 engine=$(command -v docker || command -v podman)
@@ -24,7 +22,6 @@ work=$(mktemp -d /var/tmp/happy-bot-compositors.XXXXXXXX)
 trap 'rm -rf -- "${work:?}"' EXIT
 mkdir -p "$work"/{src,home,cargo}
 git -C "$root" archive HEAD | tar -x -C "$work/src"
-cp -R "$kde" "$work/kde"
 for image in fedora arch; do
     "$engine" build -q -f "$root/tests/desktop/compositors/$image.Containerfile" \
         -t "happy-bot-compositors:$image" "$root/tests/desktop/compositors" >/dev/null
@@ -45,7 +42,7 @@ for name in "${wanted[@]}"; do
                 cargo build --workspace --locked -q
                 desktop/build.sh >/dev/null
             }
-            tests/desktop/smoke.sh /w/kde --compositor="$1" | grep -E "^(PASS|SKIP) [a-z]+:"
+            tests/desktop/smoke.sh --compositor="$1" | grep -E "^(PASS|SKIP) [a-z]+:"
         ' _ "$name"; then
         echo "FAIL $name"
         status=1
