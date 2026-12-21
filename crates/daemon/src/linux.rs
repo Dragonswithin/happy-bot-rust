@@ -384,6 +384,7 @@ async fn serve() -> Result<()> {
     {
         eprintln!("Some conversations could not be checked for retention.");
     }
+    desktop::repair_login();
     runtime.write("token", session.token.as_bytes())?;
     runtime.write("daemon.json", &serde_json::to_vec_pretty(&session.state)?)?;
     let session = Arc::new(session);

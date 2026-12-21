@@ -1,4 +1,9 @@
 //! User-session app activation and typed access to this build's Plasma field.
+//! The XDG login entry runs the installed launcher by absolute path
+//! (`~/.local/bin/happy-bot`, the same stable link the user unit runs): systemd's
+//! autostart generator resolves `Exec=` with the manager's default `PATH`, which
+//! lacks `~/.local/bin`, and skips the entry otherwise. `repair_login` rewrites
+//! the earlier bare-name entry at daemon start.
 //! `POST /app/show` with `fix` notes the selection (`selection::capture`)
 //! before the app is woken, because the app may take the focus.
 use super::{
@@ -17,7 +22,8 @@ use std::{
 use tokio::sync::watch;
 
 const APP: &str = "io.github.dragonswithin.happybot.rust";
-const LOGIN: &str = "[Desktop Entry]\nType=Application\nName=Happy Bot\nExec=happy-bot app start\nIcon=io.github.dragonswithin.happybot.rust\nTerminal=false\nX-HappyBotRust=true\n";
+/// The login entry earlier builds wrote, which systemd skipped at login.
+const LEGACY_LOGIN: &str = "[Desktop Entry]\nType=Application\nName=Happy Bot\nExec=happy-bot app start\nIcon=io.github.dragonswithin.happybot.rust\nTerminal=false\nX-HappyBotRust=true\n";
 #[derive(Default, Clone)]
 struct Event {
     count: u64,
@@ -60,24 +66,71 @@ fn autostart() -> PathBuf {
         .join("autostart")
         .join(format!("{APP}.desktop"))
 }
+/// Quotes one `Exec=` argument under the Desktop Entry rules: reserved characters
+/// need double quotes, inside which `"`, `` ` ``, `$` and `\` take a backslash; the
+/// string value then escapes every backslash again, and `%` doubles.
+fn exec_argument(arg: &str) -> Option<String> {
+    if arg.chars().any(char::is_control) {
+        return None;
+    }
+    let reserved = arg.chars().any(|c| " \t\"'\\><~|&;$*?#()`".contains(c));
+    let mut quoted = String::new();
+    for c in arg.chars() {
+        match c {
+            '"' | '`' | '$' if reserved => quoted.push_str(&format!("\\\\{c}")),
+            '\\' if reserved => quoted.push_str("\\\\\\\\"),
+            '%' => quoted.push_str("%%"),
+            _ => quoted.push(c),
+        }
+    }
+    Some(if reserved {
+        format!("\"{quoted}\"")
+    } else {
+        quoted
+    })
+}
+/// This build's login entry, or `None` when the home path cannot be written into one.
+fn login_entry() -> Option<String> {
+    let launcher = platform::home().join(".local/bin/happy-bot");
+    let exec = exec_argument(launcher.to_str()?)?;
+    Some(format!(
+        "[Desktop Entry]\nType=Application\nName=Happy Bot\nExec={exec} app start\nIcon={APP}\nTerminal=false\nX-HappyBotRust=true\n"
+    ))
+}
 fn login(enable: bool) -> Result<()> {
     let entry = autostart();
     if entry.is_symlink() {
         return Err(Fault::denied("The login entry is a link."));
     }
+    let current = login_entry()
+        .ok_or_else(|| Fault::failed("The home folder path cannot start at login."))?;
     let contents = store::bytes(&entry, 65536).map_err(|_| store::storage())?;
-    if contents.as_deref().is_some_and(|v| v != LOGIN.as_bytes()) {
+    if contents
+        .as_deref()
+        .is_some_and(|v| v != current.as_bytes() && v != LEGACY_LOGIN.as_bytes())
+    {
         return Err(Fault::new(
             "conflict",
             "A different login entry already uses this name.",
         ));
     }
     if enable {
-        store::replace(&entry, LOGIN.as_bytes())
+        store::replace(&entry, current.as_bytes())
     } else if contents.is_some() {
         fs::remove_file(entry).map_err(|_| store::storage())
     } else {
         Ok(())
+    }
+}
+/// Rewrites the earlier bare-name login entry so the next login starts the app.
+/// Any other entry, including one the user edited, stays untouched.
+pub(super) fn repair_login() {
+    let entry = autostart();
+    if !entry.is_symlink()
+        && store::bytes(&entry, 65536).is_ok_and(|v| v.as_deref() == Some(LEGACY_LOGIN.as_bytes()))
+        && login(true).is_err()
+    {
+        eprintln!("The Happy Bot login entry could not be updated.");
     }
 }
 fn status() -> Value {
@@ -316,4 +369,22 @@ async fn shortcuts(r: &Input) -> Result {
     Ok(
         json!({"ok":true,"shortcut":items.first().and_then(|v|v["shortcut"].as_str()).unwrap_or_default(),"panel":!items.is_empty()}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exec_argument;
+
+    #[test]
+    fn exec_argument_quotes_reserved_characters_for_desktop_entries() {
+        assert_eq!(
+            exec_argument("/home/user/.local/bin/happy-bot").unwrap(),
+            "/home/user/.local/bin/happy-bot"
+        );
+        assert_eq!(exec_argument("/home/a b/x").unwrap(), "\"/home/a b/x\"");
+        assert_eq!(exec_argument("/h/$a\"b").unwrap(), r#""/h/\\$a\\"b""#);
+        assert_eq!(exec_argument("/h/a\\b c").unwrap(), r#""/h/a\\\\b c""#);
+        assert_eq!(exec_argument("/h/100%").unwrap(), "/h/100%%");
+        assert_eq!(exec_argument("/h/a\nb"), None);
+    }
 }

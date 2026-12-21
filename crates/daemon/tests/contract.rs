@@ -1386,6 +1386,38 @@ fn web_opener_rejects_local_and_credential_urls() {
     assert_eq!(d.get("/web/start")["searches"], json!([]));
 }
 
+const LEGACY_LOGIN: &str = "[Desktop Entry]\nType=Application\nName=Happy Bot\nExec=happy-bot app start\nIcon=io.github.dragonswithin.happybot.rust\nTerminal=false\nX-HappyBotRust=true\n";
+
+#[test]
+fn daemon_start_repairs_only_the_earlier_bare_name_login_entry() {
+    for (before, repaired) in [
+        (LEGACY_LOGIN, true),
+        ("[Desktop Entry]\nExec=happy-bot app start\n", false),
+    ] {
+        let root = make_root();
+        let path = root
+            .path()
+            .join("config/autostart/io.github.dragonswithin.happybot.rust.desktop");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, before).unwrap();
+        let home = root.path().join("home");
+        let mut cmd = command(root.path(), "0");
+        cmd.env("HOME", &home);
+        let d = Daemon::start_command(root, cmd);
+        let after = fs::read_to_string(&path).unwrap();
+        if repaired {
+            let exec = format!(
+                "\nExec={} app start\n",
+                home.join(".local/bin/happy-bot").display()
+            );
+            assert!(after.contains(&exec), "{after}");
+            assert_eq!(d.get("/app")["autostart"], true);
+        } else {
+            assert_eq!(after, before);
+        }
+    }
+}
+
 #[test]
 fn desktop_activation_and_login_entry_preserve_ownership() {
     let d = folder_daemon(1);
@@ -1393,13 +1425,15 @@ fn desktop_activation_and_login_entry_preserve_ownership() {
         .root
         .path()
         .join("config/autostart/io.github.dragonswithin.happybot.rust.desktop");
+    // systemd's autostart generator does not search ~/.local/bin, so the entry
+    // names the installed launcher by absolute path.
+    let exec = format!(
+        "\nExec={} app start\n",
+        d.root.path().join("home/.local/bin/happy-bot").display()
+    );
     assert_eq!(d.get("/app")["autostart"], false);
     d.post("/app", json!({"autostart":true}), 200);
-    assert!(
-        fs::read_to_string(&path)
-            .unwrap()
-            .contains("Exec=happy-bot app start")
-    );
+    assert!(fs::read_to_string(&path).unwrap().contains(&exec));
     d.post("/app", json!({"autostart":false}), 200);
     assert!(!path.exists());
     fs::write(&path, "foreign").unwrap();
