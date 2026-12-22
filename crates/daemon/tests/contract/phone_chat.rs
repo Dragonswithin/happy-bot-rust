@@ -28,10 +28,11 @@ fn send_ask(phone: &FakePhone, id: &str, message: &str) -> Value {
 fn events(turn: &Value) -> String {
     format!("/v1/turns/{}/events", turn["turn"].as_str().unwrap())
 }
-/// Reads the state feed until `ready` holds for a snapshot.
+/// Reads the state feed until `ready` holds for a snapshot. The long beat makes sure
+/// that a change arrives by itself and not with the next heartbeat.
 fn feed_until(phone: &FakePhone, ready: impl Fn(&Value) -> bool) -> Value {
     phone
-        .stream("/v1/feed")
+        .stream("/v1/feed?beat=300")
         .map(|(_, state)| state)
         .find(|state| ready(state))
         .unwrap()

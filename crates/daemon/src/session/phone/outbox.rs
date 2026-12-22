@@ -12,7 +12,7 @@ use super::{Hub, files, lock, store};
 use crate::session::api::{Fault, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 /// Every kind a phone can ask for. The phone has a switch for each.
 pub(in crate::session) const KINDS: [&str; 8] = [
@@ -94,6 +94,12 @@ impl Outbox {
             items.drain(..extra);
         }
         self.waiting.retain(|_, items| !items.is_empty());
+    }
+    fn next_due(&self, phone: &str, now: f64) -> Option<Duration> {
+        let held = self.waiting.get(phone)?.iter().filter(|i| i.due > now);
+        let next = held.map(|i| i.due - now).min_by(f64::total_cmp)?;
+        // Rounding must not wake the reader a moment too early.
+        Some(Duration::from_secs_f64(next) + Duration::from_millis(20))
     }
     fn save(&self) {
         let kept: BTreeMap<_, Vec<_>> = self
@@ -183,6 +189,12 @@ impl Hub {
             .cloned()
             .collect()
     }
+    /// How long until the next item that is held back for this phone becomes due.
+    pub(super) fn next_due(&self, phone: &str) -> Option<Duration> {
+        let mut outbox = lock(&self.outbox);
+        outbox.load();
+        outbox.next_due(phone, files::now())
+    }
     pub(super) fn done(&self, phone: &str, ids: &Value) -> Result<()> {
         let ids: Vec<&str> = ids
             .as_array()
@@ -229,4 +241,35 @@ pub(super) fn view(items: &[Item]) -> Value {
         .iter()
         .map(|i| json!({"id":i.id,"kind":i.kind,"title":i.title,"text":i.text,"at":i.at,"expires":i.expires,"data":i.data}))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_feed_wakes_for_the_next_item_that_is_held_back() {
+        let item = |due: f64| Item {
+            id: String::new(),
+            kind: "approval".into(),
+            title: String::new(),
+            text: String::new(),
+            at: 100.,
+            expires: 500.,
+            due,
+            data: Value::Null,
+            volatile: true,
+            tries: 0,
+            next_try: 0.,
+        };
+        let outbox = Outbox {
+            loaded: true,
+            waiting: [("a".into(), vec![item(100.), item(130.), item(115.)])].into(),
+        };
+        let next = |now| outbox.next_due("a", now).map(|d| d.as_secs());
+        assert_eq!(next(100.), Some(15));
+        assert_eq!(next(115.), Some(15));
+        assert_eq!(next(130.), None);
+        assert_eq!(outbox.next_due("b", 100.), None);
+    }
 }

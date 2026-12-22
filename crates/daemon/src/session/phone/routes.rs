@@ -240,7 +240,7 @@ async fn kept(session: Arc<Session>, phone: store::Phone, call: &Call) -> Result
     let value = match (call.method.as_str(), parts.as_slice()) {
         ("GET", ["status"]) => status(&session, &phone.name, may.names()).await?,
         ("GET", ["search"]) => files(session, call).await?,
-        ("GET", ["feed"]) => return Ok(chat::feed(session, &phone)),
+        ("GET", ["feed"]) => return Ok(chat::feed(session, &phone, call)),
         ("POST", ["unpair"]) => {
             super::remove(&session, &phone.id)?;
             api::ok()

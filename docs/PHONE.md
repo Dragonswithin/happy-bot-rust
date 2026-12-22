@@ -70,7 +70,9 @@ that can do nearly the same. The boundary is in the code:
 | `phone/push.rs` | Encrypted wake-ups through the push service that the phone chose |
 
 `session/turns.rs` is shared: it numbers the events of every running turn, so a
-phone can come back after a lost connection and carry on where it was. A desktop
+phone can come back after a lost connection and carry on where it was. The state
+feed says "still here" every 15 seconds, or as seldom as every five minutes for an
+app that only stays connected, because each line wakes the phone. A desktop
 turn still ends when its reader hangs up. A phone's turn runs to its end.
 
 ## Rules

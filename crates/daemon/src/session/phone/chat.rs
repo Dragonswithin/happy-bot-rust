@@ -234,8 +234,13 @@ pub(super) fn answer(session: &Session, phone: &Phone, id: &str, call: &Call) ->
 }
 
 /// `GET /v1/feed`: the whole current state, sent again whenever it is different.
-pub(super) fn feed(session: Arc<Session>, phone: &Phone) -> Response<Body> {
+///
+/// `beat` is how many seconds of silence the phone accepts. An app that is open keeps
+/// the short default. One that only stays connected asks for a long one, because every
+/// line wakes the phone.
+pub(super) fn feed(session: Arc<Session>, phone: &Phone, call: &Call) -> Response<Body> {
     struct State {
+        silence: Duration,
         session: Arc<Session>,
         pin: super::Pin,
         turns: watch::Receiver<u64>,
@@ -244,6 +249,10 @@ pub(super) fn feed(session: Arc<Session>, phone: &Phone) -> Response<Body> {
         number: u64,
     }
     let state = State {
+        silence: call
+            .arg("beat")
+            .parse()
+            .map_or(HEARTBEAT, |s: u64| Duration::from_secs(s.clamp(15, 300))),
         pin: phone.pin,
         turns: session.turns.changes(),
         phones: session.phones.changes(),
@@ -278,11 +287,14 @@ pub(super) fn feed(session: Arc<Session>, phone: &Phone) -> Response<Body> {
                         b = state.phones.changed() => b,
                     }
                 };
-                match tokio::time::timeout(HEARTBEAT, changed).await {
+                // An item that was held back becomes due without anything changing.
+                let due = state.session.phones.next_due(&phone.id);
+                let wait = due.map_or(state.silence, |due| due.min(state.silence));
+                match tokio::time::timeout(wait, changed).await {
                     // Changes come in groups.
                     Ok(Ok(())) => tokio::time::sleep(Duration::from_millis(60)).await,
                     Ok(Err(_)) => return None,
-                    Err(_) => beat = true,
+                    Err(_) => beat = wait == state.silence,
                 }
             }
         },
