@@ -85,7 +85,7 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
                         .with_file_name(format!("happy-bot{EXE_SUFFIX}"));
                     let mut cmd = Command::new(bin);
                     cmd.args(["app", "start"]);
-                    actions::launch(cmd).await?;
+                    actions::start(cmd).await?;
                 }
             }
             Ok(status())

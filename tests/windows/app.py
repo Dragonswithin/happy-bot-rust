@@ -4,17 +4,20 @@
 
 APP_FOLDER holds `bin`, `libexec` and `share`, with Qt beside the app or on the
 PATH. The script starts the app, presses its shortcut, types, and judges the
-windows on the screen, the clipboard and the login entry. It needs a desktop
-session nobody else is using, because it takes the keyboard and the clipboard.
-Only the standard library is used.
+windows on the screen, the clipboard and the login entry. It also finds and opens
+a document of its own below the user's Documents folder, a program and a settings
+page. It needs a desktop session nobody else is using, because it takes the
+keyboard and the clipboard. Only the standard library is used.
 
 Happy Bot keeps its files in a temporary folder here (`LOCALAPPDATA`), and no
 model is contacted. Two things belong to the real user account: the login entry
 and the light or dark appearance. The script refuses to run where Happy Bot
-starts at login already, and puts both back at the end, also after a failure.
+starts at login already, and puts both back at the end, also after a failure. Its
+document is deleted. Windows keeps an entry for it in its list of recent files.
 
 `--pictures` keeps a picture of the screen for each stage, for a person to look
-at. Prints PASS or FAIL per check and exits with 1 if one failed.
+at. Prints PASS or FAIL per check and exits with 1 if one failed. SKIP names what
+this Windows does not have, such as a search index that is switched off.
 """
 
 import argparse
@@ -30,6 +33,7 @@ import tempfile
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 import winreg
 import zlib
@@ -295,6 +299,79 @@ def search_bar(app, check, scale=1.0):
     return bar
 
 
+def opened(check, name, matches, close=True):
+    """Whether another program's window came to the front. It is closed again."""
+    window = until(lambda: next((w for w in windows() if w.active and not w.kind.startswith("Qt") and matches(w)), None))
+    front = [(w.title, w.kind) for w in windows() if w.active]
+    check(name, bool(window), front)
+    if window and close:
+        user32.PostMessageW(window.handle, 0x10, 0, 0)
+        until(lambda: all(w.handle != window.handle for w in windows()), 5)
+
+
+def enter(text, ready):
+    """Types into a fresh search bar and presses Enter once the daemon knows the answer."""
+    until(lambda: opens("ctrl+alt+space"))
+    write(text)
+    until(ready)
+    time.sleep(1.5)
+    press("enter")
+
+
+def finding(app, check):
+    def files(text):
+        return [hit["location"] for hit in app.ask("GET", "/search?q=" + urllib.parse.quote(text)).get("hits", [])]
+
+    def quick(text):
+        return app.ask("GET", "/quick?q=" + urllib.parse.quote(text)).get("results", [])
+
+    documents = Path.home() / "Documents"
+    documents.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=documents, prefix="Happy Bot check ", ignore_cleanup_errors=True) as folder:
+        word = f"Quokka{os.getpid()}"
+        document, second = Path(folder, f"{word} notes.txt"), Path(folder, "Second.txt")
+        document.write_text("A test file of Happy Bot.", encoding="utf-8")
+        second.write_text(f"It mentions {word}x.", encoding="utf-8")
+        choices = app.ask("POST", "/search/choices", {"role": "file_search"}).get("choices", [])
+        offered = [choice["id"] for choice in choices]
+        check("a search through the folders is offered", "builtin:folders" in offered, offered)
+        used = app.ask("POST", "/search/use", {"role": "file_search", "choice": "builtin:folders"})
+        check("and can be chosen", used.get("ok") is True, used)
+        enter(word, lambda: files(word))
+        opened(check, "Enter opens the found document in front", lambda w: word in w.title)
+        if "builtin:windows" in offered:
+            used = app.ask("POST", "/search/use", {"role": "file_search", "choice": "builtin:windows"})
+            check("Windows Search can be chosen", used.get("ok") is True, used)
+            check("it finds a new document by its name", until(lambda: files(word) == [str(document)], 90), files(word))
+            check("and another by a word in it", until(lambda: files(f"{word}x") == [str(second)], 60), files(f"{word}x"))
+        else:
+            print("SKIP Windows Search does not run here", flush=True)
+
+        app.ask("POST", "/quick/activate", {"action": {"type": "reveal", "target": str(document)}})
+        opened(check, "a document can be shown in its folder", lambda w: Path(folder).name in w.title)
+        if "WINEPREFIX" in os.environ:
+            print("SKIP Wine has no Start menu, no Settings and no usable list of recent files", flush=True)
+            return
+        ctypes.WinDLL("shell32").SHAddToRecentDocs(3, ctypes.c_wchar_p(str(second)))
+
+        def recent():
+            return [row.get("location") for row in app.ask("GET", "/quick/recent").get("results", [])]
+        check("what other programs opened is offered too", until(lambda: str(second) in recent()), recent())
+
+    rows = quick("notepad")
+    check("programs of the Start menu are found", any(row["title"] == "Notepad" for row in rows), rows)
+    enter("notepad", lambda: quick("notepad"))
+    opened(check, "Enter starts the program in front", lambda w: "Notepad" in w.title)
+    until(lambda: opens("ctrl+alt+space"))
+    write("no")
+    time.sleep(3)
+    picture(check.pictures, "programs")
+    press("esc")
+    until(lambda: not shown(BAR))
+    enter("bluetooth", lambda: quick("bluetooth"))
+    opened(check, "a settings page opens in front", lambda w: w.kind == "ApplicationFrameWindow")
+
+
 def scenario(app, check):
     before = {w.handle for w in windows() if w.kind in CONSOLES}
     button = app.start()
@@ -331,6 +408,8 @@ def scenario(app, check):
         user32.PostMessageW(page.handle, 0x10, 0, 0)
         check("closing Settings leaves the app running",
               until(lambda: not shown(SETTINGS)) and app.process.poll() is None and bool(shown(BUTTON)))
+
+    finding(app, check)
 
     app.ask("POST", "/ui", {"changes": {"search_shortcut": "Ctrl+Shift+F9"}})
     check("a changed shortcut works", until(lambda: opens("ctrl+shift+f9"), 20))

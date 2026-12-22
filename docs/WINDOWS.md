@@ -36,7 +36,9 @@ isolation. Linux tests must give the same results after every move.
 | Session folder (`SessionDir`) | open descriptor | open handle that keeps the folder in place, and a lock file |
 | Replacing a file (`disk::replace`) | rename with the old mode and attributes | `ReplaceFileW`, which keeps the access list and the mark of a downloaded file |
 | Inside a folder (`disk::within`) | exact names | names compared without case, as Windows opens them |
-| Opening files (`launch`) | `xdg-open` | none yet. Programs, scripts and names that disguise them are refused already |
+| Opening (`launch`) | `xdg-open`, `gio` | the Windows shell, with the program the user chose. Programs, scripts and names that disguise them are refused |
+| Applications and settings pages (`catalog`) | desktop entries | the list behind the Start menu, and Microsoft's documented settings addresses |
+| File index | Baloo or plocate | Windows Search, or a search through the folders |
 | Known folders | XDG user directories | the folders Windows reports, also when they were moved |
 
 Happy Bot stores everything for a user in `%LOCALAPPDATA%\Happy Bot` (`Settings`, `Data`, `Session`), so that one
@@ -59,6 +61,20 @@ Windows' settings, the app says so and leaves it off.
 `crates/daemon/tests/session.rs` starts the real daemon and runs the same scenarios on both systems: the token,
 private files, one daemon per session, restart after a forced end, a conversation with a model, and private places
 that search and opening refuse in every spelling.
+
+### Search and open
+
+`windows/index.rs` asks Windows Search by name first, then by the words in a document. It keeps only the letters and
+digits of what was typed, so nothing in it can change the query. Where Windows Search is switched off, setup offers the
+search through the folders. Both cover the home folder and known folders that were moved out of it.
+
+Every result passes the checks of `files` before it is shown and again before it is opened. Opening goes to the shell,
+never through a command line. A document of an unknown kind brings up Windows' own choice of programs. The daemon
+works in the background, where Windows would keep a new window behind the others, so the app hands over its right to
+the foreground with each request.
+
+The start page takes documents that other programs opened from Windows' "Recent" folder. It reads only the path in
+each shortcut and follows none, because a path can lead to another computer.
 
 ### App window
 
@@ -91,7 +107,7 @@ Wine's own. A result under Wine is never the evidence for a step.
    test machine is open.
 5. [ ] App window, tray, shortcut with search bar, floating button. They work, and the native GitHub job uses them. The
    run in the test machine is open.
-6. [ ] Search and open.
+6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
 7. [ ] Chat and everyday tools.
 8. [ ] Protected commands and tool programs.
 9. [ ] Installer: per user, without administrator rights, with update, rollback and removal.

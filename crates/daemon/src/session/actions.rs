@@ -37,28 +37,41 @@ struct Activate {
     action: Action,
 }
 
-pub(super) async fn launch(mut cmd: Command) -> Outcome<()> {
+const UNOPENED: Problem = Problem::new(
+    "unavailable",
+    "The desktop application could not open this result.",
+);
+/// Hand something to the Windows shell. Windows may ask the user which program
+/// to use, so an answer that takes longer is not a failure.
+#[cfg(windows)]
+pub(super) async fn launch(item: files::Launch) -> Outcome<()> {
+    let job = tokio::task::spawn_blocking(move || item.start());
+    match timeout(WAIT, job).await {
+        Ok(Ok(Ok(()))) | Err(_) => Ok(()),
+        _ => Err(UNOPENED),
+    }
+}
+#[cfg(target_os = "linux")]
+pub(super) use start as launch;
+/// Start a program that outlives this one.
+pub(super) async fn start(mut cmd: Command) -> Outcome<()> {
     #[cfg(target_os = "linux")]
     if let Ok(token) = super::runner::ACTIVATION.try_with(String::clone)
         && !token.is_empty()
     {
         cmd.env("XDG_ACTIVATION_TOKEN", token);
     }
-    let failed = Problem::new(
-        "unavailable",
-        "The desktop application could not open this result.",
-    );
     detach(&mut cmd);
     let mut child = tokio::process::Command::from(cmd)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| failed)?;
+        .map_err(|_| UNOPENED)?;
     // Report immediate launcher errors. An application may stay open indefinitely.
     if let Ok(result) = timeout(Duration::from_millis(180), child.wait()).await {
         if !result.is_ok_and(|status| status.success()) {
-            return Err(failed);
+            return Err(UNOPENED);
         }
     } else {
         tokio::spawn(async move {
@@ -156,25 +169,9 @@ async fn activate(s: &Session, request: Activate) -> super::api::Result {
         let (_, hit) = bounded(&OPENS, WAIT, move || files::opener(&action.target, None))
             .await
             .map_err(|_| BUSY)??;
-        let uri = url::Url::from_file_path(&hit.location).map_err(|_| INVALID)?;
-        let list = serde_json::to_string(&[uri.as_str()]).map_err(|_| INVALID)?;
-        super::process::text(
-            "gdbus",
-            &[
-                "call",
-                "--session",
-                "--dest",
-                "org.freedesktop.FileManager1",
-                "--object-path",
-                "/org/freedesktop/FileManager1",
-                "--method",
-                "org.freedesktop.FileManager1.ShowItems",
-                &list,
-                "",
-            ],
-        )
-        .await
-        .map_err(|_| Problem::failed("Could not show that item in the file manager."))?;
+        reveal(&hit)
+            .await
+            .map_err(|_| Problem::failed("Could not show that item in the file manager."))?;
     } else if action.kind == ActionType::Open {
         open(
             s,
@@ -192,6 +189,34 @@ async fn activate(s: &Session, request: Activate) -> super::api::Result {
         launch(cmd).await?;
     }
     Ok(json!({"ok":true,"message":"Opened"}))
+}
+/// Show a checked file or folder selected in the file manager.
+#[cfg(windows)]
+async fn reveal(hit: &Hit) -> Outcome<()> {
+    launch(files::revealer(&hit.location)).await
+}
+#[cfg(target_os = "linux")]
+async fn reveal(hit: &Hit) -> Outcome<()> {
+    let uri = url::Url::from_file_path(&hit.location).map_err(|_| INVALID)?;
+    let list = serde_json::to_string(&[uri.as_str()]).map_err(|_| INVALID)?;
+    super::process::text(
+        "gdbus",
+        &[
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.FileManager1",
+            "--object-path",
+            "/org/freedesktop/FileManager1",
+            "--method",
+            "org.freedesktop.FileManager1.ShowItems",
+            &list,
+            "",
+        ],
+    )
+    .await
+    .map_err(|_| UNOPENED)?;
+    Ok(())
 }
 async fn recent(s: &Session) -> Outcome<Vec<Hit>> {
     let saved = s.recent.lock().map_err(|_| BUSY)?.clone();
@@ -420,6 +445,23 @@ fn suggestions(s: &Session, selected: Vec<Hit>) -> Vec<Value> {
             }
             Ok(())
         });
+    }
+    #[cfg(windows)]
+    for (path, used) in platform::recent::documents() {
+        if docs.len() >= 6 {
+            break;
+        }
+        let location = path.to_string_lossy();
+        if used <= cutoff
+            || used <= removed[&*location].as_f64().unwrap_or_default()
+            || path.starts_with(std::env::temp_dir())
+            || docs.iter().any(|v| v["location"] == *location)
+        {
+            continue;
+        }
+        if let Some(hit) = files::hits(vec![Candidate::from(path)], 1).pop() {
+            docs.push(json!(hit));
+        }
     }
     apps.extend(docs);
     apps.extend(settings);

@@ -29,6 +29,7 @@
 #endif
 #ifdef Q_OS_WIN
 #include "shortcut.h"
+#include <windows.h>
 #endif
 
 class Request : public QObject {
@@ -81,7 +82,14 @@ public:
         cancel();
         auto *process = new QProcess(this);
         active = process;
-        const auto operation = QJsonDocument::fromJson(payload.toUtf8()).object().value(QStringLiteral("operation")).toString();
+        const auto input = QJsonDocument::fromJson(payload.toUtf8()).object();
+        const auto operation = input.value(QStringLiteral("operation")).toString();
+#ifdef Q_OS_WIN
+        // The daemon opens files and applications from the background. Only the program
+        // in front may let their windows come forward. This ends with the next input.
+        if (QGuiApplication::focusWindow() && input.value(QStringLiteral("method")) == QStringLiteral("POST"))
+            AllowSetForegroundWindow(ASFW_ANY);
+#endif
         const bool streaming = operation == QStringLiteral("ask");
         if (streaming) {
             terminal = false;

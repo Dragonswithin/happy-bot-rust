@@ -98,6 +98,13 @@ jobs:
       - run: cargo build --workspace --locked
       - name: Put the app together
         run: python desktop/windows/package.py target/debug "${{ runner.temp }}/happy-bot" --cache "${{ runner.temp }}/package"
+      # A server has it switched off. Where it cannot start, the next step says SKIP.
+      - name: Switch Windows Search on
+        continue-on-error: true
+        run: |
+          Set-Service WSearch -StartupType Manual
+          Start-Service WSearch
+          Get-Service WSearch
       - name: Use the app
         run: python tests/windows/app.py "${{ runner.temp }}/happy-bot" --pictures "${{ runner.temp }}/pictures"
       - uses: actions/upload-artifact@v4

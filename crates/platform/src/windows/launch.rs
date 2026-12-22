@@ -1,8 +1,12 @@
 //! Start programs and open files the way Windows does.
 //!
 //! `linux/launch.rs` offers the same functions to the shared `files` module.
-//! Nothing here starts a program: callers get a command to run after their
-//! own checks. Opening files is not written yet and says so.
+//! Callers get a `Launch` to start after their own checks. It goes to the
+//! Windows shell, which opens a document, folder, web address, application or
+//! settings page with the program the user chose for it. No command line is
+//! built. The index of Windows Search is asked inside this process (`index`).
+use super::{com, index};
+use crate::home;
 use happy_bot_core::search::{Backend, Outcome, Problem};
 use std::{
     env,
@@ -10,7 +14,76 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use windows::{Win32::UI::Shell::AssocIsDangerous, core::HSTRING};
+use windows::{
+    Win32::{
+        Foundation::ERROR_NO_ASSOCIATION,
+        System::Com::CoTaskMemFree,
+        UI::{
+            Shell::{
+                AssocIsDangerous, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+                SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteExW,
+            },
+            WindowsAndMessaging::SW_SHOWNORMAL,
+        },
+    },
+    core::{HSTRING, PCWSTR, Result, w},
+};
+
+/// Something that was checked and can be started once.
+#[derive(Debug)]
+pub struct Launch {
+    target: HSTRING,
+    /// Show the item in its folder instead of opening it.
+    select: bool,
+}
+impl Launch {
+    pub(crate) fn open(target: &str) -> Self {
+        Self {
+            target: target.into(),
+            select: false,
+        }
+    }
+    /// Hand it to Windows. This blocks until Windows has found the program,
+    /// and longer while Windows asks the user something.
+    pub fn start(self) -> Result<()> {
+        let _com = com::Apartment::enter();
+        if self.select {
+            return self.show();
+        }
+        let started = self.execute(PCWSTR::null());
+        match started {
+            // Let the user choose, as Explorer does for an unknown kind of file.
+            Err(e) if e.code() == ERROR_NO_ASSOCIATION.to_hresult() => self.execute(w!("openas")),
+            _ => started,
+        }
+    }
+    fn execute(&self, verb: PCWSTR) -> Result<()> {
+        // A program keeps its starting folder in use. It must not be ours,
+        // which an update replaces.
+        let folder = HSTRING::from(home().as_path());
+        let mut request = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: verb,
+            lpFile: PCWSTR(self.target.as_ptr()),
+            lpDirectory: PCWSTR(folder.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        // SAFETY: the structure states its size, and its strings outlive the call.
+        unsafe { ShellExecuteExW(&mut request) }
+    }
+    fn show(&self) -> Result<()> {
+        let mut item = std::ptr::null_mut();
+        // SAFETY: Windows allocates the item, which is freed once.
+        unsafe {
+            SHParseDisplayName(&self.target, None, &mut item, 0, None)?;
+            let shown = SHOpenFolderAndSelectItems(item, None, 0);
+            CoTaskMemFree(Some(item.cast()));
+            shown
+        }
+    }
+}
 
 /// An installed program on `PATH`. Only `.exe` files count: a batch file would
 /// be run by the command shell, which reads its arguments as code.
@@ -112,12 +185,39 @@ const CODE: &[&str] = &[
     "xll",
 ];
 
-pub fn desktop_opener(_: &str) -> Outcome<Command> {
-    Err(Problem::new(
-        "unavailable",
-        "Opening files is not available on Windows yet.",
-    ))
+/// Open a checked local path or web address.
+pub fn desktop_opener(location: &str) -> Outcome<Launch> {
+    let web = ["http://", "https://"].iter().any(|scheme| {
+        location
+            .get(..scheme.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+    });
+    // Windows puts an address between quotes on the browser's command line. No
+    // path can hold a quote, and an address must not end them early.
+    Ok(Launch::open(&if web {
+        location.replace('"', "%22").replace('\\', "%5C")
+    } else {
+        location.to_owned()
+    }))
 }
+/// Show a checked local path selected in its folder.
+pub fn revealer(location: &str) -> Launch {
+    Launch {
+        target: location.into(),
+        select: true,
+    }
+}
+
+pub(crate) use index::{bases, find as system_index};
+/// Whether this file index can be used here.
+pub fn index_ready(backend: Backend) -> bool {
+    match backend {
+        Backend::Folders => true,
+        Backend::Windows => index::ready(),
+        _ => false,
+    }
+}
+/// No index here is a program of its own.
 pub fn index_command(_: Backend, _: &str, _: usize) -> Outcome<Command> {
     Err(Problem::invalid("Unsupported file index."))
 }
@@ -152,6 +252,25 @@ mod tests {
         ] {
             assert!(runs(name), "{name}");
         }
+    }
+
+    #[test]
+    fn an_address_stays_one_argument() {
+        let target = |location| String::from_utf16_lossy(&desktop_opener(location).unwrap().target);
+        assert_eq!(
+            target(r#"https://example.com/a" --flag\"#),
+            "https://example.com/a%22 --flag%5C"
+        );
+        assert_eq!(target(r"C:\Users\me\a.txt"), r"C:\Users\me\a.txt");
+    }
+
+    #[test]
+    fn a_missing_file_is_an_error_and_not_a_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("none.txt");
+        let missing = missing.to_str().unwrap();
+        assert!(Launch::open(missing).start().is_err());
+        assert!(revealer(missing).start().is_err());
     }
 
     #[test]

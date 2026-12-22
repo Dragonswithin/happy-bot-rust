@@ -3,7 +3,11 @@
 //! `windows/catalog.rs` offers the same functions to the shared `quick` module,
 //! which ranks the entries and asks again before a launch. An entry is a
 //! registered application or a registered settings module.
-use super::super::{files::program, quick::Entry, xdg};
+use super::super::{
+    files::{Launch, program},
+    quick::Entry,
+    xdg,
+};
 use super::home;
 use freedesktop_desktop_entry::{self as desktop, DesktopEntry};
 use happy_bot_core::{
@@ -107,7 +111,7 @@ pub(crate) fn catalog() -> Vec<Entry> {
 }
 
 /// The command for an entry that is still in the catalog.
-pub(crate) fn start(action: &Action) -> Outcome<Command> {
+pub(crate) fn start(action: &Action) -> Outcome<Launch> {
     let refused = Problem::invalid("That shortcut is unavailable. Search again.");
     let mut cmd = if action.kind == ActionType::Launch {
         let mut cmd = Command::new(program("gio").ok_or(refused)?);

@@ -39,12 +39,8 @@ pub(in crate::session) async fn run(
     let option = server.args.get(2).map(String::as_str).unwrap_or_default();
     let rows = match kind {
         Kind::Files => {
-            let backend = match option {
-                "kde" => Backend::Baloo,
-                "locate" => Backend::Plocate,
-                "folders" => Backend::Folders,
-                _ => return Err(Fault::invalid("Choose kde, locate or folders.")),
-            };
+            let backend = Backend::index(option)
+                .ok_or_else(|| Fault::invalid("Choose kde, locate, windows or folders."))?;
             find(backend, query, limit).await?
         }
         Kind::Web => web(option, query, limit).await?,
@@ -57,13 +53,7 @@ async fn find(backend: Backend, query: &str, limit: usize) -> Result<Vec<Value>>
     if text.is_empty() {
         return Ok(vec![]);
     }
-    let candidates = if backend == Backend::Folders {
-        bounded(&READS, LIMIT, move || files::folders(&text, limit))
-            .await
-            .map_err(|_| Fault::from(TIMEOUT))?
-    } else {
-        index(backend, text, limit).await?
-    };
+    let candidates = index(backend, text, limit).await?;
     let hits = bounded(&READS, LIMIT, move || files::hits(candidates, limit))
         .await
         .map_err(|_| Fault::from(TIMEOUT))?;

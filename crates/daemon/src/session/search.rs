@@ -59,7 +59,13 @@ fn result(mut message: Value, id: u32) -> Outcome<Value> {
     Ok(message["result"].take())
 }
 
+/// Ask a file index of this computer.
 async fn index(backend: Backend, text: String, limit: usize) -> Outcome<Vec<Candidate>> {
+    if backend.in_process() {
+        return bounded(&READS, LIMIT, move || files::read(backend, &text, limit))
+            .await
+            .map_err(|_| TIMEOUT)?;
+    }
     let failed = Problem::failed(
         "The selected file index is unavailable. Check the program and its database.",
     );
@@ -166,10 +172,9 @@ async fn find(session: &Session, config: &Config, text: String, limit: usize) ->
     let source = Source::files(config)?;
     let limit = source.limit(limit);
     let candidates = match source.backend {
-        Backend::Baloo | Backend::Plocate => index(source.backend, text, limit).await?,
-        Backend::Folders => bounded(&READS, LIMIT, move || files::folders(&text, limit))
-            .await
-            .map_err(|_| TIMEOUT)?,
+        Backend::Baloo | Backend::Plocate | Backend::Windows | Backend::Folders => {
+            index(source.backend, text, limit).await?
+        }
         Backend::Searxng => return Err(Problem::invalid("Choose a file index.")),
         Backend::Http | Backend::Stdio => {
             let params = source.arguments(&text);

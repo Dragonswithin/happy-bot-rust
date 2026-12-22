@@ -26,6 +26,8 @@ WINDOWS_WORDS = {
     "Your browser and Plasma keep their own history.": "Your browser and Windows keep their own history.",
     "Use Kate to edit files": "Use Notepad to edit files",
     "Open Kate and Konsole side by side": "Open my shopping list and the calculator",
+    "No file index was found. Install KDE’s Baloo file search from your software manager if it’s missing, then check again.":
+        "No file index was found. Check that Windows Search is switched on, then check again.",
 }
 NATIVE = 'import "Native" as Kirigami'
 BRIDGE = 'import "HappyBot/Bridge" as Bridge'
@@ -134,6 +136,9 @@ def stage(output, windows=False):
             if path.name == "SettingsWindow.qml":
                 # Qt's list item reads one & as "underline the next letter".
                 source = source.replace("text: modelData.label\n", 'text: modelData.label.replace("&", "&&")\n')
+                # Qt paints each row of a list. The rest of the list gets the same color.
+                source = source.replace("id: navigation\n", "id: navigation\n            Rectangle {"
+                    " parent: navigation; z: -1; anchors.fill: parent; color: navigation.palette.base }\n")
             (output / path.name).write_text(controls(source), encoding="utf-8")
     if windows:
         text = {path: path.read_text(encoding="utf-8") for path in output.glob("*.qml")}
@@ -143,6 +148,11 @@ def stage(output, windows=False):
                 raise ValueError(f"no page says {linux!r} any more")
             text[path] = text[path].replace(linux, own)
             path.write_text(text[path], encoding="utf-8")
+        for name in ("App.qml", "SettingsWindow.qml"):
+            # Windows adds the title bar to this height and does not shrink the window to fit.
+            source = (output / name).read_text(encoding="utf-8")
+            (output / name).write_text(source.replace("Screen.desktopAvailableHeight",
+                "Screen.desktopAvailableHeight - Kirigami.Units.gridUnit * 2"), encoding="utf-8")
         for path in [*(ui / name for name in WINDOWS_SHARED), *WINDOWS.values()]:
             source = floating(path.read_text(encoding="utf-8"))
             (output / path.name).write_text(controls(source), encoding="utf-8")

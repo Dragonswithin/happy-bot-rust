@@ -38,7 +38,10 @@ pub fn runs_code(path: &Path, meta: &Metadata) -> bool {
             .is_some_and(|v| v.eq_ignore_ascii_case("desktop"))
 }
 
-pub fn desktop_opener(location: &str) -> Outcome<Command> {
+/// Something that was checked and can be started once.
+pub type Launch = Command;
+
+pub fn desktop_opener(location: &str) -> Outcome<Launch> {
     let mut cmd = if let Some(path) = program("xdg-open") {
         Command::new(path)
     } else if let Some(path) = program("gio") {
@@ -55,7 +58,24 @@ pub fn desktop_opener(location: &str) -> Outcome<Command> {
     Ok(cmd)
 }
 
-// These are the three index selectors saved by the KDE setup flow.
+/// The folders that belong to the user.
+pub(crate) fn bases() -> Vec<PathBuf> {
+    vec![home()]
+}
+/// No index here is read inside this process.
+pub(crate) fn system_index(_: &str, _: usize) -> Outcome<Vec<PathBuf>> {
+    Err(Problem::invalid("Unsupported file index."))
+}
+/// Whether this file index can be used here.
+pub fn index_ready(backend: Backend) -> bool {
+    match backend {
+        Backend::Folders => true,
+        Backend::Baloo => program("baloosearch6").is_some(),
+        Backend::Plocate => program("plocate").is_some(),
+        _ => false,
+    }
+}
+// These are the index selectors saved by the KDE setup flow.
 pub fn index_command(backend: Backend, text: &str, limit: usize) -> Outcome<Command> {
     let words = text.split_whitespace().take(6);
     let mut cmd = match backend {

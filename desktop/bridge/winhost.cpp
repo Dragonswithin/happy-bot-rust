@@ -8,6 +8,8 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <objbase.h>
+#include <shobjidl.h>
 
 namespace winhost {
 void startSession() {
@@ -53,5 +55,26 @@ QIcon onTaskbar(const QIcon &icon) {
         painted.addPixmap(QPixmap::fromImage(image));
     }
     return painted;
+}
+
+QImage ShellIcons::requestImage(const QString &address, QSize *size, const QSize &wanted) {
+    QImage image;
+    const int side = qBound(16, qMax(wanted.width(), wanted.height()), 256);
+    if (address.startsWith(QStringLiteral("shell:AppsFolder\\"))) {
+        const auto entered = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        IShellItemImageFactory *item = nullptr;
+        if (SUCCEEDED(SHCreateItemFromParsingName(reinterpret_cast<const wchar_t *>(address.utf16()), nullptr,
+                                                  IID_PPV_ARGS(&item)))) {
+            HBITMAP picture = nullptr;
+            if (SUCCEEDED(item->GetImage({side, side}, SIIGBF_ICONONLY, &picture))) {
+                image = QImage::fromHBITMAP(picture);
+                DeleteObject(picture);
+            }
+            item->Release();
+        }
+        if (SUCCEEDED(entered)) CoUninitialize();
+    }
+    if (size) *size = image.size();
+    return image;
 }
 }

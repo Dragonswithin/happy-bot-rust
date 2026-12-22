@@ -115,6 +115,7 @@ int main(int argc, char **argv) {
         && !qEnvironmentVariableIsSet("HAPPY_BOT_PORTABLE");
 #ifdef Q_OS_WIN
     winhost::useIcons(contents);
+    engine.addImageProvider(QStringLiteral("shell"), new winhost::ShellIcons);
 #else
     if (!plasma) {
         // Minimal Wayland sessions may not set an icon theme. Keep an existing
