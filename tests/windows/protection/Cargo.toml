@@ -1,0 +1,19 @@
+# Trial of Windows' own process isolation, separate from the Happy Bot workspace.
+#
+# It decides whether Microsoft Execution Containers (mxc-sdk, MIT) can protect
+# commands and tool programs the way bubblewrap does on Linux. The library stays
+# out of the workspace and its lock file until every check here passes; see
+# docs/WINDOWS.md. MXC_TELEMETRY_COMPONENT_PATH must be set to an empty value for
+# release builds on Windows, or the library reports each run to Microsoft.
+[workspace]
+
+[package]
+name = "happy-bot-protection-trial"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+mxc-sdk = "=1.3.0"
+tempfile = "3"

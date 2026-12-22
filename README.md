@@ -16,7 +16,7 @@ and conversations and can perform approved actions.
 
 Linux desktop development targets **native Wayland only**. Plasma and GNOME come first.
 Sway checks for KDE assumptions. COSMIC and Hyprland have separate tests. The daemon and
-command line work without a display. Windows is a later target.
+command line work without a display. The [Windows port](docs/WINDOWS.md) has begun and is not usable yet.
 
 | Start here | What it covers |
 |---|---|
@@ -25,6 +25,7 @@ command line work without a display. Windows is a later target.
 | [Install and update the preview](docs/INSTALL.md) | User service, panel, checkpoint tests and rollback limits |
 | [Roadmap](docs/ROADMAP.md) | Six stages, priorities and release criteria |
 | [Wayland test plan](docs/WAYLAND.md) | Per-desktop evidence for the window, panel, shortcuts and window control |
+| [Windows port](docs/WINDOWS.md) | Decisions, steps, test machine and protection trial |
 | [Architecture](docs/ARCHITECTURE.md) | Session design, data adoption, interface decision and dependencies |
 | [Original review](docs/REVIEW.md) and [verification](docs/VERIFICATION.md) | Baseline findings and reproduction steps at `4024ce6` |
 | [Rust review follow-up](docs/REVIEW-FOLLOWUP.md) | Changes and regression checks for the 45 findings at `f879c3d` |

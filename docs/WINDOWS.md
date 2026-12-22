@@ -1,0 +1,81 @@
+# Windows port
+
+This page owns the design, the test record and the limits of Happy Bot on Windows. **Nothing
+here is supported yet.** A step counts as done only after it passed in the
+[test machine](#test-machine), and the [capability table](CAPABILITIES.md) changes only then.
+
+## Decisions
+
+Ken decided on 22 December 2026:
+
+- Start the Windows port now. The open Linux items of [stage 6](ROADMAP.md#stage-6-ship-linux-then-expand) stay open.
+- The first version covers the everyday core: app window, setup, chat with the user's own model,
+  finding and opening files and apps, history, reminders, file tools, settings and an installer.
+  Control of windows, volume and displays, voice, photos, pictures and local models follow later.
+  A missing feature says so.
+- A keyboard shortcut opens a search bar above the taskbar. A tray icon and the floating mascot
+  button are the other ways in. Only supported Windows interfaces are used.
+- Commands and add-on tool programs work in the first version, and only inside Windows' own
+  isolation. **Nothing runs unprotected**, and a rule Windows cannot enforce means the command is refused.
+
+Supported will be Windows 11 24H2 or later on x64. Windows 10 is out of support, and the isolation needs 24H2.
+
+## Design
+
+One program for both systems. Shared code leaves the Linux-only module, and `happy-bot-platform`
+supplies small adapters with the same functions on each system: private files, running programs,
+session identity, opening files, application list, file index, notifications, trash, timers and
+isolation. Linux tests must give the same results after every move.
+
+## Steps
+
+1. [ ] Test machine and a native build on GitHub's Windows runner.
+2. [ ] [Protection trial](#protection-trial). Nothing depends on the isolation library before it passes.
+3. [ ] Shared foundation, on Linux, with unchanged behavior.
+4. [ ] Daemon and command line on Windows.
+5. [ ] App window, tray, shortcut with search bar, floating button.
+6. [ ] Search and open.
+7. [ ] Chat and everyday tools.
+8. [ ] Protected commands and tool programs.
+9. [ ] Installer: per user, without administrator rights, with update, rollback and removal.
+
+## Test machine
+
+`tests/windows/vm.sh` installs and runs a Windows 11 trial in QEMU through a libvirt session. It needs
+`qemu`, `libvirt`, `virt-viewer`, `swtpm`, `edk2-ovmf`, `passt` and `xorriso`, 16 GB of free memory
+and up to 100 GB of disk space, or 200 GB on a filesystem without reflinks.
+
+1. Request "Windows 11 Enterprise, 64-bit" from the
+   [Microsoft Evaluation Center](https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise). Its form
+   and licence are the tester's to accept. The trial runs for 90 days.
+2. Run `tests/windows/vm.sh create ISO SHA256` with the checksum Microsoft publishes. Windows installs without questions.
+3. `vm.sh start`, `ssh tester COMMAND`, `copy`, `screenshot`, `stop` and `reset` drive it. The script's header lists the rest.
+
+Tests run as `tester`, a standard user. `setup` is an administrator for maintenance only. The
+machine starts only on request, holds no real account or data, and accepts connections only from
+its own computer. It cannot reach services that listen on that computer's loopback address.
+
+`tests/windows/cross.sh` runs cargo for Windows in a container, so a change can be checked and
+test programs built without leaving Linux.
+
+## Protection trial
+
+Linux runs commands in bubblewrap. The candidate on Windows is
+[Microsoft Execution Containers](https://learn.microsoft.com/en-us/windows/apps/develop/mxc/) (`mxc-sdk`, MIT).
+Version 1.3.0 asks Windows' `processmodel.dll` for a process security environment, puts the program in a job
+object, and has no weaker fallback. `tests/windows/protection` checks it with hostile commands, outside the
+workspace. All of this must hold for a standard user:
+
+- cmd, PowerShell, Git, Python and Node work in the project folder.
+- The private folder stays unreadable, also through links, short names, network paths, copies and backups.
+- Nothing outside the project changes, including login programs in the registry.
+- Without network access nothing is reachable: no address, no name lookup, no service on this computer.
+- Task Scheduler, WMI, the desktop shell and similar services start nothing outside the isolation.
+- Stop ends every child process, and a tool program stays open between turns.
+- An unenforceable rule refuses the command.
+
+**Reporting to Microsoft.** A release build of the library made on Windows includes a signed component
+that reports each run, with no switch at run time. `MXC_TELEMETRY_COMPONENT_PATH` set to an empty value leaves it
+out at build time. Happy Bot ships only without it.
+
+If the library fails, the same checks decide on Windows' AppContainer without it.

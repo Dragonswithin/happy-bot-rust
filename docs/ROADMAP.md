@@ -28,8 +28,9 @@ daemon or a sibling source checkout.
 
 A release must preserve private data, approval choices and rollback. Every reference workflow
 needs a passing test, an explicit capability limit on that desktop, or an agreed change in scope.
-A missing platform feature must leave the rest of the assistant usable. Windows follows Linux
-acceptance. Apple platforms are outside the current target.
+A missing platform feature must leave the rest of the assistant usable. Windows was planned after
+Linux acceptance. Ken chose to start it on 22 December 2026, and the [Windows port](WINDOWS.md)
+runs beside the open Linux items. Apple platforms are outside the current target.
 
 **The KDE interface is the visual reference.** As each screen returns, compare it with the
 matching KDE screen using the same fixture, window size, scale and appearance. Match layout,
@@ -237,9 +238,9 @@ rendering and packaging. Review the distribution terms described in the
   permissions, index results and SQLite sidecars. Keep a working rollback path.
 - [ ] Build a versioned release artifact in a controlled environment. Test the actual artifact
   in each supported session. Publish the tested combinations and feature limitations.
-- [ ] After Linux acceptance, implement Windows paths, startup, discovery, desktop actions,
-  accessibility and native entry points. Run a separate native Windows build, migration and
-  acceptance matrix. The current cross-target check is a compile guard.
+- [ ] Port to Windows 11: paths, startup, discovery, protected commands, native entry points and
+  installer first, then desktop actions and accessibility. Run a separate native Windows build,
+  migration and acceptance matrix. The [Windows port](WINDOWS.md) tracks its steps and evidence.
 
 ## Linux support targets
 
