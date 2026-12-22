@@ -181,6 +181,7 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - tokio-rustls (approved 18 December 2026, already locked through reqwest) encrypts IMAP and SMTP with implicit TLS or STARTTLS on the same AWS-LC provider. Certificates come from the system trust bundle, parsed with rustls' bundled PEM reader, and must name the configured host.
 - roxmltree parses bounded CalDAV and CardDAV XML responses with document types disabled. Accounts use the existing HTTPS client. Server-provided links and redirects must remain on the configured origin.
 - chrono formats local request times, calendar dates and usage periods. sha2 checks attachment and settings snapshots for changes before use.
+- rcgen, hyper-util, h2 (through hyper) and qrcodegen serve phone access. Their reasons are in [PHONE.md](PHONE.md#dependencies). aws-lc-rs, already locked as rustls' provider, checks pairing proofs and a phone's confirmation signatures.
 - axum routes authenticated loopback requests and supports streaming response bodies.
 - tokio drives concurrent HTTP connections, bounded discovery, child process pipes, streaming file writes, deadlines and shutdown.
 - tar and zstd extract checksum-pinned Ollama engine archives into private staging directories. The Linux model installer uses the existing user service manager and a loopback-only engine. The optional accelerated backend is selected from the published builds. No system package installation is performed.

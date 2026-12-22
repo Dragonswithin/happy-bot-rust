@@ -47,6 +47,16 @@ enum Who {
     Stranger,
 }
 
+/// Whether a key may finish a handshake.
+#[derive(Clone, Copy, PartialEq)]
+enum Admission {
+    Yes,
+    /// Not on record. A phone that was paired learns from this that it was removed.
+    Unknown,
+    /// Off, paused or unreadable. Says nothing about the phone, which keeps its pairing.
+    NotNow,
+}
+
 #[derive(Clone, PartialEq)]
 enum Status {
     Off,
@@ -107,14 +117,18 @@ impl Hub {
         Ok(self.identity.get_or_init(|| made))
     }
     /// Asked inside the handshake, and again for open connections after each change.
-    fn admits(&self, pin: &Pin) -> bool {
+    fn admission(&self, pin: &Pin) -> Admission {
         match &*lock(&self.book) {
-            Ok(book) if !book.enabled || book.paused() => return false,
-            Ok(book) if book.phone(pin).is_some() => return true,
-            Err(_) => return false,
+            Ok(book) if !book.enabled || book.paused() => return Admission::NotNow,
+            Ok(book) if book.phone(pin).is_some() => return Admission::Yes,
+            Err(_) => return Admission::NotNow,
             _ => {}
         }
-        lock(&self.pairing).as_ref().is_some_and(|p| p.admits(pin))
+        if lock(&self.pairing).as_ref().is_some_and(|p| p.admits(pin)) {
+            Admission::Yes
+        } else {
+            Admission::Unknown
+        }
     }
     fn who(&self, pin: &Pin) -> Who {
         if let Some(Pairing {

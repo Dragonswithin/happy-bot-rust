@@ -3,7 +3,7 @@
 //! TLS 1.3 with a certificate on both sides. Certificates are self-signed and only
 //! the hash of their public key counts. The private key is `phones/computer.key`,
 //! PKCS #8 in a 0600 file, made on first use. The certificate is made anew at each
-//! start. `Admission` is asked inside the handshake, so an unknown key is refused
+//! start. The hub's `Admission` is asked inside the handshake, so an unknown key is refused
 //! before any request is read. Session tickets are off: a resumed session would
 //! skip that question and outlive the removal of a phone.
 use super::{
@@ -11,6 +11,7 @@ use super::{
         api::{Fault, Result},
         store as files,
     },
+    Admission,
     store::{self, Pin},
 };
 use rcgen::{CertificateParams, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
@@ -32,7 +33,7 @@ use tokio_rustls::{
     },
 };
 
-pub(super) type Admission = dyn Fn(&Pin) -> bool + Send + Sync;
+pub(super) type Asked = dyn Fn(&Pin) -> Admission + Send + Sync;
 
 pub(super) struct Identity {
     key: PrivatePkcs8KeyDer<'static>,
@@ -83,7 +84,7 @@ impl Identity {
             key: PrivatePkcs8KeyDer::from(key.serialized_der().to_vec()),
         })
     }
-    pub fn acceptor(&self, admits: Arc<Admission>) -> Result<TlsAcceptor> {
+    pub fn acceptor(&self, admits: Arc<Asked>) -> Result<TlsAcceptor> {
         let provider = Arc::new(aws_lc_rs::default_provider());
         let build = || -> std::result::Result<ServerConfig, Error> {
             let mut config = ServerConfig::builder_with_provider(provider.clone())
@@ -108,7 +109,7 @@ impl Identity {
 }
 
 struct PhoneKeys {
-    admits: Arc<Admission>,
+    admits: Arc<Asked>,
     provider: Arc<CryptoProvider>,
 }
 impl std::fmt::Debug for PhoneKeys {
@@ -126,13 +127,14 @@ impl ClientCertVerifier for PhoneKeys {
         _intermediates: &[CertificateDer<'_>],
         _now: UnixTime,
     ) -> std::result::Result<ClientCertVerified, Error> {
-        if (self.admits)(&pin_of(end_entity)?) {
-            Ok(ClientCertVerified::assertion())
-        } else {
+        match (self.admits)(&pin_of(end_entity)?) {
+            Admission::Yes => Ok(ClientCertVerified::assertion()),
             // Reaches the phone as the alert `access_denied`: it has been removed.
-            Err(Error::InvalidCertificate(
+            Admission::Unknown => Err(Error::InvalidCertificate(
                 CertificateError::ApplicationVerificationFailure,
-            ))
+            )),
+            // Another alert, so that a phone does not forget its pairing over a pause.
+            Admission::NotNow => Err(Error::General("phone access is not available".into())),
         }
     }
     fn verify_tls12_signature(

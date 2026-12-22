@@ -4,7 +4,7 @@
 //! task that ends by itself when its phone is removed, the switch goes off or the
 //! listener is dropped. A handshake that takes too long, or one too many, costs a
 //! slot and nothing else: the loopback service has its own socket and tasks.
-use super::{Hub, Peer, routes, tls};
+use super::{Admission, Hub, Peer, routes, tls};
 use crate::session::{
     Session,
     api::{Fault, Result},
@@ -59,7 +59,7 @@ pub(super) async fn start(session: Arc<Session>, port: u16) -> Result<Listener> 
     let asked = hub.clone();
     let acceptor = hub
         .identity()?
-        .acceptor(Arc::new(move |pin| asked.admits(pin)))?;
+        .acceptor(Arc::new(move |pin| asked.admission(pin)))?;
     let socket = bind(port).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
             Fault::new(
@@ -150,7 +150,7 @@ where
             _ = &mut connection => return,
             changed = changes.changed() => {
                 // Removed, or the pairing it came for is over: hang up at once.
-                if changed.is_err() || !hub.admits(&pin) {
+                if changed.is_err() || hub.admission(&pin) != Admission::Yes {
                     return;
                 }
             }
