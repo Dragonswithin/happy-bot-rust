@@ -9,6 +9,10 @@ namespace winhost {
 /// Find the client beside this program and have it start the daemon if needed.
 /// Blocks until the daemon answers or the client gives up.
 void startSession();
+/// Quit when `happy-bot quit` asks for it, which Setup does before it replaces the
+/// programs. Also gives the app the identity of its Start menu entry, so that
+/// both share one button on the taskbar.
+void joinDesktop();
 /// The lock that keeps a second app from starting, in Happy Bot's private folder.
 QString lockFile();
 /// Use the packaged Breeze icons.

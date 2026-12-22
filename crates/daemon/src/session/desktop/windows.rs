@@ -13,17 +13,10 @@ use super::super::{
     },
 };
 use serde_json::json;
-use std::{fs::OpenOptions, path::PathBuf};
+use std::path::PathBuf;
 
-/// The app keeps its lock file open for writing, and Windows lets nobody else
-/// do that at the same time. A file left behind by a crash can be opened.
-pub(super) fn running() -> bool {
-    const IN_USE: i32 = 32;
-    OpenOptions::new()
-        .write(true)
-        .open(platform::runtime_root().join("app.lock"))
-        .is_err_and(|e| e.raw_os_error() == Some(IN_USE))
-}
+pub(super) use platform::app::running;
+
 fn app() -> Option<PathBuf> {
     let bin = std::env::current_exe().ok()?;
     let app = bin.parent()?.parent()?.join("libexec/happy-bot-ui.exe");

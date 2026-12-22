@@ -168,36 +168,82 @@ public:
     }
 };
 
-// The installer takes the exclusive side of the same lock as daemon turns.
-// Only the open file description matters. No draft data leaves the UI.
+// The shared side of the lock that daemon turns hold too. The installer takes the
+// exclusive side. Only the open file matters, and closing it gives the lock back.
+#ifdef Q_OS_WIN
+class UpdateLock {
+    Q_DISABLE_COPY(UpdateLock)
+    HANDLE file = INVALID_HANDLE_VALUE;
+    bool held = false;
+public:
+    UpdateLock() = default;
+    ~UpdateLock() { close(); }
+    static QString folder() {
+        const QString local = qEnvironmentVariable("LOCALAPPDATA");
+        return local.isEmpty() ? local : local + QStringLiteral("/Happy Bot");
+    }
+    bool isOpen() const { return file != INVALID_HANDLE_VALUE; }
+    bool open(const QString &path) {
+        // The folder is private to the user, and so is every new file in it. A link is opened itself.
+        file = CreateFileW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(path).utf16()),
+                           GENERIC_READ | FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        return isOpen();
+    }
+    bool take() {
+        // Windows counts repeated locks. The daemon locks the same range: everything.
+        OVERLAPPED start = {};
+        return held = held || LockFileEx(file, LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &start);
+    }
+    void close() {
+        if (isOpen()) CloseHandle(file);
+        file = INVALID_HANDLE_VALUE;
+        held = false;
+    }
+};
+#else
+class UpdateLock {
+    QFile file;
+public:
+    static QString folder() { return qEnvironmentVariable("XDG_RUNTIME_DIR"); }
+    bool isOpen() const { return file.isOpen(); }
+    bool open(const QString &path) {
+        const int fd = ::open(QFile::encodeName(path).constData(),
+                              O_CLOEXEC | O_NOFOLLOW | O_WRONLY | O_CREAT | O_APPEND, 0600);
+        if (fd >= 0 && file.open(fd, QIODevice::Append, QFileDevice::AutoCloseHandle)) return true;
+        if (fd >= 0) ::close(fd);
+        return false;
+    }
+    bool take() { return ::flock(file.handle(), LOCK_SH | LOCK_NB) == 0; }
+    void close() { file.close(); }
+};
+#endif
+
+// Keeps an update away while the UI has unfinished work. No draft data leaves the UI.
 class UpdateGuard : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool needed READ needed WRITE setNeeded NOTIFY neededChanged)
     Q_PROPERTY(bool blocked READ blocked NOTIFY blockedChanged)
-    QFile lock;
+    UpdateLock lock;
     QTimer retry;
     bool requested = false;
 
     void refresh() {
-#ifdef Q_OS_LINUX
         if (!requested && !blocked()) {
             lock.close();
             return;
         }
         if (!lock.isOpen()) {
-            const QString dir = qEnvironmentVariable("XDG_RUNTIME_DIR");
+            const QString dir = UpdateLock::folder();
             if (!QDir::isAbsolutePath(dir))
                 return;
-            const auto path = QFile::encodeName(dir + QStringLiteral("/happy-bot-rust-update.lock"));
-            const int fd = ::open(path.constData(), O_CLOEXEC | O_NOFOLLOW | O_WRONLY | O_CREAT | O_APPEND, 0600);
-            if (fd < 0 || !lock.open(fd, QIODevice::Append, QFileDevice::AutoCloseHandle)) {
-                if (fd >= 0) ::close(fd);
+            if (!lock.open(dir + QStringLiteral("/happy-bot-rust-update.lock"))) {
                 qWarning("Could not open the Happy Bot update lock");
                 return;
             }
         }
         const bool wasBlocked = blocked();
-        if (::flock(lock.handle(), LOCK_SH | LOCK_NB) == 0) {
+        if (lock.take()) {
             retry.stop();
             if (!requested) lock.close();
         } else {
@@ -206,7 +252,6 @@ class UpdateGuard : public QObject {
             retry.start(250);
         }
         if (blocked() != wasBlocked) emit blockedChanged();
-#endif
     }
 public:
     UpdateGuard() { connect(&retry, &QTimer::timeout, this, &UpdateGuard::refresh); }

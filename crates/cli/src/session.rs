@@ -1,16 +1,19 @@
 //! Start and end the session daemon on Windows, which has no user service manager.
 //!
-//! The app and the login entry call `happy-bot start`, and an update calls
-//! `happy-bot stop`. The daemon runs without a console window and outlives its
+//! The app and the login entry call `happy-bot start`. Setup calls `happy-bot
+//! quit` before it replaces or removes the programs (`desktop/windows/setup.iss`).
+//! It ends the app window too, but only while nothing is unfinished: daemon and
+//! app hold the lock of `update_lock_dir` for running work and unsent text.
+//! `happy-bot stop` ends the daemon alone. The daemon runs without a console window and outlives its
 //! caller. Its messages go to `daemon.log` in the private session folder and
 //! are kept until the next start. The daemon itself makes sure that only one
 //! runs, so two starts at the same time are harmless.
 use crate::client::{Client, Result};
-use happy_bot_platform::{SessionDir, disk, process, runtime_root};
+use happy_bot_platform::{SessionDir, app, disk, process, runtime_root, update_lock_dir};
 use serde_json::{Value, json};
 use std::{
     env,
-    fs::{File, OpenOptions},
+    fs::{File, OpenOptions, TryLockError},
     io::ErrorKind,
     process::{Command, Stdio},
     thread::sleep,
@@ -20,6 +23,8 @@ use std::{
 const STARTING: Duration = Duration::from_secs(15);
 /// The daemon gives a conversation that is running 30 seconds to close.
 const ENDING: Duration = Duration::from_secs(40);
+const UNFINISHED: &str = "Happy Bot still has something unfinished. Let it finish its work, send or clear text you \
+                          have typed, and close its search bar.";
 
 fn running(url: Option<&str>) -> Result<Value> {
     Client::discover(url)?.status()
@@ -50,6 +55,34 @@ pub fn start(url: Option<&str>) -> Result<Value> {
             Err(_) => sleep(Duration::from_millis(50)),
         }
     }
+}
+
+/// Ends the app and the daemon together. `app` in the answer says whether the
+/// app ran, so that Setup can start it again.
+pub fn quit(url: Option<&str>) -> Result<Value> {
+    let folder = update_lock_dir().ok_or("Happy Bot's folder is unknown.")?;
+    if !folder.is_dir() {
+        return Ok(json!({"ok": true, "running": false, "app": false}));
+    }
+    // Held until both have ended, so that no new work begins meanwhile.
+    let lock = disk::open_plain(
+        disk::private(OpenOptions::new().create(true).read(true).append(true)),
+        &folder.join("happy-bot-rust-update.lock"),
+    )?;
+    match lock.try_lock() {
+        Err(TryLockError::WouldBlock) => return Err(UNFINISHED.into()),
+        held => held?,
+    }
+    if let Ok(status) = running(url)
+        && status["pending_work"] == true
+    {
+        return Err(UNFINISHED.into());
+    }
+    let window = app::end(ENDING)
+        .map_err(|e| format!("Quit Happy Bot from its icon beside the clock first ({e})."))?;
+    let mut ended = stop(url)?;
+    ended["app"] = window.into();
+    Ok(ended)
 }
 
 /// Returns once the daemon has ended, so that its program can be replaced. It

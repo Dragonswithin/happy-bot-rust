@@ -247,10 +247,11 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
     }
     // An update holds the exclusive lock through restart. In-flight changes
     // must finish first. Streaming turns acquire their own longer-lived lock.
+    // On Windows the holder itself asks the daemon to end.
     let _change = if matches!(req.method().as_str(), "POST" | "PUT")
         && !matches!(
             req.uri().path(),
-            "/ask" | "/chat/viewing" | "/cancel" | "/approve"
+            "/ask" | "/chat/viewing" | "/cancel" | "/approve" | "/session/stop"
         ) {
         match crate::runtime::hold_update() {
             Ok(guard) => guard,
