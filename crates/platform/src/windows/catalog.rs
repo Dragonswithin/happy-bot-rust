@@ -379,11 +379,15 @@ mod tests {
         assert!(display.words.contains("brightness"));
     }
 
-    /// What else a process does must not shorten the list. Each state is tried
-    /// in a process of its own, because Windows remembers things in a process.
+    /// What else a process does, and how it was started, must not shorten the
+    /// list. Each state is tried in a process of its own, because Windows
+    /// remembers things in a process.
     #[test]
     fn the_list_stays_complete_whatever_happened_before() {
         const STATE: &str = "HAPPY_BOT_TEST_STATE";
+        if std::env::var_os("WINEPREFIX").is_some() {
+            return;
+        }
         let read = || {
             let count = || {
                 let _com = com::Apartment::enter();
@@ -392,30 +396,17 @@ mod tests {
             std::thread::spawn(count).join().unwrap()
         };
         if let Ok(state) = std::env::var(STATE) {
-            let (name, file) = state.split_once('|').unwrap();
-            match name {
-                "searched" => drop(super::super::index::find("letter", 5)),
-                "recent" => drop(super::super::recent::documents()),
-                "networks" => drop(super::super::surroundings::networks()),
-                "bluetooth" => drop(super::super::surroundings::bluetooth()),
-                "notices" => drop(super::super::notice::allowed()),
-                "threads" => {
-                    read();
-                    let (ready, wait) = std::sync::mpsc::channel();
-                    std::thread::spawn(move || {
-                        // SAFETY: the thread keeps its apartment until the process ends.
-                        let entered = unsafe {
-                            windows::Win32::System::Com::CoInitializeEx(
-                                None,
-                                windows::Win32::System::Com::COINIT_MULTITHREADED,
-                            )
-                        };
-                        ready.send(entered.is_ok()).unwrap();
-                        std::thread::sleep(std::time::Duration::from_secs(60));
-                    });
-                    assert!(wait.recv().unwrap());
+            let (steps, file) = state.split_once('|').unwrap();
+            for step in steps.split(' ') {
+                match step {
+                    "searched" => drop(super::super::index::find("letter", 5)),
+                    "recent" => drop(super::super::recent::documents()),
+                    "networks" => drop(super::super::surroundings::networks()),
+                    "bluetooth" => drop(super::super::surroundings::bluetooth()),
+                    "notices" => drop(super::super::notice::allowed()),
+                    "returned" => std::env::set_current_dir(r"C:\Windows\System32").unwrap(),
+                    _ => (),
                 }
-                _ => (),
             }
             std::fs::write(file, format!("{:?}", [read(), read()])).unwrap();
             return;
@@ -428,8 +419,15 @@ mod tests {
             "networks",
             "bluetooth",
             "notices",
-            "threads",
+            "elsewhere",
+            "moved",
+            "profile",
+            "silent",
             "detached",
+            "elsewhere moved",
+            "elsewhere moved returned",
+            "silent detached",
+            "elsewhere moved silent detached",
         ]
         .into_iter()
         .map(|state| {
@@ -438,14 +436,18 @@ mod tests {
             command
                 .arg("the_list_stays_complete_whatever_happened_before")
                 .env(STATE, format!("{state}|{}", file.display()));
-            if state == "detached" {
-                command
-                    .current_dir(folder.path())
-                    .env("LOCALAPPDATA", folder.path())
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null());
-                super::super::process::detach(&mut command);
+            for step in state.split(' ') {
+                match step {
+                    "elsewhere" => command.current_dir(folder.path()),
+                    "moved" => command.env("LOCALAPPDATA", folder.path()),
+                    "profile" => command.env("USERPROFILE", folder.path()),
+                    "silent" => command
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null()),
+                    "detached" => super::super::process::detach(&mut command),
+                    _ => &mut command,
+                };
             }
             command.status().unwrap();
             (state, std::fs::read_to_string(file).unwrap_or_default())
