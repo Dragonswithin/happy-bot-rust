@@ -10,6 +10,7 @@
 //! All calls are short system calls on the caller's thread and keep no state.
 use std::{
     ffi::c_void,
+    fmt,
     fs::{File, OpenOptions},
     io,
     mem::size_of,
@@ -18,12 +19,13 @@ use std::{
         fs::{FileExt, OpenOptionsExt},
         io::AsRawHandle,
     },
-    path::Path,
+    path::{Component, Path, PathBuf, Prefix},
     ptr,
 };
 use windows::{
     Win32::{
         Foundation::{GENERIC_READ, HANDLE, HLOCAL, LocalFree},
+        Globalization::{CSTR_EQUAL, CompareStringOrdinal},
         Security::{
             ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, Authorization::*, DACL_SECURITY_INFORMATION,
             EqualSid, GetAce, IsWellKnownSid, OWNER_SECURITY_INFORMATION,
@@ -281,6 +283,38 @@ pub fn open_plain(options: &OpenOptions, path: &Path) -> io::Result<File> {
     Ok(complete)
 }
 
+/// The path without links, in the case and long form the disk has. Windows
+/// answers in a form few programs accept, so an ordinary path loses its prefix.
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    let real = path.canonicalize()?;
+    let plain = real
+        .to_str()
+        .and_then(|s| s.strip_prefix(r"\\?\"))
+        .map(PathBuf::from)
+        .filter(|p| happy_bot_core::paths::is_local(p));
+    Ok(plain.unwrap_or(real))
+}
+/// Whether `path` is `root` or lies below it, by the names alone. As on the
+/// disk, upper and lower case are the same.
+pub fn within(path: &Path, root: &Path) -> bool {
+    let same = |a: Component, b: Component| match (a, b) {
+        (Component::Prefix(a), Component::Prefix(b)) => match (a.kind(), b.kind()) {
+            (
+                Prefix::Disk(a) | Prefix::VerbatimDisk(a),
+                Prefix::Disk(b) | Prefix::VerbatimDisk(b),
+            ) => a.eq_ignore_ascii_case(&b),
+            (a, b) => a == b,
+        },
+        _ => {
+            let text = |c: Component| c.as_os_str().encode_wide().collect::<Vec<_>>();
+            // SAFETY: both strings carry their length and outlive the call.
+            unsafe { CompareStringOrdinal(&text(a), &text(b), true) == CSTR_EQUAL }
+        }
+    };
+    let mut parts = path.components();
+    root.components()
+        .all(|r| parts.next().is_some_and(|p| same(p, r)))
+}
 /// Rename within one volume. An existing target is an error, never replaced.
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     let (from, to) = (wide(from), wide(to));
@@ -290,6 +324,30 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
             PCWSTR(from.as_ptr()),
             PCWSTR(to.as_ptr()),
             MOVEFILE_WRITE_THROUGH,
+        )?;
+    }
+    Ok(())
+}
+/// Give the finished file `new` the access that `old` has. Call `replace` next,
+/// which does this on Windows.
+pub fn keep_access(_: &Path, _: &File) -> io::Result<()> {
+    Ok(())
+}
+/// Put the closed file `new` in the place of `old`, on the same volume. The
+/// access list, the creation time and the mark of a downloaded file stay.
+pub fn replace(new: &Path, old: &Path) -> io::Result<()> {
+    let (new, old) = (wide(new), wide(old));
+    // SAFETY: both paths end with a zero.
+    unsafe {
+        // Temporary files carry an attribute that keeps them out of backups.
+        SetFileAttributesW(PCWSTR(new.as_ptr()), FILE_ATTRIBUTE_NORMAL)?;
+        ReplaceFileW(
+            PCWSTR(old.as_ptr()),
+            PCWSTR(new.as_ptr()),
+            None,
+            REPLACE_FILE_FLAGS(0),
+            None,
+            None,
         )?;
     }
     Ok(())
@@ -345,4 +403,62 @@ pub(super) fn pin(path: &Path) -> io::Result<File> {
         return Err(io::Error::other("not an ordinary folder"));
     }
     Ok(folder)
+}
+
+/// What is at a path, without following a link: which entry, and unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    volume: u64,
+    file: u128,
+    kind: u32,
+    size: u64,
+    modified: i128,
+}
+impl Identity {
+    /// Neither a folder nor a link.
+    pub fn is_file(&self) -> bool {
+        self.kind & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT).0 == 0
+    }
+}
+/// An identity and the last change of any kind, to notice every write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp(Identity, i128);
+impl Stamp {
+    pub fn is_file(&self) -> bool {
+        self.0.is_file()
+    }
+}
+/// The document index stores this text, so its form must not change.
+impl fmt::Display for Stamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(i, changed) = self;
+        let Identity {
+            volume,
+            file,
+            size,
+            modified,
+            ..
+        } = i;
+        write!(f, "{volume}:{file}:{size}:{modified}:{changed}")
+    }
+}
+pub fn stamp(path: &Path) -> Option<Stamp> {
+    stamp_of(&look(path).ok()?)
+}
+/// The stamp of an open file, whatever its name means by now.
+pub fn stamp_of(file: &File) -> Option<Stamp> {
+    let id: FILE_ID_INFO = information(file, FileIdInfo).ok()?;
+    let basic: FILE_BASIC_INFO = information(file, FileBasicInfo).ok()?;
+    let standard: FILE_STANDARD_INFO = information(file, FileStandardInfo).ok()?;
+    let identity = Identity {
+        volume: id.VolumeSerialNumber,
+        file: u128::from_le_bytes(id.FileId.Identifier),
+        kind: basic.FileAttributes,
+        size: standard.EndOfFile as u64,
+        modified: basic.LastWriteTime.into(),
+    };
+    Some(Stamp(identity, basic.ChangeTime.into()))
+}
+pub fn identity(path: &Path) -> Option<Identity> {
+    stamp(path).map(|s| s.0)
 }

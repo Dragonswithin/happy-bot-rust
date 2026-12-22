@@ -1,32 +1,32 @@
-//! Platform-specific checks for local search. Recheck the target at activation
-//! and pass one absolute argument to the desktop opener.
-use super::{data_root, home, runtime_root, settings_dir};
-use happy_bot_core::search::{Backend, Candidate, Hit, Kind, Outcome, Problem};
+//! Checks for local search results. Recheck the target at activation and pass
+//! one absolute argument to the desktop opener.
+//!
+//! `launch` answers for each system which files would run code when opened and
+//! how a file is opened. A location is always an ordinary local path
+//! (`happy_bot_core::paths`), checked before anything touches it.
+pub use super::launch::{desktop_opener, index_command, program, runs_code, system_view};
+use super::{
+    data_root,
+    disk::{self, canonicalize},
+    home, runtime_root, settings_dir,
+};
+use happy_bot_core::{
+    paths::is_local,
+    search::{Backend, Candidate, Hit, Kind, Outcome, Problem},
+};
 use std::{
     collections::{HashSet, VecDeque},
-    env,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
     time::{Duration, Instant},
 };
-
-pub fn program(name: &str) -> Option<PathBuf> {
-    env::split_paths(&env::var_os("PATH")?)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name))
-        .find(|file| {
-            file.metadata()
-                .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
-        })
-}
 
 pub fn private_roots() -> Vec<PathBuf> {
     let mut roots = vec![settings_dir(), data_root(), runtime_root()];
     roots.extend(
         roots
             .iter()
-            .filter_map(|p| p.canonicalize().ok())
+            .filter_map(|p| canonicalize(p).ok())
             .collect::<Vec<_>>(),
     );
     roots.extend(super::locations::relocated());
@@ -36,60 +36,47 @@ pub fn private_roots() -> Vec<PathBuf> {
 }
 
 fn hidden(path: &Path, roots: &[PathBuf]) -> bool {
-    ["/proc", "/sys", "/dev"]
-        .into_iter()
-        .any(|p| path.starts_with(p))
-        || roots.iter().any(|root| path.starts_with(root))
+    system_view(path) || roots.iter().any(|root| disk::within(path, root))
 }
 
 /// Whether `path`, as written or resolved, lies in a private Happy Bot store
 /// or a kernel view of other processes' files.
 pub fn protected(path: &Path) -> bool {
     let roots = private_roots();
-    hidden(path, &roots) || path.canonicalize().is_ok_and(|p| hidden(&p, &roots))
+    hidden(path, &roots) || canonicalize(path).is_ok_and(|p| hidden(&p, &roots))
+}
+
+/// Whether an ordinary file has more names, so its path does not say which
+/// file it is. A hard link could lead into a private store.
+pub fn aliased(path: &Path) -> bool {
+    path.is_file() && !disk::facts_at(path).is_ok_and(|f| f.links == 1)
 }
 
 fn valid_location(path: &Path, roots: &[PathBuf]) -> Outcome<(PathBuf, Kind, String)> {
     let invalid = Problem::invalid("Choose an accessible local file or folder.");
-    if !path.is_absolute()
-        || hidden(path, roots)
-        || path
-            .to_str()
-            .is_none_or(|v| v.starts_with("//") || v.chars().any(char::is_control))
-    {
+    if !is_local(path) || path.to_str().is_none_or(|v| v.starts_with("//")) || hidden(path, roots) {
         return Err(invalid);
     }
-    let resolved = path
-        .canonicalize()
+    let resolved = canonicalize(path)
         .map_err(|_| Problem::invalid("That file or folder is no longer available."))?;
-    if hidden(&resolved, roots)
-        || resolved
-            .to_str()
-            .is_none_or(|s| s.chars().any(char::is_control))
-    {
+    if hidden(&resolved, roots) || !is_local(&resolved) {
         return Err(invalid);
     }
     let meta = resolved.metadata().map_err(|_| invalid)?;
+    let facts = disk::facts_at(&resolved).map_err(|_| invalid)?;
     let kind = if meta.is_dir() {
         Kind::Folder
     } else {
         // A hard link to a private file would not be detected by canonicalizing.
-        // Desktop entries go through the registered application path, never here.
-        if !meta.is_file()
-            || meta.nlink() != 1
-            || meta.mode() & 0o111 != 0
-            || resolved
-                .extension()
-                .is_some_and(|v| v.eq_ignore_ascii_case("desktop"))
-        {
+        if !meta.is_file() || facts.links != 1 || runs_code(&resolved, &meta) {
             return Err(invalid);
         }
         Kind::File
     };
     let id = format!(
         "file:{:x}:{:x}:{}",
-        meta.dev(),
-        meta.ino(),
+        facts.volume,
+        facts.file,
         resolved.display()
     );
     Ok((resolved, kind, id))
@@ -139,65 +126,11 @@ pub fn opener(location: &str, selected: Option<&str>) -> Outcome<(Command, Hit)>
     Ok((desktop_opener(&hit.location)?, hit))
 }
 
-pub fn desktop_opener(location: &str) -> Outcome<Command> {
-    let mut cmd = if let Some(path) = program("xdg-open") {
-        Command::new(path)
-    } else if let Some(path) = program("gio") {
-        let mut c = Command::new(path);
-        c.arg("open");
-        c
-    } else {
-        return Err(Problem::new(
-            "unavailable",
-            "Install xdg-open or GIO to open files.",
-        ));
-    };
-    cmd.arg(location);
-    Ok(cmd)
-}
-
 pub fn web_opener(location: &str) -> Outcome<Command> {
     if location.len() > 8192 || happy_bot_core::site_identity(location).is_none() {
         return Err(Problem::invalid("Choose an HTTP or HTTPS web address."));
     }
     desktop_opener(location)
-}
-
-// These are the three index selectors saved by the KDE setup flow.
-pub fn index_command(backend: Backend, text: &str, limit: usize) -> Outcome<Command> {
-    let words = text.split_whitespace().take(6);
-    let mut cmd = match backend {
-        Backend::Baloo => {
-            let exe = program("baloosearch6").ok_or(Problem::new(
-                "unavailable",
-                "Baloo search is not installed.",
-            ))?;
-            let mut c = Command::new(exe);
-            c.arg("-l")
-                .arg((limit * 4).to_string())
-                .arg("-d")
-                .arg(home());
-            c
-        }
-        Backend::Plocate => {
-            let exe = program("plocate")
-                .ok_or(Problem::new("unavailable", "plocate is not installed."))?;
-            let mut c = Command::new(exe);
-            if let Some(db) = env::var_os("HAPPY_BOT_PLOCATE_DB") {
-                if !Path::new(&db).is_absolute() {
-                    return Err(Problem::invalid(
-                        "Choose an absolute plocate database path.",
-                    ));
-                }
-                c.arg("-d").arg(db);
-            }
-            c.args(["-i", "-b", "-0", "-l", "2000"]);
-            c
-        }
-        _ => return Err(Problem::invalid("Unsupported file index.")),
-    };
-    cmd.arg("--").args(words);
-    Ok(cmd)
 }
 
 fn visible(path: &Path, base: &Path) -> bool {
@@ -206,6 +139,8 @@ fn visible(path: &Path, base: &Path) -> bool {
             && relative.components().all(|v| {
                 v.as_os_str().to_str().is_some_and(|s| {
                     !s.starts_with('.')
+                        // Windows hides it by an attribute instead of a dot.
+                        && !(cfg!(windows) && s.eq_ignore_ascii_case("AppData"))
                         && !matches!(
                             s,
                             "node_modules"

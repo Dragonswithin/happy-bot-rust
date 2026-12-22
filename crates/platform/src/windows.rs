@@ -1,7 +1,7 @@
 //! Windows adapter for the session daemon and command line.
 //!
-//! `disk`, `process` and `session` offer the same functions as their Linux
-//! counterparts. The user is identified by the security identifier (SID) of
+//! `disk`, `process`, `session`, `launch` and `catalog` offer the same functions
+//! as their Linux counterparts. The user is identified by the security identifier (SID) of
 //! this process. Desktop integrations are not written yet, so `Native` reports
 //! every capability as unavailable. Everything Happy Bot stores lies below one
 //! folder, `%LOCALAPPDATA%\Happy Bot`, so one rule can keep programs out.
@@ -12,10 +12,20 @@ use ::windows::Win32::{
         GetLengthSid, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, PSID,
         TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
-    System::Threading::{GetCurrentProcess, OpenProcessToken},
+    System::{
+        Com::CoTaskMemFree,
+        SystemInformation::GetLocalTime,
+        Threading::{GetCurrentProcess, OpenProcessToken},
+    },
+    UI::Shell::{
+        FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music,
+        FOLDERID_Pictures, FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+    },
 };
-use std::{io, mem::size_of, sync::OnceLock};
+use std::{mem::size_of, sync::OnceLock};
+pub(crate) mod catalog;
 pub mod disk;
+pub(crate) mod launch;
 pub mod process;
 mod session;
 pub use session::SessionDir;
@@ -98,10 +108,42 @@ impl DesktopPlatform for Native {
     fn installed_backend(&self, _: Capability) -> Option<&'static str> {
         None
     }
-    fn folders(&self, _: &BTreeMap<String, String>) -> BTreeMap<String, String> {
-        BTreeMap::new()
+    fn folders(&self, overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        [
+            ("Desktop", FOLDERID_Desktop),
+            ("Documents", FOLDERID_Documents),
+            ("Downloads", FOLDERID_Downloads),
+            ("Pictures", FOLDERID_Pictures),
+            ("Music", FOLDERID_Music),
+            ("Videos", FOLDERID_Videos),
+        ]
+        .into_iter()
+        .map(|(name, id)| {
+            let path = overrides.get(name).cloned().unwrap_or_else(|| {
+                // SAFETY: Windows allocates the string, which is copied and freed once.
+                let known = unsafe {
+                    SHGetKnownFolderPath(&id, KF_FLAG_DEFAULT, None)
+                        .ok()
+                        .and_then(|path| {
+                            let text = path.to_string().ok();
+                            CoTaskMemFree(Some(path.0.cast()));
+                            text
+                        })
+                };
+                known.unwrap_or_else(|| home().join(name).display().to_string())
+            });
+            (name.into(), path)
+        })
+        .collect()
     }
     fn terminals(&self) -> Vec<&'static str> {
         Vec::new()
     }
+}
+
+/// The calendar month here and now, as `2026-12`.
+pub fn local_month() -> Option<String> {
+    // SAFETY: the call takes no arguments and cannot fail.
+    let now = unsafe { GetLocalTime() };
+    Some(format!("{:04}-{:02}", now.wYear, now.wMonth))
 }

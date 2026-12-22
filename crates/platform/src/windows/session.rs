@@ -72,6 +72,8 @@ impl SessionDir {
     pub fn create(&self, name: &str) -> io::Result<File> {
         OpenOptions::new()
             .create_new(true)
+            // The library asks for this before it uses the exact rights.
+            .write(true)
             .access_mode((READ_CONTROL | FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES).0)
             .open(self.path.join(name))
     }

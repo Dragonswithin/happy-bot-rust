@@ -6,9 +6,10 @@
 //! no desktop integration yet and reports those capabilities as unavailable. The path
 //! helpers resolve each caller's environment and select the accounting storage anchor when
 //! configured. These reads neither start a service nor migrate a storage location.
+use happy_bot_core::{MonthlyCosts, read_regular};
 use std::collections::BTreeMap;
 use std::{
-    env,
+    env, io,
     path::{Path, PathBuf},
 };
 
@@ -47,8 +48,11 @@ fn port_for_uid(id: u32) -> u16 {
 
 mod discovery;
 pub use discovery::*;
+pub mod files;
 #[cfg(target_os = "linux")]
 mod linux;
+pub mod locations;
+pub mod quick;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 #[cfg(target_os = "windows")]
@@ -56,8 +60,8 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub use self::windows::*;
 
-pub fn accounting_path() -> std::io::Result<PathBuf> {
-    use std::{fs, io};
+pub fn accounting_path() -> io::Result<PathBuf> {
+    use std::fs;
     let base = data_root();
     let original = base.join("spend.json");
     let anchor = base.join(".feature-files/accounting");
@@ -70,4 +74,17 @@ pub fn accounting_path() -> std::io::Result<PathBuf> {
         }
     }
     Ok(original)
+}
+/// This month's usage ledger. A ledger that cannot be read is unavailable, not empty.
+pub fn monthly_costs() -> MonthlyCosts {
+    let (Some(month), Ok(path)) = (local_month(), accounting_path()) else {
+        return MonthlyCosts::unavailable();
+    };
+    match read_regular(&path, 16 * 1024 * 1024) {
+        Ok(bytes) => MonthlyCosts::read(&bytes, &month),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
+            MonthlyCosts::empty()
+        }
+        Err(_) => MonthlyCosts::unavailable(),
+    }
 }

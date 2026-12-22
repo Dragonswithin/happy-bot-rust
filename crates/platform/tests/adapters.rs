@@ -21,7 +21,7 @@ use std::{
 fn place() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     // The system's temporary folder may be reached through a link.
-    let path = dir.path().canonicalize().unwrap().join("private");
+    let path = disk::canonicalize(dir.path()).unwrap().join("private");
     disk::private_dir(&path).unwrap();
     (dir, path)
 }
@@ -258,4 +258,64 @@ fn a_released_tree_leaves_what_it_started() {
     fs::remove_file(path.join("beat")).unwrap();
     fs::create_dir(path.join("beat")).unwrap();
     assert!(!beating(&path));
+}
+
+#[test]
+fn a_replaced_file_keeps_who_may_use_it() {
+    let (_dir, place) = place();
+    let (old, new) = (place.join("letter"), place.join("draft"));
+    new_file(&old).write_all(b"before").unwrap();
+    share(&old, false);
+    let shared = disk::facts_at(&old).unwrap();
+    assert!(!shared.private && shared.guarded);
+    let mut draft = new_file(&new);
+    draft.write_all(b"after").unwrap();
+    disk::keep_access(&old, &draft).unwrap();
+    drop(draft);
+    disk::replace(&new, &old).unwrap();
+    let now = disk::facts_at(&old).unwrap();
+    assert_eq!(fs::read(&old).unwrap(), b"after");
+    assert_eq!((now.private, now.guarded), (false, true));
+    assert!(!new.exists());
+}
+
+#[test]
+fn a_stamp_notices_every_write() {
+    let (_dir, place) = place();
+    let path = place.join("notes");
+    let mut file = new_file(&path);
+    file.write_all(b"one").unwrap();
+    file.sync_all().unwrap();
+    let before = disk::stamp(&path).unwrap();
+    assert!(before.is_file());
+    assert_eq!(disk::stamp_of(&file), Some(before));
+    assert_eq!(disk::stamp(&path).unwrap().to_string(), before.to_string());
+    sleep(Duration::from_millis(30));
+    file.write_all(b"two").unwrap();
+    file.sync_all().unwrap();
+    assert_ne!(disk::stamp(&path), Some(before));
+    assert!(!disk::stamp(&place).unwrap().is_file());
+    assert!(disk::stamp(&place.join("missing")).is_none());
+}
+
+#[test]
+fn a_folder_holds_what_the_disk_says() {
+    let (_dir, place) = place();
+    let inside = place.join("a").join("b");
+    assert!(disk::within(&inside, &place) && disk::within(&place, &place));
+    assert!(!disk::within(&place, &inside));
+    let sibling = place.with_file_name("private-too");
+    assert!(!disk::within(&sibling, &place));
+    // Windows opens the same folder whatever the case, Linux another one.
+    let shouted = PathBuf::from(inside.to_str().unwrap().to_uppercase());
+    assert_eq!(disk::within(&shouted, &place), cfg!(windows));
+    #[cfg(windows)]
+    {
+        let long = PathBuf::from(format!(r"\\?\{}", inside.display()));
+        assert!(disk::within(&long, &place));
+        assert!(disk::within(
+            Path::new(r"C:\ÄPFEL\x"),
+            Path::new(r"c:\äpfel")
+        ));
+    }
 }

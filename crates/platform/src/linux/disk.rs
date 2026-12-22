@@ -8,10 +8,11 @@
 //! All calls are short system calls on the caller's thread and keep no state.
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
+    fmt,
     fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions},
     io,
     os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// What a file or folder is, apart from its content.
@@ -84,9 +85,26 @@ pub fn open_plain(options: &OpenOptions, path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// The path without links, as `Path::canonicalize` gives it.
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    path.canonicalize()
+}
+/// Whether `path` is `root` or lies below it, by the names alone.
+pub fn within(path: &Path, root: &Path) -> bool {
+    path.starts_with(root)
+}
 /// Rename within one volume. An existing target is an error, never replaced.
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(io::Error::from)
+}
+/// Give the finished file `new` the access that `old` has. Call `replace` next.
+pub fn keep_access(old: &Path, new: &File) -> io::Result<()> {
+    let mode = old.symlink_metadata()?.mode() & 0o777;
+    new.set_permissions(Permissions::from_mode(mode))
+}
+/// Put the closed file `new` in the place of `old`, on the same volume.
+pub fn replace(new: &Path, old: &Path) -> io::Result<()> {
+    fs::rename(new, old)
 }
 /// Make a finished rename or creation in `dir` survive a power loss.
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
@@ -108,4 +126,65 @@ pub fn space(path: &Path) -> io::Result<Space> {
         free: v.f_bavail.saturating_mul(v.f_frsize),
         total: v.f_blocks.saturating_mul(v.f_frsize),
     })
+}
+
+/// What is at a path, without following a link: which entry, and unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    volume: u64,
+    file: u128,
+    kind: u32,
+    size: u64,
+    modified: i128,
+}
+impl Identity {
+    pub fn is_file(&self) -> bool {
+        self.kind & 0o170000 == 0o100000
+    }
+}
+/// An identity and the last change of any kind, to notice every write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp(Identity, i128);
+impl Stamp {
+    pub fn is_file(&self) -> bool {
+        self.0.is_file()
+    }
+}
+const SECOND: i128 = 1_000_000_000;
+fn moment(seconds: i64, nanoseconds: i64) -> i128 {
+    i128::from(seconds) * SECOND + i128::from(nanoseconds)
+}
+impl From<Metadata> for Stamp {
+    fn from(m: Metadata) -> Self {
+        let identity = Identity {
+            volume: m.dev(),
+            file: m.ino().into(),
+            kind: m.mode(),
+            size: m.size(),
+            modified: moment(m.mtime(), m.mtime_nsec()),
+        };
+        Self(identity, moment(m.ctime(), m.ctime_nsec()))
+    }
+}
+/// The document index stores this text, so its form must not change.
+impl fmt::Display for Stamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(i, changed) = self;
+        write!(f, "{}:{}:{}", i.volume, i.file, i.size)?;
+        for time in [i.modified, *changed] {
+            let (seconds, rest) = (time.div_euclid(SECOND), time.rem_euclid(SECOND));
+            write!(f, ":{seconds}:{rest}")?;
+        }
+        Ok(())
+    }
+}
+pub fn stamp(path: &Path) -> Option<Stamp> {
+    path.symlink_metadata().ok().map(Stamp::from)
+}
+/// The stamp of an open file, whatever its name means by now.
+pub fn stamp_of(file: &File) -> Option<Stamp> {
+    file.metadata().ok().map(Stamp::from)
+}
+pub fn identity(path: &Path) -> Option<Identity> {
+    stamp(path).map(|s| s.0)
 }

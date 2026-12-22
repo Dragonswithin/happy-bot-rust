@@ -1,4 +1,4 @@
-//! Stable XDG paths of the feature stores a user may relocate.
+//! Stable paths of the feature stores a user may relocate.
 //!
 //! `DIRECTORIES` and `FILES` list each relocatable kind's anchors, relative to
 //! the data root, exactly as the reference `feature_locations.py` names them.
@@ -10,11 +10,10 @@
 //! its kind and points at an existing private directory owned by the user.
 //! Relocated targets join `files::private_roots`, so search, attachments and
 //! file tools never expose them.
-use super::{data_root, settings_dir, uid};
+use super::{data_root, disk, settings_dir, uid};
 use serde_json::Value;
 use std::{
     fs,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -118,10 +117,9 @@ pub fn valid_link(kind: &str, alias: &Path) -> bool {
 }
 /// Apply the reader's exact destination checks before publishing a moved store.
 pub fn valid_target(dest: &Path) -> bool {
-    dest.canonicalize().is_ok_and(|v| v == dest)
-        && dest
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_dir() && m.uid() == uid() && m.mode() & 0o077 == 0)
+    disk::canonicalize(dest).is_ok_and(|v| v == dest)
+        && dest.symlink_metadata().is_ok_and(|m| m.is_dir())
+        && disk::facts_at(dest).is_ok_and(|f| f.mine && f.private)
 }
 /// The current path of one of a kind's single files (see `originals`).
 pub fn feature_file(kind: &str, original: &Path) -> PathBuf {
@@ -139,7 +137,7 @@ pub(super) fn relocated() -> Vec<PathBuf> {
         for (kind, _) in DIRECTORIES.iter().chain(FILES) {
             for path in anchors(kind) {
                 if path.is_symlink()
-                    && let Ok(dest) = path.canonicalize()
+                    && let Ok(dest) = disk::canonicalize(&path)
                 {
                     roots.push(dest)
                 }

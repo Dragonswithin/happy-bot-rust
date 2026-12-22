@@ -2,27 +2,25 @@
 //!
 //! Resolve UID, user groups, XDG user folders, executable and Flatpak terminal candidates,
 //! application names and icons for window classes (`apps`),
-//! and the local calendar month's usage ledger. Each discovery read reflects the current
-//! session. Missing integrations and inaccessible spending records are handled separately.
+//! and the local calendar month. Each discovery read reflects the current session.
 //! The UID-derived port is checked for overflow and a broker presence check grants no authority.
 //! `applications` reads the desktop-entry catalogue the assistant's application tools use;
-//! `quick` reads the narrower launcher catalogue for search.
+//! `catalog` reads the narrower launcher catalogue for search.
 //! `devices` parses device utility output for the daemon's system tools without running them.
-//! `disk`, `process` and `session` have counterparts with the same functions on Windows.
+//! `disk`, `process`, `session`, `launch` and `catalog` have counterparts with the same
+//! functions on Windows.
 pub mod applications;
 pub mod apps;
+pub(crate) mod catalog;
 pub mod devices;
 pub mod disk;
-pub mod files;
-pub mod locations;
+pub(crate) mod launch;
 pub mod process;
-pub mod quick;
 mod session;
 use super::*;
-use happy_bot_core::{Broker, MonthlyCosts, read_regular};
+use happy_bot_core::{Broker, read_regular};
 use nix::unistd::{Gid, Group, Uid, User};
 pub use session::SessionDir;
-use std::io;
 use std::os::unix::fs::PermissionsExt;
 
 pub fn uid() -> u32 {
@@ -163,6 +161,7 @@ impl DesktopPlatform for Native {
     }
 }
 
+/// The calendar month here and now, as `2026-12`.
 pub fn local_month() -> Option<String> {
     let mut calendar = std::mem::MaybeUninit::uninit();
     // SAFETY: time accepts a null output, and localtime_r initializes the caller's
@@ -179,16 +178,4 @@ pub fn local_month() -> Option<String> {
         local.tm_year + 1900,
         local.tm_mon + 1
     ))
-}
-pub fn monthly_costs() -> MonthlyCosts {
-    let (Some(month), Ok(path)) = (local_month(), accounting_path()) else {
-        return MonthlyCosts::unavailable();
-    };
-    match read_regular(&path, 16 * 1024 * 1024) {
-        Ok(bytes) => MonthlyCosts::read(&bytes, &month),
-        Err(e) if e.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
-            MonthlyCosts::empty()
-        }
-        Err(_) => MonthlyCosts::unavailable(),
-    }
 }
