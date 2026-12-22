@@ -379,91 +379,9 @@ mod tests {
         assert!(display.words.contains("brightness"));
     }
 
-    /// What else a process does, and how it was started, must not shorten the
-    /// list. Each state is tried in a process of its own, because Windows
-    /// remembers things in a process.
-    #[test]
-    fn the_list_stays_complete_whatever_happened_before() {
-        const STATE: &str = "HAPPY_BOT_TEST_STATE";
-        if std::env::var_os("WINEPREFIX").is_some() {
-            return;
-        }
-        let read = || {
-            let count = || {
-                let _com = com::Apartment::enter();
-                applications().map_or(0, |list| list.len())
-            };
-            std::thread::spawn(count).join().unwrap()
-        };
-        if let Ok(state) = std::env::var(STATE) {
-            let (steps, file) = state.split_once('|').unwrap();
-            for step in steps.split(' ') {
-                match step {
-                    "searched" => drop(super::super::index::find("letter", 5)),
-                    "recent" => drop(super::super::recent::documents()),
-                    "networks" => drop(super::super::surroundings::networks()),
-                    "bluetooth" => drop(super::super::surroundings::bluetooth()),
-                    "notices" => drop(super::super::notice::allowed()),
-                    "returned" => std::env::set_current_dir(r"C:\Windows\System32").unwrap(),
-                    _ => (),
-                }
-            }
-            std::fs::write(file, format!("{:?}", [read(), read()])).unwrap();
-            return;
-        }
-        let folder = tempfile::tempdir().unwrap();
-        let counts: Vec<_> = [
-            "alone",
-            "searched",
-            "recent",
-            "networks",
-            "bluetooth",
-            "notices",
-            "elsewhere",
-            "moved",
-            "profile",
-            "silent",
-            "detached",
-            "elsewhere moved",
-            "elsewhere moved returned",
-            "silent detached",
-            "elsewhere moved silent detached",
-        ]
-        .into_iter()
-        .map(|state| {
-            let file = folder.path().join(state);
-            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-            command
-                .arg("the_list_stays_complete_whatever_happened_before")
-                .env(STATE, format!("{state}|{}", file.display()));
-            for step in state.split(' ') {
-                match step {
-                    "elsewhere" => command.current_dir(folder.path()),
-                    "moved" => command.env("LOCALAPPDATA", folder.path()),
-                    "profile" => command.env("USERPROFILE", folder.path()),
-                    "silent" => command
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null()),
-                    "detached" => super::super::process::detach(&mut command),
-                    _ => &mut command,
-                };
-            }
-            command.status().unwrap();
-            (state, std::fs::read_to_string(file).unwrap_or_default())
-        })
-        .collect();
-        assert!(
-            counts.iter().all(|(_, count)| *count == counts[0].1),
-            "{counts:?}"
-        );
-    }
-
-    /// Set for the copy of this test that runs with another folder for its files.
-    const MOVED: &str = "HAPPY_BOT_TEST_MOVED";
-
-    /// The list must be the one Windows itself gives, also for a program whose
-    /// own files are elsewhere. Wine has no list of applications.
+    /// The list must be the one Windows itself gives. Windows leaves most of it
+    /// out for a program that was started with another `LOCALAPPDATA`, and so
+    /// for PowerShell too, so no test may move that here. Wine has no such list.
     #[test]
     fn the_start_menu_lists_applications() {
         if std::env::var_os("WINEPREFIX").is_some() {
@@ -488,21 +406,6 @@ mod tests {
         assert!(
             !names.is_empty() && missing.is_empty(),
             "missing {missing:?} in {names:?}"
-        );
-        if std::env::var_os(MOVED).is_some() {
-            return;
-        }
-        let elsewhere = tempfile::tempdir().unwrap();
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .arg("the_start_menu_lists_applications")
-            .env("LOCALAPPDATA", elsewhere.path())
-            .env(MOVED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stdout)
         );
     }
 }

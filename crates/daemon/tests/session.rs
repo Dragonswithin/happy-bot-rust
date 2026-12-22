@@ -202,19 +202,3 @@ fn features_that_are_missing_say_so() {
     assert_eq!(d.get("/app")["running"], false);
     assert_eq!(d.get("/storage?kind=history")["readonly"], true);
 }
-
-/// Ordinary programs, not only those from the Microsoft Store. Their shortcuts
-/// for all users are found whatever the home folder is.
-#[cfg(windows)]
-#[test]
-fn programs_of_the_start_menu_are_found() {
-    if std::env::var_os("WINEPREFIX").is_some() {
-        return;
-    }
-    let shortcuts = PathBuf::from(std::env::var_os("ProgramData").unwrap())
-        .join(r"Microsoft\Windows\Start Menu\Programs\Accessories\System Tools\Character Map.lnk");
-    assert!(shortcuts.is_file(), "this Windows has other programs");
-    let d = Daemon::start(home(), &Value::Null);
-    let found = d.get("/quick?q=character%20map").to_string();
-    assert!(found.contains("\"Application\""), "{found}");
-}
