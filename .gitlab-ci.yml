@@ -1,3 +1,9 @@
+# Workspace and desktop checks for every push to the local GitLab, mirrored by
+# .github/workflows/check.yml.
+#
+# The runner has to allow privileged containers (privileged = true in its
+# config.toml), as the GitHub workflow does for its own: the tests start the
+# bubblewrap tool sandbox, which creates namespaces and mounts /proc.
 default:
   image: rust:1.99-trixie
 stages: [check]
