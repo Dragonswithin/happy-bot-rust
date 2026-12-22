@@ -44,6 +44,7 @@ ColumnLayout {
     property string mode: ""  // "", "local", "own" or "online"
     property string problem: ""
     property bool busy: false
+    property int changes: 0  // answered requests, so that `load` can tell when one overtook it
     property bool tested: false
     property string testDetail: ""
     property var sample: []
@@ -70,7 +71,12 @@ ColumnLayout {
     spacing: Kirigami.Units.largeSpacing
 
     function load() {
+        const before = changes;
         page.client.request("GET", "/pictures", null, data => {
+            if (before !== setup.changes) {  // read before a change, answered after it
+                setup.load();
+                return;
+            }
             setup.info = data;
             if (data.setup) setup.job = data.setup;
         }, data => { setup.problem = data.error || Messages.i18n("Could not read picture making."); });
@@ -78,7 +84,7 @@ ColumnLayout {
     function request(method, path, body, done) {
         busy = true;
         problem = "";
-        page.client.request(method, path, body, data => { setup.busy = false; done(data); },
+        page.client.request(method, path, body, data => { setup.busy = false; setup.changes++; done(data); },
                             data => { setup.busy = false; setup.problem = data.error || Messages.i18n("That did not work."); });
     }
     function fields() {

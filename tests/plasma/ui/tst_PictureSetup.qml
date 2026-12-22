@@ -2,7 +2,8 @@
 // PictureSetup.qml, the wizard's Image generation step: off, it offers three ways (the local one only when this
 // computer can run it); an online service is tested before it can be used and saved with its monthly limit;
 // "Set it up for me" sends the model picked and follows the setup to the end; once on, family-safe can be
-// switched off and the service turned off. The daemon is a fake `client`.
+// switched off and the service turned off. An answer read before a change and arriving after it does not bring
+// the old state back. The daemon is a fake `client`.
 import QtQuick
 import QtTest
 import "../plasmoid/io.github.dragonswithin.happybot/contents/ui" as HappyBot
@@ -16,6 +17,8 @@ Item {
         id: store
         property var settings: ({ui: {}, pictures: {enabled: false}})
         property var sent: []
+        property var late: null  // a list keeps the answers to GET /pictures back until `answerLate`
+        function answerLate() { const answers = late; late = null; for (const answer of answers) answer(); }
         property bool on: false
         property bool localOk: true
         property bool installed: false
@@ -41,7 +44,10 @@ Item {
         }
         property var client: ({request: function(method, path, body, ok, fail) {
             store.sent = store.sent.concat([{method, path, body}]);
-            if (method === "GET" && path === "/pictures") ok(store.view());
+            if (method === "GET" && path === "/pictures") {
+                const read = store.view();
+                if (store.late) store.late.push(() => ok(read)); else ok(read);
+            }
             else if (path === "/pictures/check") ok({ok: true, detail: "1 model(s) offered"});
             else if (method === "POST" && path === "/pictures") {
                 if (body.quality) store.quality = body.quality;
@@ -95,6 +101,20 @@ Item {
             mouseClick(findChild(step, "turnOffPictures"));
             compare(store.sent[store.sent.length - 1].body, {enabled: false});
             compare(turnedOff.count, 1);
+        }
+
+        function test_a_late_answer_does_not_undo_a_change() {
+            store.on = true;
+            step.mode = "";
+            step.load();
+            compare(step.info.enabled, true);
+            store.late = [];
+            step.load();  // reads "on"
+            step.turnOff();
+            compare(step.info.enabled, false);
+            store.answerLate();
+            compare(step.info.enabled, false);
+            turnedOff.clear();
         }
 
         function test_set_it_up_for_me_sends_the_model_picked_and_follows_the_setup() {
