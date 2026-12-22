@@ -4,7 +4,8 @@
 //! here keep catalogue order after these. The tools the reference adds after
 //! connected apps (`research_web`, `select_workspace`, the answer buttons and
 //! `delegate_to_model`) follow `tools::Connected`'s tools (`LATE`).
-//! Generated from the reference; regenerate when it adds a tool.
+//! Generated from the reference, which is final. A tool added since, such as
+//! `app_commands`, is placed beside the ones it belongs with.
 
 pub(super) const ORDER: &[&str] = &[
     "current_time",
@@ -61,6 +62,8 @@ pub(super) const ORDER: &[&str] = &[
     "ui_press",
     "ui_set_text",
     "ui_get_text",
+    "app_commands",
+    "run_app_command",
     "press_keys",
     "type_text",
     "take_screenshot",

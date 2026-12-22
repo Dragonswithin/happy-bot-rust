@@ -4,7 +4,8 @@ Usage: python3 services.py STATE_JSON KWIN_JS
 
 Owns the KWin (scripting, virtual desktops, colour picker), Activity Manager, AT-SPI
 (bus launcher, registry and one synthetic accessibility tree), RemoteDesktop portal,
-Plasma notification server and screen saver names on the bus named by
+Plasma notification server and screen saver names, and one application's KDE and GTK
+actions (``app_actions``, when the test adds them), on the bus named by
 DBUS_SESSION_BUS_ADDRESS, which the test points at its own dbus-daemon. Nothing reaches
 the user's session. All state lives in STATE_JSON: this process and kwin.js (which runs
 real KWin and Plasma scripts) read it before and write it after each call, and the test
@@ -104,10 +105,20 @@ XML = """<node>
  <method name="GetActive"><arg type="b" direction="out"/></method>
  <method name="GetActiveTime"><arg type="u" direction="out"/></method>
 </interface>
+<interface name="org.kde.KMainWindow">
+ <method name="actions"><arg type="as" direction="out"/></method>
+ <method name="actionToolTip"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
+ <method name="actionIsEnabled"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="activateAction"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+</interface>
+<interface name="org.gtk.Actions">
+ <method name="DescribeAll"><arg type="a{s(bgav)}" direction="out"/></method>
+ <method name="Activate"><arg type="s" direction="in"/><arg type="av" direction="in"/><arg type="a{sv}" direction="in"/></method>
+</interface>
 </node>"""
 NODE = Gio.DBusNodeInfo.new_for_xml(XML)
 IFACE = {i.name: i for i in NODE.interfaces}
-STATE_BITS = {"active": 1, "checked": 4, "defunct": 6, "editable": 7, "enabled": 8, "expanded": 10,
+STATE_BITS = {"active": 1, "checkable": 41, "checked": 4, "defunct": 6, "editable": 7, "enabled": 8, "expanded": 10,
               "focusable": 11, "focused": 12, "selected": 23, "sensitive": 24, "showing": 25}
 ROOT = "/org/a11y/atspi/accessible/root"
 scripts = {}
@@ -165,6 +176,8 @@ def press(state, node):
             for doc_id, showing in effect.get("documents", {}).items():
                 doc = nodes(state)[doc_id][0]
                 doc["states"] = sorted(set(doc["states"]) - {"showing"} | ({"showing"} if showing else set()))
+        elif kind == "toggle":
+            node["states"] = sorted(set(node["states"]) ^ {"checked"})
         elif kind == "remove":
             table = nodes(state)
             for target in effect["ids"]:
@@ -235,6 +248,8 @@ def on_call(conn, sender, path, iface, method, params, inv):
             acts["current"] = args[0]
             save(state)
             return reply_ok(inv, "b", True)
+        if iface in ("org.kde.KMainWindow", "org.gtk.Actions"):
+            return app_action(state, path, method, args, inv)
         if iface == "org.a11y.Bus":
             return reply_ok(inv, "s", ADDRESS)
         if iface.startswith("org.a11y.atspi."):
@@ -258,6 +273,29 @@ def on_call(conn, sender, path, iface, method, params, inv):
     except Exception as error:  # noqa: BLE001 - report every mock failure to the caller
         return inv.return_dbus_error("org.freedesktop.DBus.Error.Failed", repr(error))
     inv.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
+
+
+def app_action(state, path, method, args, inv):
+    """One application's published actions; ``never`` in its state means it does not answer."""
+    actions = state["app_actions"][path]["actions"]
+    if method == "actions":
+        return reply_ok(inv, "as", list(actions))
+    if method == "DescribeAll":
+        return reply_ok(inv, "a{s(bgav)}", {
+            name: (a["enabled"], a.get("takes", ""), [V("b", a["on"])] if "on" in a else [])
+            for name, a in actions.items()})
+    action = actions[args[0]]
+    if method == "actionToolTip":
+        return reply_ok(inv, "s", action["tip"])
+    if method == "actionIsEnabled":
+        return reply_ok(inv, "b", action["enabled"])
+    record(state, {"action": args[0], "value": list(args[1]) if method == "Activate" else []})
+    if "on" in action:
+        action["on"] = not action["on"]
+    save(state)
+    if action.get("never"):
+        return None
+    return reply_ok(inv) if method == "Activate" else reply_ok(inv, "b", True)
 
 
 def atspi(conn, state, path, iface, method, args, inv):
@@ -423,6 +461,8 @@ def main():
     objects[ROOT] = atspi_ifaces
     for node_id in nodes(state):
         objects[node_path(node_id)] = atspi_ifaces
+    for path, published in state.get("app_actions", {}).items():
+        objects[path] = [published["iface"]]
     for path, ifaces in objects.items():
         for name in ifaces:
             bus.register_object(path, IFACE[name], on_call, get_property, set_property)

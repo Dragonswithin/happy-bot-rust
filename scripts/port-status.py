@@ -13,7 +13,12 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DAEMON = ROOT / "crates/daemon/src/linux"
 DOC = (ROOT / "docs/PORTING-INVENTORY.md").read_text()
+# Tools this rewrite added; the original never had them.
+ADDED = {"app_commands", "run_app_command"}
 CATALOG = json.loads((DAEMON / "tools/catalog.json").read_text())
+assert ADDED <= set(CATALOG)
+for name in ADDED:
+    del CATALOG[name]
 
 
 def references():
@@ -62,6 +67,7 @@ def main():
             continue
         for item in sorted(target - present):
             print("   ", " ".join(item) if isinstance(item, tuple) else item)
+    print(f"Added since the original   {len(ADDED)} ({', '.join(sorted(ADDED))})")
     print(f"Configured tool aliases   {len(aliases)} ({', '.join(sorted(aliases))})")
     print("Counts describe source mappings only. See docs/CAPABILITIES.md for tested workflows.")
 

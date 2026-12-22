@@ -1214,6 +1214,8 @@ mod app_servers;
 mod app_tools;
 #[path = "contract/desktop.rs"]
 mod desktop;
+#[path = "contract/desktop_commands.rs"]
+mod desktop_commands;
 #[path = "contract/desktop_context.rs"]
 mod desktop_context;
 #[path = "contract/desktop_gui.rs"]

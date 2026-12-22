@@ -1058,6 +1058,51 @@
     "private": true,
     "allow_repeated_calls": true
   },
+  "app_commands": {
+    "group": "gui",
+    "risk": "read",
+    "description": "List what an open application can do: every command in its menus, and the actions KDE and GNOME apps publish, with which are on or unavailable now. Reads them without opening a menu or changing focus. Pass search for one word, such as 'export'. For an app that list_app_tools shows, use its own tools instead.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "The window title or app name from the user's request, or its KWin ID. Use 'current' for an unnamed focused window."
+        },
+        "search": {
+          "type": "string",
+          "description": "Only commands containing these words"
+        }
+      },
+      "required": []
+    },
+    "private": true,
+    "allow_repeated_calls": true
+  },
+  "run_app_command": {
+    "group": "gui",
+    "risk": "change",
+    "description": "Run one command of an open application by its name from app_commands, such as 'File > Export as PDF…'. Prefer this to ui_press or press_keys for anything in a menu. It works while another window has focus. A command that opens a dialog leaves it open: continue there with ui_snapshot.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "description": "The command's full name, with its menu"
+        },
+        "window": {
+          "type": "string",
+          "description": "The window title or app name from the user's request, or its KWin ID. Use 'current' for an unnamed focused window."
+        },
+        "value": {
+          "description": "Only for a command listed as needing a value"
+        }
+      },
+      "required": [
+        "command"
+      ]
+    }
+  },
   "press_keys": {
     "group": "gui",
     "risk": "change",

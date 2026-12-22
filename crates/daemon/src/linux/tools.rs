@@ -7,6 +7,7 @@
 //! This module owns the catalog, the per-request registry and argument
 //! validation; `operations` routes a call to its owner and `approval` runs
 //! calls through the permission gate for chat turns and lent tools.
+mod app_commands;
 mod approval;
 mod apps;
 mod archives;
@@ -148,7 +149,11 @@ pub(super) fn registry(
             "recall" => continue,
             // What these read inside applications stays with models the
             // context policy lets see it (`ask_stream._model_registry`).
-            "ui_snapshot" | "ui_get_text" if !context::shows_private_results(c, m) => continue,
+            "ui_snapshot" | "ui_get_text" | "app_commands"
+                if !context::shows_private_results(c, m) =>
+            {
+                continue;
+            }
             n if basics::NAMES.contains(&n) || gate::owns(n) => (),
             n if apps::NAMES.contains(&n)
                 || defaults::NAMES.contains(&n)

@@ -42,8 +42,8 @@ pub(in super::super) const WEB_APPROVED: &str = "\u{0}web_typing_approved";
 const MAX_LISTED: usize = 150;
 const MAX_QUERY_MATCHES: usize = 60;
 const FOCUS_SETTLE: Duration = Duration::from_millis(250);
-const PRESS_SETTLE: Duration = Duration::from_millis(600);
-static DANGER_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) const PRESS_SETTLE: Duration = Duration::from_millis(600);
+pub(super) static DANGER_LABEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(delete|remove|erase|discard|empty (the )?(trash|wastebin|bin)|format|uninstall|wipe|purge|overwrite|replace|shut ?down|restart|reboot|log ?out|sign out|don'?t save|close without saving|reset|clear (all|history)|move to (trash|wastebin))\b").unwrap()
 });
 static TERMINAL_APP: LazyLock<Regex> = LazyLock::new(|| {
@@ -60,14 +60,14 @@ pub(super) fn is_terminal(window: &Value) -> bool {
 pub(super) fn is_browser(window: &Value) -> bool {
     BROWSER_APP.is_match(&text(&window["app"]))
 }
-async fn target(a: &Value, inspect: bool) -> Result<Value> {
+pub(super) async fn target(a: &Value, inspect: bool) -> Result<Value> {
     let w = a["window"]
         .as_str()
         .filter(|s| !s.is_empty())
         .unwrap_or("current");
     windows::describe_window(w, inspect).await
 }
-fn pid(window: &Value) -> i64 {
+pub(super) fn pid(window: &Value) -> i64 {
     window["pid"].as_i64().unwrap_or(-1)
 }
 async fn snapshot(window: &Value, selector: &str) -> Result<atspi::Snapshot> {
@@ -80,7 +80,7 @@ async fn snapshot(window: &Value, selector: &str) -> Result<atspi::Snapshot> {
     )
     .await?)
 }
-fn gone(e: atspi::Error, reference: &str) -> Fault {
+pub(super) fn gone(e: atspi::Error, reference: &str) -> Fault {
     match e {
         atspi::Error::Gone => failure(format!(
             "{reference} is no longer part of the window (the interface changed). Call ui_snapshot again."
@@ -186,7 +186,7 @@ pub(in super::super) async fn window_controls(id: &str) -> String {
         .await
         .unwrap_or_default()
 }
-async fn window_changes(pid: i64, before: &[Value]) -> String {
+pub(super) async fn window_changes(pid: i64, before: &[Value]) -> String {
     let after = windows::windows_of_process(pid).await;
     let title = |list: &[Value], id: &Value| {
         list.iter()

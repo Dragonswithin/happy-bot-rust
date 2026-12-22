@@ -1,6 +1,6 @@
 //! One entry point for the desktop tool owners: windows, workspaces and
-//! layouts, panels and widgets, GUI control, screen, browser and
-//! notifications.
+//! layouts, panels and widgets, GUI control, application commands, screen,
+//! browser and notifications.
 //!
 //! `offered` decides which of these the registry advertises: all of them,
 //! matching the reference, except the notification tools, which need the
@@ -11,7 +11,9 @@
 //! presses, keys, typing and notification buttons). `run` dispatches to the
 //! owning module. Undo of window places and added widgets is `undo`.
 use super::super::{Session, api::Result, notices};
-use super::{browser, gui, notifications, panels, screen, widgets, windows, workspace};
+use super::{
+    app_commands, browser, gui, notifications, panels, screen, widgets, windows, workspace,
+};
 use serde_json::Value;
 
 /// Every operation implemented here, for the registry and the dispatcher.
@@ -22,6 +24,7 @@ pub(super) fn owns(name: &str) -> bool {
         panels::NAMES,
         widgets::NAMES,
         gui::NAMES,
+        app_commands::NAMES,
         screen::NAMES,
         browser::NAMES,
         notifications::NAMES,
@@ -36,6 +39,8 @@ pub(super) fn offered(name: &str) -> bool {
 pub(super) async fn classify(name: &str, args: &Value) -> Option<&'static str> {
     if gui::NAMES.contains(&name) {
         gui::classify(name, args).await
+    } else if app_commands::NAMES.contains(&name) {
+        app_commands::classify(name, args).await
     } else if name == "open_notification" {
         notifications::classify(args)
     } else {
@@ -53,6 +58,8 @@ pub(super) async fn run(s: &Session, name: &str, args: &Value) -> Result<String>
         widgets::run(s, name, args).await
     } else if gui::NAMES.contains(&name) {
         gui::run(name, args).await
+    } else if app_commands::NAMES.contains(&name) {
+        app_commands::run(name, args).await
     } else if screen::NAMES.contains(&name) {
         screen::run(s, name, args).await
     } else if browser::NAMES.contains(&name) {

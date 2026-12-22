@@ -9,8 +9,9 @@
 //! independently of the tool's reply. Nothing reaches the user's session. The suite
 //! is skipped, with a note, when dbus-daemon, Node.js or PyGObject is missing.
 //! This file is the harness and fixture; the scenarios are in `desktop_windows.rs`
-//! (windows, workspaces, layouts, panels, widgets) and `desktop_gui.rs` (GUI,
-//! typing consent, browser, notifications and screen tools).
+//! (windows, workspaces, layouts, panels, widgets), `desktop_gui.rs` (GUI,
+//! typing consent, browser, notifications and screen tools) and
+//! `desktop_commands.rs` (application commands).
 use super::*;
 use std::{
     io::{BufRead, BufReader},
@@ -194,6 +195,12 @@ fn initial(root: &Path) -> Value {
     })
 }
 pub(super) fn start() -> Option<(TcpListener, Daemon, Desktop)> {
+    start_with(|_| ())
+}
+/// `start` with a changed initial state.
+pub(super) fn start_with(
+    change: impl FnOnce(&mut Value),
+) -> Option<(TcpListener, Daemon, Desktop)> {
     let (Some(dbus), Some(node), Some(python)) =
         (which("dbus-daemon"), which("node"), which("python3"))
     else {
@@ -225,7 +232,9 @@ pub(super) fn start() -> Option<(TcpListener, Daemon, Desktop)> {
         thread::sleep(Duration::from_millis(20));
     }
     let state = r.join("desktop.json");
-    fs::write(&state, initial(&r).to_string()).unwrap();
+    let mut first = initial(&r);
+    change(&mut first);
+    fs::write(&state, first.to_string()).unwrap();
     let mut services = Command::new(&python)
         .arg(fixture("services.py"))
         .arg(&state)

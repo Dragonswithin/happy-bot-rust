@@ -17,12 +17,14 @@
 //! trip bounded by `CALL_TIMEOUT`; an action that opens a modal dialog may not
 //! answer in time and is reported as sent. This file owns the connection,
 //! types and per-node reads; `atspi/snapshot.rs` finds windows and reads
-//! snapshots, `atspi/actions.rs` acts on elements and `atspi/web.rs` reads
-//! web pages.
+//! snapshots, `atspi/menus.rs` lists a window's menu commands,
+//! `atspi/actions.rs` acts on elements and `atspi/web.rs` reads web pages.
 mod actions;
+mod menus;
 mod snapshot;
 mod web;
 pub(super) use actions::{get_text, grab_focus, press, set_text};
+pub(super) use menus::{MenuCommand, checked, menu_commands};
 pub(super) use snapshot::{find_elements, find_window, last_snapshot, take_snapshot};
 pub(super) use web::{focus_page_field, focused_page_field, page_fields, page_text};
 
@@ -450,6 +452,8 @@ pub(super) async fn value_of(
     String::new()
 }
 #[cfg(test)]
+pub(super) use tests::sample;
+#[cfg(test)]
 pub(super) mod tests {
     use super::*;
     pub(super) fn element(name: &str, showing: bool, actions: bool) -> Element {
@@ -473,6 +477,9 @@ pub(super) mod tests {
                 path: OwnedObjectPath::try_from("/a").unwrap(),
             },
         }
+    }
+    pub(in super::super) fn sample(name: &str) -> Element {
+        element(name, false, true)
     }
     #[test]
     fn lines_and_repr_match_python() {
