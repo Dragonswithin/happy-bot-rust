@@ -119,9 +119,7 @@ fn memory() -> u64 {
 }
 fn free(mut folder: PathBuf) -> u64 {
     while !folder.exists() && folder.pop() {}
-    nix::sys::statvfs::statvfs(&folder)
-        .map(|s| s.blocks_available() * s.fragment_size())
-        .unwrap_or(0)
+    happy_bot_platform::disk::space(&folder).map_or(0, |v| v.free)
 }
 /// Whether this computer can run Immich: `{"ok","compose","problem"}`.
 pub(super) async fn readiness() -> Value {

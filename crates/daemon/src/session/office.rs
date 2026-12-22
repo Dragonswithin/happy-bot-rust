@@ -36,6 +36,7 @@ use super::{
 };
 use happy_bot_core::schema::Config;
 use happy_bot_platform::DesktopPlatform;
+use happy_bot_platform::process::detach;
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -226,12 +227,12 @@ async fn open(c: &Config, path: &Path, kind: &str) -> String {
     if command.is_empty() {
         return " Could not request opening the file. No office launcher or desktop file opener was available.".into();
     }
-    let started = tokio::process::Command::new(&command[0])
-        .args(&command[1..])
+    let mut opener = std::process::Command::new(&command[0]);
+    detach(&mut opener).args(&command[1..]);
+    let started = tokio::process::Command::from(opener)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0)
         .spawn();
     match started {
         Err(e) => format!(" Could not start the file opener: {e}."),

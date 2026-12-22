@@ -431,7 +431,7 @@ pub(super) async fn options(s: &Session, request_refresh: bool, force: bool) -> 
    let state=read();let memory=engine::available();let gpu=pool(&gpus,memory,Path::new("/sys"));
    let threads=std::thread::available_parallelism().map_or(1,usize::from) as u64;
    let dir=root.ancestors().find(|d|d.is_dir()).unwrap_or(Path::new("/"));
-   let space=nix::sys::statvfs::statvfs(dir).ok().map(|v|v.blocks_available() as f64*v.fragment_size() as f64);
+   let space=happy_bot_platform::disk::space(dir).ok().map(|v|v.free as f64);
    let binary=starter::binary(&root,gpu.amd).is_some();
    let packages=starter::packages(gpu.amd);
    let bytes=if binary{0}else{packages.iter().map(|p|p.1).sum::<u64>()};

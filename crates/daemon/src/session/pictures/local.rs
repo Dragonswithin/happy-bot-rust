@@ -112,9 +112,7 @@ fn free(dir: &Path) -> f64 {
         .ancestors()
         .find(|d| d.is_dir())
         .unwrap_or(Path::new("/"));
-    nix::sys::statvfs::statvfs(existing).map_or(0., |v| {
-        v.blocks_available() as f64 * v.fragment_size() as f64
-    })
+    happy_bot_platform::disk::space(existing).map_or(0., |v| v.free as f64)
 }
 /// The model the installed unit runs, from its `X-HappyBot-Model=`.
 pub(super) fn running_model() -> String {

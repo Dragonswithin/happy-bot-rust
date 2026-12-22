@@ -85,7 +85,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use happy_bot_core::{SCHEMA, SessionState, error};
 use happy_bot_platform::{self as platform, DesktopPlatform, Native};
 use serde::Serialize;
-use std::{env, future::IntoFuture, net::Ipv4Addr, path::Path, sync::Arc, time::Duration};
+use std::{env, future::IntoFuture, net::Ipv4Addr, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
 use tokio::{sync::Semaphore, time::timeout};
 
@@ -334,7 +334,7 @@ async fn serve() -> Result<()> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut runtime = crate::runtime::Published::open(platform::runtime_root())?;
     let _previews = pictures::sessions::PreviewCleanup::start();
-    let config = platform::config_root().join(Path::new("happy-bot/config.json"));
+    let config = platform::settings_dir().join("config.json");
     // Scheduled feature-store moves run before any store opens. A copy can take
     // as long as the data needs, so this read has no time limit.
     let pending = config.clone();

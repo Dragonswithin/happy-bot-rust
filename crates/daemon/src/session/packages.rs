@@ -120,9 +120,7 @@ pub(super) fn download(
     }
     let parent = target.parent().ok_or_else(store::storage)?;
     private_dir(parent)?;
-    let free = nix::sys::statvfs::statvfs(parent)
-        .map(|v| v.blocks_available().saturating_mul(v.fragment_size()))
-        .unwrap_or(u64::MAX);
+    let free = happy_bot_platform::disk::space(parent).map_or(u64::MAX, |v| v.free);
     if free < size + 16 * 1024 * 1024 {
         return Err(Fault::failed(
             "There is not enough free space. Free some space or choose a smaller download.",

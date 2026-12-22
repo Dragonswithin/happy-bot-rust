@@ -186,6 +186,8 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - base64 encodes the random credential in the existing URL-safe, unpadded token format.
 - getrandom supplies OS entropy for per-instance bearer credentials.
 - subtle supplies a dedicated constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
+- windows holds Microsoft's Rust bindings for the Windows API (MIT or Apache-2.0, Windows builds only). The platform
+  crate uses them for owner-only access lists, file identity, job objects and process start times.
 - rustix supplies page size, CPU ticks and Linux process descriptors so a
   confirmed quit request cannot be redirected by PID reuse during a stop.
 - tempfile isolates test homes and private, short-lived database copies.

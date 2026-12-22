@@ -4,6 +4,7 @@
 use super::{Routine, Session, units};
 use crate::session::platform;
 use futures_util::StreamExt;
+use happy_bot_platform::process::detach;
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -74,12 +75,13 @@ impl Recent {
             }
             // Use the same background request path and approval policy as
             // the scheduled units. Pass the request as one literal argument.
-            let child = Command::new(units::launcher())
+            let mut ask = Command::new(units::launcher());
+            detach(ask.as_std_mut());
+            let child = ask
                 .args(["ask", "--background", "--notify", "--", &routine.request])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .process_group(0)
                 .spawn();
             match child {
                 Ok(mut child) => {

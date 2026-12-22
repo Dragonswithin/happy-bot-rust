@@ -1,17 +1,14 @@
 //! Run desktop utilities without a shell. Drain both pipes concurrently, bound
-//! output and terminate the process group on cancellation, timeout or overflow.
+//! output and end the whole process tree on cancellation, timeout or overflow.
 use super::{
     api::{Fault, Result},
     platform::files,
 };
-use nix::{
-    sys::signal::{Signal, killpg},
-    unistd::Pid,
-};
-use std::{ffi::OsStr, process::Stdio, time::Duration};
+use happy_bot_platform::process::{Tree, prepare};
+use std::{ffi::OsStr, io, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
-    process::Command,
+    process::{Child, Command},
 };
 
 pub(super) fn command(name: &str) -> Result<Command> {
@@ -23,13 +20,15 @@ pub(super) fn command(name: &str) -> Result<Command> {
     })?;
     Ok(Command::new(binary))
 }
-struct Kill(Option<Pid>);
-impl Drop for Kill {
-    fn drop(&mut self) {
-        if let Some(id) = self.0 {
-            let _ = killpg(id, Signal::SIGKILL);
-        }
-    }
+/// Start `cmd` as the head of a tree of its own. Dropping the tree ends every
+/// process in it, so keep it for as long as the program may run.
+pub(super) fn start(cmd: &mut Command) -> io::Result<(Child, Tree)> {
+    prepare(cmd.as_std_mut());
+    let child = cmd.kill_on_drop(true).spawn()?;
+    let id = child
+        .id()
+        .ok_or_else(|| io::Error::other("the program ended before it could be owned"))?;
+    Ok((child, Tree::adopt(id)?))
 }
 pub(super) struct Output {
     pub success: bool,
@@ -56,15 +55,11 @@ pub(super) async fn run(
     limit: usize,
     seconds: u64,
 ) -> Result<Output> {
-    let mut child = cmd
-        .kill_on_drop(true)
-        .process_group(0)
-        .stdin(Stdio::piped())
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| Fault::failed("Could not start the program."))?;
-    let mut guard = Kill(child.id().map(|id| Pid::from_raw(id as i32)));
+        .stderr(Stdio::piped());
+    let (mut child, tree) =
+        start(cmd).map_err(|_| Fault::failed("Could not start the program."))?;
     let mut stdin = child.stdin.take().unwrap();
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
@@ -80,7 +75,7 @@ pub(super) async fn run(
             .wait()
             .await
             .map_err(|_| Fault::failed("Could not wait for the program."))?;
-        guard.0 = None;
+        tree.release();
         Ok(Output {
             success: status.success(),
             code: status.code(),

@@ -8,6 +8,7 @@ use axum::{
 use happy_bot_core::search::{
     Action, ActionType, Candidate, Hit, MAX_HITS, Outcome, Problem, query,
 };
+use happy_bot_platform::process::detach;
 use happy_bot_platform::{files, quick};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -46,11 +47,11 @@ pub(super) async fn launch(mut cmd: Command) -> Outcome<()> {
         "unavailable",
         "The desktop application could not open this result.",
     );
+    detach(&mut cmd);
     let mut child = tokio::process::Command::from(cmd)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0)
         .spawn()
         .map_err(|_| failed)?;
     // Report immediate launcher errors. An application may stay open indefinitely.

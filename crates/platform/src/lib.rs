@@ -1,9 +1,11 @@
 //! Cross-platform boundary for desktop capability discovery and user directories.
 //!
-//! Callers request installed integrations, folder locations or supported terminals. Linux
-//! implements the probes and Windows currently reports unavailable capabilities. The path
-//! helpers resolve HOME and XDG for each caller and select the accounting storage anchor
-//! when configured. These reads neither start a service nor migrate a storage location.
+//! Callers request installed integrations, folder locations or supported terminals. `linux`
+//! and `windows` offer the same functions for private files (`disk`), running programs
+//! (`process`) and the session folder (`SessionDir`, read through `Discovery`). Windows has
+//! no desktop integration yet and reports those capabilities as unavailable. The path
+//! helpers resolve each caller's environment and select the accounting storage anchor when
+//! configured. These reads neither start a service nor migrate a storage location.
 use std::collections::BTreeMap;
 use std::{
     env,
@@ -29,19 +31,6 @@ pub trait DesktopPlatform {
     fn terminals(&self) -> Vec<&'static str>;
 }
 
-pub struct Windows;
-impl DesktopPlatform for Windows {
-    fn installed_backend(&self, _: Capability) -> Option<&'static str> {
-        None
-    }
-    fn folders(&self, _: &BTreeMap<String, String>) -> BTreeMap<String, String> {
-        BTreeMap::new()
-    }
-    fn terminals(&self) -> Vec<&'static str> {
-        Vec::new()
-    }
-}
-
 pub fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
@@ -51,20 +40,21 @@ pub fn xdg(name: &str, fallback: &Path) -> PathBuf {
         .filter(|v| v.is_absolute())
         .unwrap_or_else(|| fallback.to_owned())
 }
-pub fn config_root() -> PathBuf {
-    xdg("XDG_CONFIG_HOME", &home().join(".config"))
-}
-pub fn data_root() -> PathBuf {
-    xdg("XDG_DATA_HOME", &home().join(".local/share")).join("happy-bot")
+/// The user's preferred port, or 0 to let the system choose one.
+fn port_for_uid(id: u32) -> u16 {
+    u16::try_from(u64::from(id.saturating_sub(1000)) + 19000).unwrap_or(0)
 }
 
+mod discovery;
+pub use discovery::*;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
-
 #[cfg(target_os = "windows")]
-pub type Native = Windows;
+mod windows;
+#[cfg(target_os = "windows")]
+pub use self::windows::*;
 
 pub fn accounting_path() -> std::io::Result<PathBuf> {
     use std::{fs, io};

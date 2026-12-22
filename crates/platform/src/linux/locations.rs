@@ -10,7 +10,7 @@
 //! its kind and points at an existing private directory owned by the user.
 //! Relocated targets join `files::private_roots`, so search, attachments and
 //! file tools never expose them.
-use super::{config_root, data_root, uid};
+use super::{data_root, settings_dir, uid};
 use serde_json::Value;
 use std::{
     fs,
@@ -84,7 +84,7 @@ pub fn anchors(kind: &str) -> Vec<PathBuf> {
     paths
 }
 pub fn state_file() -> PathBuf {
-    config_root().join("happy-bot/feature-locations.json")
+    settings_dir().join("feature-locations.json")
 }
 /// Where an anchor lives for a chosen folder; the anchor itself for "".
 pub fn target(folder: &str, kind: &str, anchor: &Path) -> PathBuf {

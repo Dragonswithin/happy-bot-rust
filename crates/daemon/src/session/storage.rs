@@ -109,9 +109,7 @@ fn existing(dir: &Path) -> &Path {
 }
 /// Free bytes available to the user on the volume that will hold `dir`.
 fn free(dir: &Path) -> u64 {
-    nix::sys::statvfs::statvfs(existing(dir)).map_or(0, |v| {
-        v.blocks_available().saturating_mul(v.fragment_size())
-    })
+    happy_bot_platform::disk::space(existing(dir)).map_or(0, |v| v.free)
 }
 /// The saved choice for one category, falling back to the shared folder.
 fn raw<'a>(c: &'a Storage, kind: &str) -> &'a str {
@@ -330,7 +328,7 @@ fn used(c: &Config, kind: &str) -> u64 {
 fn status(s: &Session, kind: &str) -> Result {
     if matches!(kind, "settings" | "session") {
         let path = if kind == "settings" {
-            platform::config_root().join("happy-bot")
+            platform::settings_dir()
         } else {
             platform::runtime_root()
         };

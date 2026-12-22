@@ -80,8 +80,8 @@ impl Index {
         let dir = platform::data_root();
         let free = dir
             .ancestors()
-            .find_map(|p| nix::sys::statvfs::statvfs(p).ok())
-            .map_or(0, |v| v.blocks_available() * v.fragment_size());
+            .find_map(|p| happy_bot_platform::disk::space(p).ok())
+            .map_or(0, |v| v.free);
         let large = free >= 1024 * 1024 * 1024
             && engine::available() >= 1024. * 1024. * 1024.
             && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 2);

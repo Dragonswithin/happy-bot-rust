@@ -221,13 +221,10 @@ async fn updates() -> Option<bool> {
 fn disk() -> Option<bool> {
     let mut ok = true;
     for path in [platform::home().as_path(), Path::new("/")] {
-        if let Ok(st) = nix::sys::statvfs::statvfs(path)
-            && st.blocks() > 0
+        if let Ok(space) = happy_bot_platform::disk::space(path)
+            && space.total > 0
         {
-            let free = st.blocks_available();
-            if free.saturating_mul(st.fragment_size()) <= 10 * 1024 * 1024 * 1024
-                && free <= st.blocks() / 10
-            {
+            if space.free <= 10 * 1024 * 1024 * 1024 && space.free <= space.total / 10 {
                 return Some(true);
             }
         } else {

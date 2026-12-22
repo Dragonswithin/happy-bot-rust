@@ -12,10 +12,10 @@
 //! program is unavailable; a program's own error is the failure.
 use super::{Fault, Result, Turn, Value, gate, limit, paths, required};
 use crate::session::platform;
+use happy_bot_platform::process::detach;
 use regex::Regex;
 use std::{
     net::{TcpStream, ToSocketAddrs},
-    os::unix::process::CommandExt,
     process::Stdio,
     sync::LazyLock,
     time::{Duration, Instant},
@@ -270,7 +270,7 @@ async fn editor(ws: &str, args: &Value) -> Result<String> {
                 )
             })?;
             let mut open = tokio::process::Command::new(opener);
-            open.arg(&path).process_group(0);
+            open.arg(&path);
             let out = match crate::session::process::run(&mut open, &[], 64 * 1024, 15).await {
                 Err(e) if e.code == "timeout" => None,
                 other => Some(other?),
@@ -300,12 +300,11 @@ async fn editor(ws: &str, args: &Value) -> Result<String> {
     if let Some(line) = line {
         command.args([flag, &line.to_string()]);
     }
-    command
+    detach(&mut command)
         .arg(&path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0)
         .spawn()
         .map_err(|e| Fault::failed(format!("could not open {shown}: {e}")))?;
     Ok(match line {

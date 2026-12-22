@@ -192,7 +192,7 @@ pub(super) async fn start(s: Arc<Session>) {
 /// reference result object, notifies about newer editions and plays the
 /// outcome's sound; fails when a check or download failed.
 pub(super) fn scheduled_main() -> super::Result<()> {
-    let config = platform::config_root().join("happy-bot/config.json");
+    let config = platform::settings_dir().join("config.json");
     let profile = preferences::Profile::load(&config, &platform::home())?;
     let c = profile.read().value.clone();
     let runtime = tokio::runtime::Builder::new_current_thread()

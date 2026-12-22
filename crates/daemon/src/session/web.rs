@@ -11,7 +11,7 @@ use std::{collections::HashSet, path::PathBuf, sync::Mutex};
 static WRITE: Mutex<()> = Mutex::new(());
 
 fn file(name: &str) -> PathBuf {
-    platform::config_root().join("happy-bot").join(name)
+    platform::settings_dir().join(name)
 }
 fn queries_file() -> PathBuf {
     platform::runtime_root().join("web-searches.json")

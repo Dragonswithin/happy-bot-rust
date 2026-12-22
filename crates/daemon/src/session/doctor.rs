@@ -104,7 +104,7 @@ pub(super) async fn run(s: &Session) -> Result {
         ));
     }
     let allowed = store::bytes(
-        &platform::config_root().join("happy-bot/keyboard-portal-token"),
+        &platform::settings_dir().join("keyboard-portal-token"),
         16384,
     )
     .is_ok_and(|b| b.is_some_and(|t| !t.trim_ascii().is_empty()));

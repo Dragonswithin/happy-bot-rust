@@ -8,35 +8,50 @@
 //! `applications` reads the desktop-entry catalogue the assistant's application tools use;
 //! `quick` reads the narrower launcher catalogue for search.
 //! `devices` parses device utility output for the daemon's system tools without running them.
+//! `disk`, `process` and `session` have counterparts with the same functions on Windows.
 pub mod applications;
 pub mod apps;
 pub mod devices;
-mod discovery;
+pub mod disk;
 pub mod files;
 pub mod locations;
+pub mod process;
 pub mod quick;
+mod session;
 use super::*;
-pub use discovery::*;
 use happy_bot_core::{Broker, MonthlyCosts, read_regular};
 use nix::unistd::{Gid, Group, Uid, User};
+pub use session::SessionDir;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 
 pub fn uid() -> u32 {
     Uid::current().as_raw()
 }
-pub fn runtime_root() -> PathBuf {
+pub fn config_root() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", &home().join(".config"))
+}
+/// Happy Bot's own settings folder.
+pub fn settings_dir() -> PathBuf {
+    config_root().join("happy-bot")
+}
+pub fn data_root() -> PathBuf {
+    xdg("XDG_DATA_HOME", &home().join(".local/share")).join("happy-bot")
+}
+/// The folder of the lock that an update takes before it replaces programs.
+/// A manual run without a user manager has no live installer and no folder.
+pub fn update_lock_dir() -> Option<PathBuf> {
     env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
+}
+pub fn runtime_root() -> PathBuf {
+    update_lock_dir()
         .map(|p| p.join("happy-bot"))
         .unwrap_or_else(|| PathBuf::from(format!("/tmp/happy-bot-{}", uid())))
 }
 pub fn default_port() -> u16 {
     port_for_uid(uid())
-}
-fn port_for_uid(id: u32) -> u16 {
-    u16::try_from(u64::from(id.saturating_sub(1000)) + 19000).unwrap_or(0)
 }
 pub fn username() -> String {
     ["LOGNAME", "USER", "LNAME", "USERNAME"]

@@ -207,9 +207,7 @@ pub(super) fn free_space(folder: &Path) -> u64 {
         .ancestors()
         .find(|d| d.exists())
         .unwrap_or(Path::new("/"));
-    nix::sys::statvfs::statvfs(existing).map_or(0, |v| {
-        v.blocks_available().saturating_mul(v.fragment_size())
-    })
+    happy_bot_platform::disk::space(existing).map_or(0, |v| v.free)
 }
 
 #[cfg(test)]

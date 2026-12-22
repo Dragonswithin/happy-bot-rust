@@ -27,6 +27,21 @@ supplies small adapters with the same functions on each system: private files, r
 session identity, opening files, application list, file index, notifications, trash, timers and
 isolation. Linux tests must give the same results after every move.
 
+`crates/platform/tests/adapters.rs` holds the promises both systems must keep. Finished so far:
+
+| Adapter | Linux | Windows |
+|---|---|---|
+| Private files (`disk`) | modes and owner | protected access list for the user, SYSTEM and administrators, inherited by new files |
+| Running programs (`process`) | process group | job object; the program starts suspended, joins the job and then runs, without a console window |
+| Session folder (`SessionDir`) | open descriptor | open handle that keeps the folder in place, and a lock file |
+
+Happy Bot stores everything for a user in `%LOCALAPPDATA%\Happy Bot` (`Settings`, `Data`, `Session`), so that one
+rule keeps commands out of it. That folder survives a restart and Windows soon reuses process IDs. A program that
+started after the session files were written therefore does not count as the daemon.
+
+`happy_bot_core::paths` refuses network, device, hidden-stream and disguised names by their spelling. Opening
+`\\server\share` alone would send the user's sign-in to that server.
+
 ## Steps
 
 1. [ ] Test machine and a native build on GitHub's Windows runner.
@@ -77,5 +92,9 @@ workspace. All of this must hold for a standard user:
 **Reporting to Microsoft.** A release build of the library made on Windows includes a signed component
 that reports each run, with no switch at run time. `MXC_TELEMETRY_COMPONENT_PATH` set to an empty value leaves it
 out at build time. Happy Bot ships only without it.
+
+GitHub's Windows Server 2025 (24H2, build 26100.34034) does not offer this isolation: the library answers "PSEC is
+not enabled" and refuses every command. The job there checks the refusal and warns that the other checks did not
+run. The result that counts comes from the test machine and is still open.
 
 If the library fails, the same checks decide on Windows' AppContainer without it.

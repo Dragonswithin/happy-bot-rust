@@ -1,6 +1,6 @@
 //! Platform-specific checks for local search. Recheck the target at activation
 //! and pass one absolute argument to the desktop opener.
-use super::{config_root, data_root, home, runtime_root};
+use super::{data_root, home, runtime_root, settings_dir};
 use happy_bot_core::search::{Backend, Candidate, Hit, Kind, Outcome, Problem};
 use std::{
     collections::{HashSet, VecDeque},
@@ -22,7 +22,7 @@ pub fn program(name: &str) -> Option<PathBuf> {
 }
 
 pub fn private_roots() -> Vec<PathBuf> {
-    let mut roots = vec![config_root().join("happy-bot"), data_root(), runtime_root()];
+    let mut roots = vec![settings_dir(), data_root(), runtime_root()];
     roots.extend(
         roots
             .iter()

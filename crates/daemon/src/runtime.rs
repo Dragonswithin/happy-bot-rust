@@ -1,57 +1,47 @@
-//! Own the session directory lock and atomically publish two private files.
-//! All operations stay relative to the opened directory even if it moves.
+//! Own the session folder's lock and atomically publish two private files.
+//! `platform::SessionDir` keeps every operation inside the folder that was
+//! opened, even if somebody moves it or puts another one in its place.
 use super::session::Result;
-use happy_bot_platform as platform;
-use nix::{
-    fcntl::{OFlag, openat, renameat},
-    sys::stat::Mode,
-    unistd::{UnlinkatFlags, unlinkat},
-};
+use happy_bot_platform::{self as platform, SessionDir, disk};
 use serde_json::Value;
 use std::{
     fs,
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
     path::PathBuf,
     time::Duration,
 };
 
 pub struct Published {
-    directory: fs::File,
+    directory: SessionDir,
     owned: Vec<(&'static str, fs::File, Vec<u8>)>,
 }
 
 /// Shared by session changes, chat turns and dirty UI surfaces. The installer
 /// takes the exclusive side before switching an active desktop session.
 pub fn hold_update() -> io::Result<Option<fs::File>> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|d| d.is_absolute())
-    else {
-        // Manual foreground runs without a user manager have no live installer.
+    let Some(dir) = platform::update_lock_dir() else {
         return Ok(None);
     };
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .custom_flags(nix::libc::O_NOFOLLOW)
-        .open(dir.join("happy-bot-rust-update.lock"))?;
+    let mut options = fs::OpenOptions::new();
+    options.create(true).append(true);
+    let file = disk::open_plain(
+        disk::private(&mut options),
+        &dir.join("happy-bot-rust-update.lock"),
+    )?;
     file.try_lock_shared()?;
     Ok(Some(file))
 }
 
-fn read_optional(dir: &fs::File, name: &str) -> io::Result<Option<Vec<u8>>> {
-    match platform::read_session_file(dir, name) {
-        Ok((_, bytes)) => Ok(Some(bytes)),
+fn read_optional(dir: &SessionDir, name: &str) -> io::Result<Option<(fs::File, Vec<u8>)>> {
+    match dir.read(name) {
+        Ok(found) => Ok(Some(found)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
 }
-fn check_owner(directory: &fs::File) -> Result<()> {
+fn check_owner(directory: &SessionDir) -> Result<()> {
     let token = read_optional(directory, "token")?;
-    let Some(bytes) = read_optional(directory, "daemon.json")? else {
+    let Some((published, bytes)) = read_optional(directory, "daemon.json")? else {
         if token.is_some() {
             return Err("runtime token has no identifiable owner".into());
         }
@@ -62,7 +52,7 @@ fn check_owner(directory: &fs::File) -> Result<()> {
         .as_u64()
         .and_then(|v| u32::try_from(v).ok())
         .ok_or("invalid daemon pid")?;
-    if !platform::pid_alive(pid)? {
+    if !SessionDir::publisher_alive(pid, &published)? {
         return Ok(());
     }
     let addr =
@@ -85,16 +75,13 @@ fn check_owner(directory: &fs::File) -> Result<()> {
 }
 impl Published {
     pub fn open(root: PathBuf) -> Result<Self> {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&root)?;
-        let directory = platform::open_runtime(&root)?;
+        disk::private_dirs(&root)?;
+        let mut directory = SessionDir::open(&root)?;
         directory
-            .try_lock()
+            .lock()
             .map_err(|_| "runtime directory is already in use")?;
         check_owner(&directory)?;
-        directory.set_permissions(fs::Permissions::from_mode(0o700))?;
+        directory.make_private()?;
         Ok(Self {
             directory,
             owned: Vec::new(),
@@ -106,20 +93,14 @@ impl Published {
             ".{name}.{:016x}",
             getrandom::u64().map_err(|e| e.to_string())?
         );
-        let mut file = fs::File::from(openat(
-            dir,
-            tmp.as_str(),
-            OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_WRONLY | OFlag::O_CLOEXEC,
-            Mode::S_IRUSR | Mode::S_IWUSR,
-        )?);
+        let mut file = dir.create(&tmp)?;
         let mut publish = || -> Result<()> {
-            file.set_permissions(fs::Permissions::from_mode(0o600))?;
             file.write_all(bytes)?;
-            renameat(dir, tmp.as_str(), dir, name)?;
+            dir.rename(&tmp, name)?;
             Ok(())
         };
         if let Err(err) = publish() {
-            let _ = unlinkat(dir, tmp.as_str(), UnlinkatFlags::NoRemoveDir);
+            let _ = dir.remove(&tmp);
             return Err(err);
         }
         self.owned.push((name, file, bytes.to_vec()));
@@ -129,12 +110,12 @@ impl Published {
 impl Drop for Published {
     fn drop(&mut self) {
         for (name, file, bytes) in self.owned.iter().rev() {
-            if let Ok((current, stored)) = platform::read_session_file(&self.directory, name)
+            if let Ok((current, stored)) = self.directory.read(name)
                 && stored == *bytes
-                && let (Ok(a), Ok(b)) = (file.metadata(), current.metadata())
-                && (a.dev(), a.ino()) == (b.dev(), b.ino())
+                && let (Ok(a), Ok(b)) = (disk::facts(file), disk::facts(&current))
+                && (a.volume, a.file) == (b.volume, b.file)
             {
-                let _ = unlinkat(&self.directory, *name, UnlinkatFlags::NoRemoveDir);
+                let _ = self.directory.remove(name);
             }
         }
     }

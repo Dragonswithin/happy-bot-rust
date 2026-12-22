@@ -1,12 +1,12 @@
 //! Bounded, private, crash-safe storage shared by the user session services.
 use super::api::{Fault, Result};
 use happy_bot_core::read_regular;
+use happy_bot_platform::disk;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::Path,
 };
 
@@ -27,10 +27,7 @@ pub(super) fn random_id() -> Result<String> {
     Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
 }
 pub(super) fn mkdir(dir: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .recursive(true)
-        .create(dir)
+    disk::private_dirs(dir)
 }
 pub(super) fn bytes(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
     match read_regular(path, limit) {
@@ -72,10 +69,8 @@ pub(super) fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
         ));
     }
     let temp = dir.join(format!(".{}.part", random_id()?));
-    let mut out = fs::OpenOptions::new()
-        .mode(0o600)
-        .create_new(true)
-        .write(true)
+    let mut options = fs::OpenOptions::new();
+    let mut out = disk::private(options.create_new(true).write(true))
         .open(&temp)
         .map_err(|_| storage())?;
     let commit = || -> io::Result<()> {
@@ -83,9 +78,7 @@ pub(super) fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
         out.sync_all()?;
         drop(out);
         fs::rename(&temp, path)?;
-        if let Ok(directory) = fs::File::open(dir) {
-            let _ = directory.sync_all();
-        }
+        let _ = disk::sync_dir(dir);
         Ok(())
     };
     commit().map_err(|_| {

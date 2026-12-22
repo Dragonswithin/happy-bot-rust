@@ -225,35 +225,20 @@ async fn probe(name: &str, args: &[&str], seconds: u64) -> Option<String> {
 }
 
 /// Run a long program and hand each line of its combined output to `line`.
-/// Dropping the future or passing the deadline kills its whole process
-/// group, so helpers such as ffmpeg stop with it. Returns whether it succeeded.
+/// Dropping the future or passing the deadline ends its whole process
+/// tree, so helpers such as ffmpeg stop with it. Returns whether it succeeded.
 async fn stream(
     mut cmd: tokio::process::Command,
     seconds: u64,
     mut line: impl FnMut(String),
 ) -> Result<bool> {
     use tokio::io::{AsyncBufReadExt, BufReader};
-    struct Group(Option<i32>);
-    impl Drop for Group {
-        fn drop(&mut self) {
-            if let Some(id) = self.0 {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(id),
-                    nix::sys::signal::Signal::SIGKILL,
-                );
-            }
-        }
-    }
-    let mut child = cmd
-        .env("LC_ALL", "C")
-        .kill_on_drop(true)
-        .process_group(0)
+    cmd.env("LC_ALL", "C")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|_| Fault::failed("Could not start the program."))?;
-    let mut group = Group(child.id().map(|v| v as i32));
+        .stderr(std::process::Stdio::piped());
+    let (mut child, tree) =
+        process::start(&mut cmd).map_err(|_| Fault::failed("Could not start the program."))?;
     let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut err = BufReader::new(child.stderr.take().unwrap()).lines();
     let work = async {
@@ -278,7 +263,7 @@ async fn stream(
     let status = tokio::time::timeout(std::time::Duration::from_secs(seconds), work)
         .await
         .map_err(|_| Fault::new("timeout", "The program took too long to respond."))??;
-    group.0 = None;
+    tree.release();
     Ok(status.success())
 }
 /// A D-Bus value as JSON: numbers, strings, booleans, arrays and string-keyed

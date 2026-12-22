@@ -81,10 +81,22 @@ jobs:
       - run: rustup default 1.99
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
-        continue-on-error: true
       # Trial of Windows' process isolation (docs/WINDOWS.md). The account here
       # is an administrator, so the test machine's run is the one that counts.
+      # Where Windows does not offer it, every command must still be refused.
       - name: Windows build
         run: Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select-Object ProductName, DisplayVersion, CurrentBuild, UBR
-      - run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml --no-fail-fast -- --test-threads 1 --nocapture
-        continue-on-error: true
+      - run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml --no-run
+      - run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml a_rule_that_cannot_be_enforced_is_refused -- --nocapture
+      - name: Is the protection offered here?
+        id: protection
+        shell: bash
+        run: |
+          if cargo test --locked --manifest-path tests/windows/protection/Cargo.toml windows_enforces_the_rules_itself -- --nocapture; then
+            echo "offered=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Protection checks did not run::This Windows does not offer the process isolation Happy Bot needs. The other hostile checks were skipped, not passed."
+          fi
+      - name: Protection checks
+        if: steps.protection.outputs.offered == 'true'
+        run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml --no-fail-fast -- --test-threads 1 --nocapture

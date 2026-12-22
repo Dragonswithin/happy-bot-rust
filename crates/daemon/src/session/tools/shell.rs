@@ -13,8 +13,8 @@
 //! (the chat's project, else home), without a terminal or input, in its own
 //! process group, stdout and stderr merged. The latest output line is sent as a
 //! `tool_progress` event at most once a second. A timeout (the user's
-//! `command_timeout_seconds`, at most 1800) or cancellation kills the whole
-//! group. Output is cleaned of terminal control sequences and carriage-return
+//! `command_timeout_seconds`, at most 1800) or cancellation ends the whole
+//! process tree. Output is cleaned of terminal control sequences and carriage-return
 //! redraws (`clean`) and shortened to its start and end. A non-zero exit, a
 //! timeout or a stop is a failed step carrying the same text. `terminal` owns
 //! `run_in_terminal`.
@@ -23,8 +23,7 @@ use super::{
     gate::{self, Assessment},
     paths, sandbox, shell_reads, shell_risk, shell_words,
 };
-use crate::session::platform;
-use nix::sys::signal::{Signal, killpg};
+use crate::session::{platform, process};
 use regex::Regex;
 use serde_json::json;
 use std::{
@@ -202,14 +201,6 @@ pub(super) fn assess(ws: &str, name: &str, args: &Value) -> Result<Assessment> {
     })
 }
 
-struct Group(Option<nix::unistd::Pid>);
-impl Drop for Group {
-    fn drop(&mut self) {
-        if let Some(id) = self.0 {
-            let _ = killpg(id, Signal::SIGKILL);
-        }
-    }
-}
 /// Bounded capture: the start and the latest end of the output.
 #[derive(Default)]
 struct Capture {
@@ -307,14 +298,11 @@ async fn run_command(turn: &mut Turn, args: &Value) -> Result<String> {
                 .try_clone()
                 .map_err(|_| Fault::failed("could not start the command"))?,
         ))
-        .stderr(Stdio::from(writer))
-        .process_group(0)
-        .kill_on_drop(true);
-    let mut child = spawn
-        .spawn()
+        .stderr(Stdio::from(writer));
+    // Kept until the end, so nothing the command left in the background stays.
+    let (mut child, tree) = process::start(&mut spawn)
         .map_err(|e| Fault::failed(format!("could not start the command: {e}")))?;
     drop(spawn);
-    let _group = Group(child.id().map(|id| nix::unistd::Pid::from_raw(id as i32)));
     let mut pipe = tokio::net::unix::pipe::Receiver::from_owned_fd(reader)
         .map_err(|_| Fault::failed("could not read the command's output"))?;
     let (started, mut shown) = (Instant::now(), Instant::now());
@@ -358,10 +346,8 @@ async fn run_command(turn: &mut Turn, args: &Value) -> Result<String> {
             progress(turn, &text).await?;
         }
     }
-    if !stopped.is_empty()
-        && let Some(id) = child.id()
-    {
-        let _ = killpg(nix::unistd::Pid::from_raw(id as i32), Signal::SIGKILL);
+    if !stopped.is_empty() {
+        tree.kill();
     }
     let status = child
         .wait()
