@@ -319,6 +319,15 @@ impl Drop for Claim {
     }
 }
 impl Index {
+    fn free(&self, id: &str) -> Result<()> {
+        if self.active.contains_key(id) || self.active.len() >= 12 {
+            return Err(Fault::new(
+                "busy",
+                "A request is still running. Stop it or wait for it to finish.",
+            ));
+        }
+        Ok(())
+    }
     fn get(&self, id: &str) -> Result<Chat> {
         if let Some(chat) = self.memory.get(id) {
             return Ok(chat.clone());
@@ -511,14 +520,13 @@ impl Archive {
     pub fn get(&self, id: &str) -> Result<Chat> {
         self.lock()?.get(id)
     }
+    /// Refuses a request that would have to wait for one that runs.
+    pub fn free(&self, id: &str) -> Result<()> {
+        self.lock()?.free(id)
+    }
     pub fn claim(&self, id: &str, text: &str, ephemeral: bool) -> Result<(Chat, Claim)> {
         let mut index = self.lock()?;
-        if index.active.contains_key(id) || index.active.len() >= 12 {
-            return Err(Fault::new(
-                "busy",
-                "A request is still running. Stop it or wait for it to finish.",
-            ));
-        }
+        index.free(id)?;
         let mut chat = if !id.is_empty() && !ephemeral {
             match index.get(id) {
                 Ok(c) => c,

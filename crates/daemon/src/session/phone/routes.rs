@@ -9,7 +9,7 @@ use super::{
     super::{
         Session, api,
         api::{Fault, Result},
-        search,
+        engine, search,
     },
     LINK_VERSION, Peer, Who, chat, computer_name, outbox,
     pairing::Stage,
@@ -269,6 +269,11 @@ async fn kept(session: Arc<Session>, phone: store::Phone, call: &Call) -> Result
         (_, ["conversations", rest @ ..]) => {
             chat_allowed()?;
             chat::conversations(&session, &phone, &call.method, rest, call).await?
+        }
+        ("POST", ["models", "restart"]) => {
+            allowed(may.approve, "Approve changes")?;
+            let path = "/models/local-engine/restart";
+            engine::route(&session, &super::input(path, json!({}))).await?
         }
         ("GET", ["context"]) => {
             chat_allowed()?;

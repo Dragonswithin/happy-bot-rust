@@ -61,9 +61,14 @@ fn a_turn_outlives_its_connection_and_never_runs_twice() {
     let first = stream.next().unwrap();
     assert_eq!((first.0, &first.1["type"]), (1, &json!("start")));
     assert!(first.1["tools"].is_null());
+    assert_eq!(first.1["message"], "Name a lake");
     let (seen, _) = stream
         .find(|(_, e)| e["type"] == "text_delta" && e["text"] == "Lake ")
         .unwrap();
+    // A second request has to wait, and its id stays unused until it runs.
+    let early = json!({"request_id":"request-2","message":"And a sea","conversation_id":chat});
+    let (status, refused) = phone.call("POST", "/v1/ask", &early).unwrap();
+    assert_eq!((status, &refused["code"]), (409, &json!("busy")));
     // The connection is gone. The same request arrives again: it is the same turn.
     drop(stream);
     assert_eq!(send_ask(&phone, "request-1", "Name a lake"), turn);

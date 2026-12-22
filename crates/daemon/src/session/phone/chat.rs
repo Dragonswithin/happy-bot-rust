@@ -8,11 +8,11 @@
 use super::{
     super::{
         Session,
-        api::{self, Fault, Input, Result},
+        api::{self, Fault, Result},
         assistant, context, history,
         turns::{Client, Next, Running},
     },
-    confirm, ledger, pictures,
+    confirm, input, ledger, pictures,
     routes::{Call, allowed, not_allowed},
     store::Phone,
 };
@@ -31,14 +31,6 @@ pub(super) fn client(phone: &Phone) -> Client {
     Client::Phone {
         id: phone.id.clone(),
         name: phone.name.clone(),
-    }
-}
-fn input(path: &str, body: Value) -> Input {
-    Input {
-        method: Method::POST,
-        path: path.into(),
-        query: Default::default(),
-        body,
     }
 }
 fn turn(session: &Session, id: &str, client: &Client) -> Result<Arc<Running>> {
@@ -74,6 +66,7 @@ pub(super) async fn ask(session: &Arc<Session>, phone: &Phone, call: &Call) -> R
         });
     }
     // Refuse before the request counts as used: the phone sends it again later.
+    session.archive.free(call.arg("conversation_id"))?;
     drop(crate::runtime::hold_update().map_err(|_| super::super::updating())?);
     let id = super::files::random_id()?;
     ledger::add(&phone.id, request, &id)?;

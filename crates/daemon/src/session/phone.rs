@@ -27,7 +27,7 @@ mod tls;
 
 use super::{
     Session,
-    api::{Fault, Result},
+    api::{Fault, Input, Result},
     process, store as files,
 };
 pub(super) use ask_here::ask_here;
@@ -99,6 +99,15 @@ impl Default for Hub {
             asking: Default::default(),
             outbox: Default::default(),
         }
+    }
+}
+/// A call to one of the desktop's own routes, made by the phone's code.
+fn input(path: &str, body: Value) -> Input {
+    Input {
+        method: axum::http::Method::POST,
+        path: path.into(),
+        query: Default::default(),
+        body,
     }
 }
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {

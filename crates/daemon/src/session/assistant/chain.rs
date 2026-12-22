@@ -179,7 +179,9 @@ impl Turn {
         };
         let mut specs = tools::registry(config, selected, self.buttons, self.dry, &candidates);
         self.connected.extend(&mut specs);
-        self.emit(json!({"type":"start","conversation_id":self.chat.id,"title":self.chat.title,"created":self.chat.created,"model":first,"tools":specs.iter().map(|s|&s["name"]).collect::<Vec<_>>(),"warnings":self.connected.warnings})).await?;
+        // The question comes along for a client that joins somebody else's turn.
+        let message = self.chat.messages.last().map(|m| &m["text"]);
+        self.emit(json!({"type":"start","message":message,"conversation_id":self.chat.id,"title":self.chat.title,"created":self.chat.created,"model":first,"tools":specs.iter().map(|s|&s["name"]).collect::<Vec<_>>(),"warnings":self.connected.warnings})).await?;
         for reason in &skipped {
             self.emit(json!({"type":"notice","message":format!("Skipped {reason}.")}))
                 .await?;

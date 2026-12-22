@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncWrite},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpListener,
     sync::Semaphore,
     task::JoinSet,
@@ -104,8 +104,10 @@ pub(super) async fn serve<S>(session: Arc<Session>, acceptor: TlsAcceptor, strea
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let Ok(Ok(stream)) = timeout(HANDSHAKE, acceptor.accept(stream)).await else {
-        return;
+    let stream = match timeout(HANDSHAKE, acceptor.accept(stream).into_fallible()).await {
+        Ok(Ok(stream)) => stream,
+        Ok(Err((_, refused))) => return hang_up(refused).await,
+        Err(_) => return,
     };
     let Some(pin) = stream
         .get_ref()
@@ -156,6 +158,17 @@ where
             }
         }
     }
+}
+
+/// Closes a refused connection so that the other side can read why. It has often sent
+/// its first request already, and closing on unread data would destroy the alert.
+async fn hang_up<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S) {
+    let _ = timeout(Duration::from_secs(1), async {
+        stream.shutdown().await?;
+        let mut unread = stream.take(64 * 1024);
+        tokio::io::copy(&mut unread, &mut tokio::io::sink()).await
+    })
+    .await;
 }
 
 /// Counts a phone as connected for as long as its connection lives.
