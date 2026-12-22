@@ -194,14 +194,20 @@ DAV fixture. Test captures and logs stay outside this checkout.
   [Potion 8M](https://huggingface.co/minishlab/potion-base-8M) weights after
   size and digest checks. Rust stores passages in `file-index/rust.sqlite`,
   separate from legacy databases. A changed file is excluded until refreshed.
-  The new format needs its own indexing pass. Binary inputs above 256 MiB are
-  skipped. OCR requires English Tesseract data. PDFs use Poppler. Text, DOCX
-  and ODT share a bounded reader with attachment previews where applicable.
+  The new format needs its own indexing pass. A run reads only new and changed
+  files, and an unchanged file costs no disk write. Files without text are
+  remembered as such. Files that could not be read, or that contain a saved
+  credential, are tried again on every run and named in the settings. If only
+  part of a file could not be read and the rest has no text, it counts as not
+  read. Binary inputs above 256 MiB are skipped. OCR requires English
+  Tesseract data. PDFs use Poppler. Text, DOCX and ODT share a bounded reader
+  with attachment previews where applicable.
 - `tests/meaning.sh` needs no downloads. Pass a test folder containing both
   model directories for the extended checks. The extended run verified all
   six document scores against [Model2Vec 0.11](https://pypi.org/project/model2vec/0.11.0/)
   to three decimals. It also verified pause, restart, clearing, stale files,
-  restricted paths, PDF text and real OCR of a rasterized page.
+  restricted paths, PDF text, real OCR of a rasterized page and which files a
+  later run reads again.
 - Pending checks include provider package installation in fresh distributions,
   a clean SearXNG deployment, expired account credentials, large folders and
   non-English documents. Keep plugin execution and cross-desktop behavior

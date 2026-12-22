@@ -1,3 +1,19 @@
+//! The document index on disk: `file-index/rust.sqlite` in the data folder,
+//! private to the user. One indexing run at a time writes it (`build`, on a
+//! blocking thread, until it is done or paused or the selection changes), and
+//! `search` reads it.
+//!
+//! A run reads only files that are new or changed (`source::identity`).
+//! `documents` has a row for every file that was read, under a hash of the
+//! index settings (`scope`), and `passages` holds its text with vectors. A
+//! file without text has a row and no passages, so it is not read again
+//! either. A file that could not be read, or that contains a saved credential,
+//! gets no row: every run tries it again and names it in the status
+//! (`problems`). A finished run drops the rows of all other files.
+//!
+//! An unchanged file costs no disk write, since the list of files to keep is
+//! in memory (`present`). A document with text is stored at once; files
+//! without text are stored `BATCH` at a time, which is the most a crash loses.
 use super::{
     potion::Encoder,
     source::{self, Exclusions},
@@ -15,10 +31,20 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
+
+/// The most files without text that wait to be stored together.
+const BATCH: usize = 200;
+
+/// What reading one file gave. Without passages it holds no text.
+struct Document {
+    path: String,
+    stamp: String,
+    passages: Vec<(String, Vec<u8>)>,
+}
 
 fn path() -> PathBuf {
     platform::data_root().join("file-index/rust.sqlite")
@@ -49,7 +75,7 @@ pub(super) fn remove() -> Result<()> {
 }
 fn open(write: bool) -> Result<Connection> {
     let p = safe()?;
-    let mode = if write {
+    if write {
         store::mkdir(p.parent().ok_or_else(store::storage)?).map_err(|_| store::storage())?;
         if !p.exists() {
             fs::File::options()
@@ -59,6 +85,14 @@ fn open(write: bool) -> Result<Connection> {
                 .open(&p)
                 .map_err(|_| store::storage())?;
         }
+    }
+    connect(&p, write).map_err(problem)
+}
+/// Opens the existing file `p`. A writer also gets the tables and an empty
+/// list of the files its run keeps. `documents.seen` is no longer used; it
+/// stays so that an earlier build can still open the index after a rollback.
+fn connect(p: &Path, write: bool) -> rusqlite::Result<Connection> {
+    let mode = if write {
         OpenFlags::SQLITE_OPEN_READ_WRITE
     } else {
         OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -66,20 +100,60 @@ fn open(write: bool) -> Result<Connection> {
     let db = Connection::open_with_flags(
         p,
         mode | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(problem)?;
-    db.busy_timeout(Duration::from_secs(3)).map_err(problem)?;
+    )?;
+    db.busy_timeout(Duration::from_secs(3))?;
     db.execute_batch(
         "PRAGMA trusted_schema = OFF; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;",
-    )
-    .map_err(problem)?;
+    )?;
     if write {
         db.execute_batch("PRAGMA secure_delete = ON;
             CREATE TABLE IF NOT EXISTS documents (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, scope TEXT NOT NULL, seen TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS passages (file TEXT NOT NULL REFERENCES documents(path) ON DELETE CASCADE, content TEXT NOT NULL, vector BLOB NOT NULL);
-            CREATE INDEX IF NOT EXISTS passages_by_file ON passages(file);").map_err(problem)?;
+            CREATE INDEX IF NOT EXISTS passages_by_file ON passages(file);
+            CREATE TEMP TABLE present (path TEXT PRIMARY KEY);")?;
     }
     Ok(db)
+}
+/// Keeps an unchanged file and tells whether it has text. `None` means that
+/// the file has to be read.
+fn keep(db: &Connection, scope: &str, path: &str, stamp: &str) -> rusqlite::Result<Option<bool>> {
+    let kept = db.execute(
+        "INSERT INTO present SELECT path FROM documents WHERE path=?1 AND stamp=?2 AND scope=?3",
+        [path, stamp, scope],
+    )?;
+    if kept == 0 {
+        return Ok(None);
+    }
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM passages WHERE file=?1)",
+        [path],
+        |row| row.get(0),
+    )
+    .map(Some)
+}
+/// Stores files that were read, in place of what the index held for them.
+fn save(db: &mut Connection, scope: &str, read: &[Document]) -> rusqlite::Result<()> {
+    let tx = db.transaction()?;
+    for file in read {
+        tx.execute("DELETE FROM documents WHERE path=?1", [&file.path])?;
+        tx.execute(
+            "INSERT INTO documents VALUES(?1,?2,?3,'')",
+            params![file.path, file.stamp, scope],
+        )?;
+        tx.execute("INSERT INTO present VALUES(?1)", [&file.path])?;
+        let mut insert = tx.prepare_cached("INSERT INTO passages VALUES(?1,?2,?3)")?;
+        for (content, vector) in &file.passages {
+            insert.execute(params![file.path, content, vector])?;
+        }
+    }
+    tx.commit()
+}
+/// Drops every file that this run neither kept nor stored.
+fn prune(db: &Connection) -> rusqlite::Result<usize> {
+    db.execute(
+        "DELETE FROM documents WHERE path NOT IN (SELECT path FROM present)",
+        [],
+    )
 }
 fn scope(cfg: &SemanticSearch) -> String {
     store::hash(json!(cfg).to_string().as_bytes())
@@ -93,99 +167,86 @@ pub(super) fn build(s: Arc<Session>, cfg: SemanticSearch, model: Arc<Encoder>) -
     }
     let mut db = open(true)?;
     let key = scope(&cfg);
-    let run = store::random_id()?;
     state.change(|status| {
         status["phase"] = "indexing".into();
         status["message"] = "Indexing documents".into();
         status["total"] = paths.len().into();
     });
-    for (i, path) in paths.into_iter().enumerate() {
+    let mut read = vec![];
+    'files: for (i, path) in paths.into_iter().enumerate() {
         if state.stopped() {
-            return Ok(());
+            break;
         }
         if i % 50 == 0 && scope(&s.settings().value.semantic_search) != key {
             return Err(Fault::failed("The document selection changed."));
         }
         let Some(name) = path.to_str() else { continue };
         state.change(|status| status["current"] = json!(name));
-        let mut ok = false;
+        // Whether the file has text, or `None` if it has to be tried again.
+        let mut searchable = None;
         if let Some((file, stamp)) = source::open(&path, &cfg) {
-            let kept = db
-                .execute(
-                    "UPDATE documents SET seen=?1 WHERE path=?2 AND stamp=?3 AND scope=?4",
-                    params![run, name, stamp, key],
-                )
-                .map_err(problem)?;
-            if kept > 0 {
-                ok = true
-            } else if let Some(bytes) = source::bytes(file, &path, &cfg) {
+            searchable = keep(&db, &key, name, &stamp).map_err(problem)?;
+            if searchable.is_none()
+                && let Some(bytes) = source::bytes(file, &path, &cfg)
+            {
                 let handle = tokio::runtime::Handle::current();
                 let result = handle.block_on(async {
                     tokio::select! {
                         _=state.interrupted()=>None,
-                        r=text::extract(&path,&bytes,cfg.ocr,cfg.max_chars as usize)=>r.ok()
+                        r=text::extract(&path,&bytes,cfg.ocr,cfg.max_chars as usize)=>Some(r)
                     }
                 });
-                if let Some(body) = result.filter(|t| {
-                    !t.trim().is_empty()
-                        && !search::private(t, &s.settings().value, &s.token, false)
-                }) && source::open(&path, &cfg).is_some_and(|(_, after)| after == stamp)
+                let Some(result) = result else { break };
+                if let Ok(body) = result
+                    && !search::private(&body, &s.settings().value, &s.token, false)
+                    && source::open(&path, &cfg).is_some_and(|(_, after)| after == stamp)
                 {
                     let title = path
                         .file_stem()
                         .and_then(|t| t.to_str())
                         .unwrap_or_default();
-                    let rows = text::passages(title, &body);
-                    let mut data = vec![];
-                    for content in rows {
+                    let mut passages = vec![];
+                    for content in text::passages(title, &body) {
                         if state.stopped() {
-                            return Ok(());
+                            break 'files;
                         }
                         let vector = model
                             .encode(&content)
                             .into_iter()
                             .flat_map(f32::to_le_bytes)
                             .collect::<Vec<_>>();
-                        data.push((content, vector));
+                        passages.push((content, vector));
                     }
-                    let tx = db.transaction().map_err(problem)?;
-                    tx.execute("DELETE FROM documents WHERE path=?1", [name])
-                        .map_err(problem)?;
-                    tx.execute(
-                        "INSERT INTO documents VALUES(?1,?2,?3,?4)",
-                        params![name, stamp, key, run],
-                    )
-                    .map_err(problem)?;
-                    {
-                        let mut insert = tx
-                            .prepare_cached("INSERT INTO passages VALUES(?1,?2,?3)")
-                            .map_err(problem)?;
-                        for (content, vector) in data {
-                            insert
-                                .execute(params![name, content, vector])
-                                .map_err(problem)?;
-                        }
+                    let found = !passages.is_empty();
+                    searchable = Some(found);
+                    read.push(Document {
+                        path: name.into(),
+                        stamp,
+                        passages,
+                    });
+                    if found || read.len() == BATCH {
+                        save(&mut db, &key, &read).map_err(problem)?;
+                        read.clear();
                     }
-                    tx.commit().map_err(problem)?;
-                    ok = true;
                 }
             }
         }
         state.change(|status| {
             status["indexed"] = (i + 1).into();
-            if !ok {
+            if searchable != Some(true) {
                 status["skipped"] = (status["skipped"].as_u64().unwrap_or(0) + 1).into();
-                if let Some(problems) = status["problems"].as_array_mut()
-                    && problems.len() < 50
-                {
-                    problems.push(json!(name));
-                }
+            }
+            if searchable.is_none()
+                && let Some(problems) = status["problems"].as_array_mut()
+                && problems.len() < 50
+            {
+                problems.push(json!(name));
             }
         });
     }
+    save(&mut db, &key, &read).map_err(problem)?;
     if !state.stopped() {
-        db.execute("DELETE FROM documents WHERE seen!=?1", [run])
-            .map_err(problem)?;
+        prune(&db).map_err(problem)?;
     }
     Ok(())
 }
@@ -296,4 +357,51 @@ pub(super) fn search(s: &Session, query: &[f32], limit: usize, group: bool) -> R
         return Ok(vec![]);
     }
     Ok(output)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn document(path: &str, passages: &[&str]) -> Document {
+        Document {
+            path: path.into(),
+            stamp: "1".into(),
+            passages: passages.iter().map(|t| (t.to_string(), vec![])).collect(),
+        }
+    }
+    #[test]
+    fn a_later_run_reads_only_what_changed_and_writes_nothing_otherwise() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("index.sqlite");
+        fs::write(&file, "").unwrap();
+        let mut db = connect(&file, true).unwrap();
+        assert_eq!(keep(&db, "all", "/a.png", "1").unwrap(), None);
+        let read = [
+            document("/a.png", &[]),
+            document("/b.txt", &["Tea"]),
+            document("/gone.png", &[]),
+        ];
+        save(&mut db, "all", &read).unwrap();
+        prune(&db).unwrap();
+        drop(db);
+
+        let written = || fs::metadata(&file).unwrap().modified().unwrap();
+        let before = written();
+        let db = connect(&file, true).unwrap();
+        for (path, text) in [("/a.png", false), ("/b.txt", true), ("/gone.png", false)] {
+            assert_eq!(keep(&db, "all", path, "1").unwrap(), Some(text), "{path}");
+        }
+        assert_eq!(prune(&db).unwrap(), 0);
+        drop(db);
+        assert_eq!(written(), before);
+
+        let mut db = connect(&file, true).unwrap();
+        assert_eq!(keep(&db, "all", "/a.png", "2").unwrap(), None);
+        assert_eq!(keep(&db, "other", "/b.txt", "1").unwrap(), None);
+        assert_eq!(keep(&db, "all", "/b.txt", "1").unwrap(), Some(true));
+        save(&mut db, "all", &[document("/a.png", &["Now with text"])]).unwrap();
+        assert_eq!(prune(&db).unwrap(), 1);
+        let left = |sql| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(left("SELECT count(*) FROM documents"), 2);
+        assert_eq!(left("SELECT count(*) FROM passages"), 2);
+    }
 }

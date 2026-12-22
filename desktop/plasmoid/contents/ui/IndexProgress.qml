@@ -10,19 +10,21 @@ import org.kde.kirigami as Kirigami
 /**
  * How the document index is doing, under Search my documents
  * (MeaningSearch.qml), from its status (`GET /search/meaning/setup`, kept
- * fresh by the owner while indexing; src/happy_bot/semantic_search.py
+ * fresh by the owner while indexing; crates/daemon/src/linux/meaning.rs
  * `Index`):
  *
  * - While indexing: a progress bar and "N of M documents" once the documents
  *   are counted (`total`, counted beside the indexing; until then the count so
  *   far), the time left (`eta_seconds`), the document being read (`current`),
- *   and a note when the indexer had to start again (`attempt`) or left out
- *   documents that stopped it (`problems`).
+ *   and a note when the indexer had to start again (`attempt`).
  * - When it failed: what went wrong, that what was indexed is kept, and two
  *   ways on: "Retry" continues from where it stopped (`retry`), "Start over"
  *   builds the index again from nothing (`startOver`). When Happy Bot will
  *   retry by itself it says when (`retry_in_minutes`).
- * - Otherwise the status message, with the documents left out, if any.
+ * - Otherwise the status message.
+ * - Whenever it is not indexing, the documents left out, if any (`problems`):
+ *   the first 50 that could not be read or that contain a saved credential.
+ *   Every run tries them again. Files without text are not among them.
  *
  * It only shows the status and asks the owner to act; `busy` greys the buttons
  * while a request is under way.
@@ -150,7 +152,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font: Kirigami.Theme.smallFont
         opacity: 0.75
-        text: Messages.i18n("Left out because they stopped the indexer (tried again once they change): %1",
+        text: Messages.i18n("Left out because they contain a saved key or password, or could not be read (tried again each time): %1",
                    progress.problems.map(path => path.split("/").pop()).join(", "))
     }
 }

@@ -1,4 +1,10 @@
-"""Offline document search tests with scores from the reference Model2Vec 0.11 encoder."""
+"""Offline document search tests, run in the bwrap sandbox of meaning.sh.
+
+Without model weights only the setup, its refusals and the filename fallback
+are checked. With them (/weights): the reference Model2Vec 0.11 scores, what is
+indexed, real PDF and Tesseract reading, which files a later run reads again,
+and pausing and clearing.
+"""
 from pathlib import Path
 import json
 import os
@@ -40,8 +46,8 @@ index = "/search/meaning/setup"
 db = Path("data/happy-bot/file-index/rust.sqlite")
 
 
-def call(path=index, **body):
-    request = {"operation": "request", "method": "POST" if body else "GET", "path": path, "body": body}
+def call(path=index, method=None, **body):
+    request = {"operation": "request", "method": method or ("POST" if body else "GET"), "path": path, "body": body}
     output = subprocess.check_output(["happy-bot", "ui-request"], text=True, input=json.dumps(request), timeout=12)
     return json.loads(output)
 
@@ -55,15 +61,23 @@ def progress():
     raise AssertionError("Indexing did not complete")
 
 
-def pdf_fixture():
-    # One page of synthetic text. Render it a second time to exercise OCR.
-    stream = b"BT /F1 23 Tf 32 65 Td (Cherry orchard summer harvest) Tj ET"
+def pdf_fixture(text="Cherry orchard summer harvest", scanned=False):
+    """One page with `text`, as a text layer or `scanned`: only a picture of it. Render the page for OCR."""
+    stream = b"BT /F1 23 Tf 32 65 Td (%s) Tj ET" % text.encode()
+    resource = b"/Font << /F1 5 0 R >>"
+    last = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    if scanned:
+        photo = picture(text, "-jpeg", "-scale-to-x", "1200", "-scale-to-y", "338")
+        stream = b"480 0 0 135 0 0 cm /I1 Do"
+        resource = b"/XObject << /I1 5 0 R >>"
+        last = (b"<< /Type /XObject /Subtype /Image /Width 1200 /Height 338 /ColorSpace /DeviceRGB "
+                b"/BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n" % len(photo) + photo + b"\nendstream")
     objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 135] /Contents 4 0 R "
-               b"/Resources << /Font << /F1 5 0 R >> >> >>",
+               b"/Resources << " + resource + b" >> >>",
                b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
-               b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+               last]
     data, positions = b"%PDF-1.4\n", []
     for i, obj in enumerate(objects, 1):
         positions.append(len(data))
@@ -73,6 +87,63 @@ def pdf_fixture():
     data += b"".join(b"%010d 00000 n \n" % pos for pos in positions)
     data += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % end
     return data
+
+
+def picture(text, *form):
+    return subprocess.check_output(["pdftoppm", "-singlefile", "-r", "200", *(form or ["-png"]), "-"],
+                                   input=pdf_fixture(text))
+
+
+def later_runs(model):
+    """Count Tesseract's calls: a file without text is read once, and a failed or withheld one on every run."""
+    calls, broken = Path("calls").absolute(), Path("broken").absolute()
+    calls.write_text("")
+    reader = Path("/bin/tesseract")  # before /usr/bin in the daemon's PATH
+    reader.write_text(f'#!/usr/bin/sh\necho >> {calls}\n[ ! -e {broken} ] || exit 1\nexec /usr/bin/tesseract "$@"\n')
+    reader.chmod(0o755)
+
+    def run(*expected):
+        """Index again: Tesseract's calls, the skipped files and the names of those left out must match."""
+        before = len(calls.read_text())
+        assert call(action="index", folders=[str(root)], model=model, ocr=True)["ok"]
+        state = progress()
+        assert state["phase"] == "ready", state
+        actual = (len(calls.read_text()) - before, state["skipped"], [Path(p).name for p in state["problems"]])
+        assert actual == expected, (actual, expected)
+
+    def found(words):
+        return {row["title"] for row in call("/search/documents?q=" + words.replace(" ", "+"))["hits"]}
+
+    run(0, 0, [])
+    (root / "Blank.png").write_bytes(picture(""))
+    (root / "Blank.pdf").write_bytes(pdf_fixture(""))
+    run(2, 2, [])
+    written = db.stat().st_mtime_ns
+    run(0, 2, [])
+    assert db.stat().st_mtime_ns == written, "An unchanged run wrote to the index"
+    (root / "Blank.png").write_bytes(picture("Walnut grove inventory"))
+    run(1, 1, [])
+    assert "Blank.png" in found("walnut grove inventory")
+
+    broken.touch()
+    (root / "Scan.pdf").write_bytes(pdf_fixture("Lantern festival harbour", scanned=True))
+    for _ in range(2):
+        run(1, 2, ["Scan.pdf"])
+    broken.unlink()
+    run(1, 1, [])
+    assert "Scan.pdf" in found("lantern festival harbour")
+
+    note = root / "Door.txt"
+    note.write_text("The gate opens with 4471-orchid in the evening.")
+    for env, left_out in [({"DOOR_PIN": "4471-orchid"}, ["Door.txt"]), ({}, [])]:
+        settings = call("/settings")["settings"]
+        settings["tool_servers"]["folders"]["env"] = env
+        saved = call("/settings", "PUT", settings=settings)
+        assert saved["ok"], saved
+        run(0, 1 + len(left_out), left_out)
+        assert bool(found("evening gate")) != bool(left_out)
+    reader.unlink()
+    print("PASS later runs read only new, changed, failed and withheld files, and write nothing otherwise")
 
 
 def exercise():
@@ -119,14 +190,14 @@ def exercise():
         print("PASS", model, "reference scores, exclusions, DOCX, ODT, private storage, stale hit and restart")
     if all(shutil.which(name) for name in ("pdftotext", "pdftoppm", "tesseract")):
         (root / "Orchard.pdf").write_bytes(pdf_fixture())
-        png = subprocess.check_output(["pdftoppm", "-singlefile", "-r", "200", "-png", "-"], input=pdf_fixture())
-        (root / "Produce.png").write_bytes(png)
+        (root / "Produce.png").write_bytes(picture("Cherry orchard summer harvest"))
         assert call(action="index", folders=[str(root)], model=small, ocr=True)["ok"]
         state = progress()
         assert state["phase"] == "ready" and state["skipped"] == 0, state
         rows = call("/search/documents?q=cherry+orchard+summer+harvest")["hits"]
         assert {"Orchard.pdf", "Produce.png"} <= {row["title"] for row in rows}, rows
         print("PASS PDF text extraction and real Tesseract OCR")
+        later_runs(small)
     for i in range(400):
         (root / f"Temporary {i}.txt").write_text("Reminder of an upcoming meeting. " * 15)
     assert call(action="index", folders=[str(root)], model=small, ocr=False)["ok"]

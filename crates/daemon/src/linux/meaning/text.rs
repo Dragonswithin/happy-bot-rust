@@ -1,5 +1,10 @@
 //! Extract selected documents from verified bytes, never from an untrusted
 //! archive path. Bound decompression and feed external readers via stdin.
+//!
+//! An empty text means that nothing was found within those bounds. If a page
+//! or picture could not be read and nothing else was found, that is an error
+//! instead: the index does not read a file without text again (`database.rs`),
+//! so a missing program must not make a scan look empty.
 use crate::linux::{
     api::{Fault, Result},
     process,
@@ -139,6 +144,38 @@ pub(in crate::linux) async fn recognize(bytes: &[u8]) -> Result<String> {
     .await?;
     Ok(String::from_utf8_lossy(&text).trim().into())
 }
+/// `text`, unless it is empty because the part behind `failed` is missing.
+fn complete(text: String, failed: Option<Fault>) -> Result<String> {
+    match failed {
+        Some(e) if text.trim().is_empty() => Err(e),
+        _ => Ok(text),
+    }
+}
+/// The text on a picture of page `number`, counted from 1.
+async fn scan(pdf: &[u8], number: usize) -> Result<String> {
+    let n = number.to_string();
+    let picture = read(
+        "pdftoppm",
+        &[
+            "-f",
+            &n,
+            "-l",
+            &n,
+            "-singlefile",
+            "-r",
+            "200",
+            "-scale-to",
+            "3200",
+            "-png",
+            "-",
+        ],
+        pdf,
+        50 * 1024 * 1024,
+        60,
+    )
+    .await?;
+    recognize(&picture).await
+}
 async fn pdf(bytes: &[u8], ocr: bool, limit: usize) -> Result<String> {
     let data = read(
         "pdftotext",
@@ -156,6 +193,7 @@ async fn pdf(bytes: &[u8], ocr: bool, limit: usize) -> Result<String> {
     let mut pages = decoded.split('\x0c').peekable();
     let mut scanned = 0;
     let mut page = 0;
+    let mut failed = None;
     while let Some(line) = pages.next() {
         page += 1;
         if line.is_empty() && pages.peek().is_none() {
@@ -165,38 +203,19 @@ async fn pdf(bytes: &[u8], ocr: bool, limit: usize) -> Result<String> {
         text.push('\n');
         if line.trim().chars().count() < 20 && scanned < 200 {
             scanned += 1;
-            let n = page.to_string();
-            if let Ok(picture) = read(
-                "pdftoppm",
-                &[
-                    "-f",
-                    &n,
-                    "-l",
-                    &n,
-                    "-singlefile",
-                    "-r",
-                    "200",
-                    "-scale-to",
-                    "3200",
-                    "-png",
-                    "-",
-                ],
-                bytes,
-                50 * 1024 * 1024,
-                60,
-            )
-            .await
-                && let Ok(extra) = recognize(&picture).await
-            {
-                text.push_str(&extra);
-                text.push('\n');
+            match scan(bytes, page).await {
+                Ok(extra) => {
+                    text.push_str(&extra);
+                    text.push('\n');
+                }
+                Err(e) => failed = Some(e),
             }
         }
         if text.len() > limit * 4 {
             break;
         }
     }
-    Ok(text)
+    complete(text, failed)
 }
 pub(in crate::linux) async fn extract(
     path: &Path,
@@ -209,13 +228,17 @@ pub(in crate::linux) async fn extract(
         "pdf" => pdf(bytes, ocr, limit).await?,
         "docx" | "odt" => {
             let (mut text, images) = office(bytes, ext == "docx", ocr)?;
+            let mut failed = None;
             for image in images {
-                if let Ok(extra) = recognize(&image).await {
-                    text.push('\n');
-                    text.push_str(&extra);
+                match recognize(&image).await {
+                    Ok(extra) => {
+                        text.push('\n');
+                        text.push_str(&extra);
+                    }
+                    Err(e) => failed = Some(e),
                 }
             }
-            text
+            complete(text, failed)?
         }
         e if image(e) && ocr => recognize(bytes).await?,
         _ => std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
@@ -270,5 +293,12 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert!(rows[0].starts_with("Café\né"));
         assert!(rows[1].contains("Paris\n\ntea"));
+    }
+    #[test]
+    fn a_page_that_could_not_be_read_is_not_an_empty_one() {
+        let read = |text: &str, failed| complete(text.into(), failed).ok();
+        assert_eq!(read("\n \n", Some(unreadable())), None);
+        assert_eq!(read("\n \n", None).as_deref(), Some("\n \n"));
+        assert_eq!(read("One\n", Some(unreadable())).as_deref(), Some("One\n"));
     }
 }
