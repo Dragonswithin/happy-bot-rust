@@ -250,6 +250,8 @@ pub(super) async fn run(s: &Session) -> Result {
         },
         if pending {
             "Check again after the update finishes."
+        } else if cfg!(windows) {
+            "Run \"happy-bot quit\" in a terminal, then open Happy Bot again."
         } else {
             "Restart the Happy Bot user service."
         },

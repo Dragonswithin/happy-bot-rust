@@ -14,6 +14,9 @@
 ; cancelled halfway, the previous Setup runs again (/GOINGBACK). The exit code is 10
 ; when the new build did not start.
 ;
+; The command line joins the user's PATH, so that a terminal and other programs find
+; `happy-bot`. Uninstalling takes only that entry out again.
+;
 ; Conversations and settings live in %LOCALAPPDATA%\Happy Bot. Setup never touches
 ; them. Uninstalling asks whether to delete them, and keeps them if nobody answers.
 ; For scripts: /VERYSILENT /SUPPRESSMSGBOXES, and /PURGE to delete them too.
@@ -44,6 +47,7 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 ; `happy-bot quit` ends the programs, so that unfinished work counts.
 CloseApplications=no
+ChangesEnvironment=yes
 SetupLogging=yes
 SetupIconFile=happy-bot.ico
 WizardStyle=modern dynamic
@@ -170,6 +174,36 @@ begin
     Result := Answer;
 end;
 
+{ Adds the folder of `happy-bot` to the end of this user's PATH, or takes it out. The rest stays as it is. }
+procedure Reachable(const Wanted: Boolean);
+var
+  Path, Folder: String;
+  At: Integer;
+begin
+  if not RegQueryStringValue(HKCU, 'Environment', 'Path', Path) then begin
+    { Never replace a value that cannot be read. }
+    if RegValueExists(HKCU, 'Environment', 'Path') then
+      Exit;
+    Path := '';
+  end;
+  Folder := ExpandConstant('{app}\bin');
+  At := Pos(';' + Lowercase(Folder) + ';', ';' + Lowercase(Path) + ';');
+  if Wanted = (At > 0) then
+    Exit;
+  if not Wanted then begin
+    Path := ';' + Path + ';';
+    Delete(Path, At, Length(Folder) + 1);
+    Path := Copy(Path, 2, Length(Path) - 2);
+  end else if (Path = '') or (Path[Length(Path)] = ';') then
+    Path := Path + Folder
+  else
+    Path := Path + ';' + Folder;
+  if Path = '' then
+    RegDeleteValue(HKCU, 'Environment', 'Path')
+  else
+    RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Path);
+end;
+
 { Names this Setup as the current one and deletes all but it and the one before. }
 procedure Keep;
 var
@@ -212,6 +246,7 @@ begin
       Changing := True;
     ssPostInstall: begin
       Healthy := Tell(ExpandConstant('{app}\bin\happy-bot.exe'), 'start', Answer);
+      Reachable(True);
       if Healthy then
         Keep
       else if Fallback <> '' then
@@ -266,6 +301,8 @@ procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Storage: String;
 begin
+  if Step = usUninstall then
+    Reachable(False);
   Storage := ExpandConstant('{localappdata}\Happy Bot');
   if (Step <> usPostUninstall) or not DirExists(Storage) then
     Exit;
