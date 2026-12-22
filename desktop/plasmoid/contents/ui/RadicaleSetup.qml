@@ -28,7 +28,7 @@ ColumnLayout {
     property color accent: Kirigami.Theme.highlightColor
     property bool busy: false
     property int pollMs: 1500
-    property bool hidden: false  // PimSetup's own form is open
+    property bool hidden: false  // PimSetup's own form is open, or this system cannot run a server
     signal send(string path, var body)
     signal reloadRequested()
 

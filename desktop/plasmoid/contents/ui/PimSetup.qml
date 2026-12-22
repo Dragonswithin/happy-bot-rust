@@ -163,7 +163,7 @@ ColumnLayout {
     RadicaleSetup {
         objectName: "radicalePanel"
         info: pim.info
-        hidden: pim.editingDav
+        hidden: pim.editingDav || SharedUiPreferences.missing.includes("own_calendar")
         nativeLook: pim.nativeLook
         accent: pim.accent
         busy: pim.busy

@@ -58,7 +58,8 @@ started after the session files were written therefore does not count as the dae
 The daemon and the command line build for Windows from the same source. Modules that need Linux desktop services
 are left out there, and `session/absent.rs` stands in for the ones shared code calls: a lookup finds nothing, and a
 request a person made is answered with "This is not available on Windows yet." No tool that starts a program is
-offered to a model. `/health` lists what is missing, and no page of the app offers it.
+offered to a model. `/health` lists what is missing (`MISSING` in `session/absent.rs`), and no page of the app offers
+it. Some names there stand for a part of a page, such as setting up a calendar server of one's own.
 
 There is no user service manager either. The app runs `happy-bot start`, which starts the daemon without a window
 unless one answers. `happy-bot stop` asks it through an authorized request to end, and returns when its program has
