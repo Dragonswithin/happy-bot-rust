@@ -6,6 +6,13 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
+/**
+ * The "Notifications" settings page: which of the mascot's nudges and sensor
+ * warnings appear, and after how long a finished answer is announced. The
+ * switches are `/ui` settings, saved one at a time through the daemon; the
+ * time belongs to `agent`. The first two sections need the system page's
+ * readings, so they are left out where `system` is missing (SharedUiPreferences).
+ */
 ConfigPage {
     id: page
     property alias client: store.client
@@ -39,7 +46,7 @@ ConfigPage {
         DaemonSettings { id: store; Layout.fillWidth: true }
 
         SettingsSection {
-            visible: store.ready
+            visible: store.ready && !SharedUiPreferences.missing.includes("system")
             enabled: !page.saving
             Layout.fillWidth: true
             appearance: store.settings?.ui
@@ -74,7 +81,7 @@ ConfigPage {
         }
 
         SettingsSection {
-            visible: store.ready
+            visible: store.ready && !SharedUiPreferences.missing.includes("system")
             enabled: !page.saving
             Layout.fillWidth: true
             appearance: store.settings?.ui

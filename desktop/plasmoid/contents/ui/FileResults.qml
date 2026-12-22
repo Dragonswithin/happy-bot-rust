@@ -83,6 +83,7 @@ Item {
     signal resultActivated(var hit)
     signal fileActionRequested(var hit, string action)
     signal askRequested(string text)
+    readonly property bool canSendToPhone: !(session.missing || []).includes("phone")
     signal selectedMenuRequested()
 
     /** Opens the selected match's actions menu, as a right-click does. */
@@ -123,6 +124,8 @@ Item {
         ThemedControls.MenuItem {
             text: Messages.i18n("Send to phone")
             icon.name: "kdeconnect"
+            visible: results.canSendToPhone
+            height: visible ? implicitHeight : 0
             onTriggered: results.fileActionRequested(webMenu.link, "phone")
         }
         ThemedControls.MenuItem {
@@ -369,6 +372,8 @@ Item {
                                     ThemedControls.MenuItem {
                                         text: Messages.i18n("Send to phone")
                                         icon.name: "kdeconnect"
+                                        visible: results.canSendToPhone
+                                        height: visible ? implicitHeight : 0
                                         enabled: entry.modelData.kind === "file" || entry.modelData.kind === "link"
                                         onTriggered: results.fileActionRequested(entry.modelData, "phone")
                                     }

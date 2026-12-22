@@ -9,6 +9,7 @@ QtObject {
     id: store
     required property var client
     property var saved: null
+    property var missing: []  // as AssistantSession.missing
     property var pending: []
     property int readSequence: 0
     signal problem(string message)
@@ -38,7 +39,9 @@ QtObject {
         if (pending.length) return;
         const sequence = ++readSequence;
         client.request("GET", "/health", null, data => {
-            if (readSequence === sequence) saved = data.ui || null;
+            if (readSequence !== sequence) return;
+            missing = data.missing || [];
+            saved = data.ui || null;
         }, data => {
             if (readSequence === sequence) problem(data.error || Messages.i18n("The assistant is not running"));
         });

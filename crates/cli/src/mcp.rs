@@ -16,8 +16,8 @@ enum Server<'a> {
     Web(Url),
 }
 fn index(backend: Backend, query: &str, limit: usize) -> Result<Value> {
-    let candidates = if backend == Backend::Folders {
-        files::folders(query, limit)
+    let candidates = if backend.in_process() {
+        files::read(backend, query, limit).map_err(|e| e.error)?
     } else {
         let mut command = files::index_command(backend, query, limit).map_err(|e| e.error)?;
         let mut child = command
@@ -194,12 +194,7 @@ pub fn serve(url: Option<&str>, name: &str, args: &[String]) -> Result<()> {
     let server = match (name, args) {
         ("mcp-serve", []) => Server::Lend(url),
         ("file-index-serve", [index, source]) if index == "--index" => {
-            Server::Files(match source.as_str() {
-                "kde" => Backend::Baloo,
-                "locate" => Backend::Plocate,
-                "folders" => Backend::Folders,
-                _ => return Err("Choose kde, locate or folders.".into()),
-            })
+            Server::Files(Backend::index(source).ok_or("Choose kde, locate, windows or folders.")?)
         }
         ("web-search-serve", [flag, address]) if flag == "--searxng" => {
             let base = Url::parse(address)?;

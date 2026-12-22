@@ -197,6 +197,10 @@ pub struct Ui {
     pub floating_opacity: i64,
     pub floating_x: i64,
     pub floating_y: i64,
+    /// Opens the search bar on Windows, as `Ctrl+Alt+Space`. Empty for none. On Linux
+    /// the desktop keeps the shortcut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_shortcut: Option<String>,
     pub storage_setup_complete: bool,
     pub first_run_skipped: bool,
     pub imported: Vec<String>,
@@ -250,6 +254,7 @@ impl Default for Ui {
             floating_opacity: 40,
             floating_x: -1,
             floating_y: -1,
+            search_shortcut: None,
             storage_setup_complete: false,
             first_run_skipped: false,
             imported: Default::default(),

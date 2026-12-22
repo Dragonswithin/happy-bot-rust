@@ -14,6 +14,29 @@ use super::api::{Fault, Input, Result};
 use serde_json::Value;
 pub(super) use services::*;
 
+/// What the app leaves out, by id: setup steps (FirstRunSetup.qml), start tiles
+/// (AssistantWelcome.qml) and groups of tools (SetupBehavior.qml). `/health`
+/// reports them.
+pub(super) const MISSING: &[&str] = &[
+    "storage",
+    "voice",
+    "speech",
+    "library",
+    "photos",
+    "pictures",
+    "office",
+    "quick",
+    "system",
+    "help",
+    "fix",
+    "phone",
+    "windows",
+    "gui",
+    "notifications",
+    "browser",
+    "shell",
+];
+
 pub(super) fn later<T>() -> Result<T> {
     Err(Fault::new(
         "unavailable",

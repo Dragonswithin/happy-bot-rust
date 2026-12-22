@@ -19,7 +19,8 @@ import org.kde.kirigami as Kirigami
  * says which are set up (from the saved settings), and opens the wizard on
  * the one chosen: the app is asked through the daemon (`POST /app/show` with
  * `setup:<step>`, as `happy-bot app setup --step` does; main.qml
- * `openSetup`). "Open setup wizard" opens its list of steps.
+ * `openSetup`). "Open setup wizard" opens its list of steps. A step this
+ * system does not have yet (SharedUiPreferences `missing`) is left out.
  *
  * "Setup check" tests the AI, the search tools and the desktop connections
  * (`GET /check`) and lists what does not work with its fix.
@@ -44,7 +45,9 @@ ColumnLayout {
         appearance: section.page.settings?.ui
         title: Messages.i18n("Setup wizard")
         iconName: "tools-wizard"
-        description: Messages.i18n("Chat, voice typing, read aloud, file search, web search, the offline library, photo search and image generation are set up and changed in the setup wizard.")
+        description: SharedUiPreferences.missing.length
+            ? Messages.i18n("Everything Happy Bot can do on this computer is set up and changed in the setup wizard.")
+            : Messages.i18n("Chat, voice typing, read aloud, file search, web search, the offline library, photo search and image generation are set up and changed in the setup wizard.")
 
         readonly property var settings: section.page.settings || ({})
         readonly property var steps: [
@@ -61,7 +64,7 @@ ColumnLayout {
              ready: (settings.library?.books || []).length > 0},
             {id: "photos", title: Messages.i18n("Photo search"), icon: "camera-photo-symbolic", ready: !!settings.photos?.enabled},
             {id: "pictures", title: Messages.i18n("Image generation"), icon: "draw-brush-symbolic", ready: !!settings.pictures?.enabled}
-        ]
+        ].filter(step => !SharedUiPreferences.missing.includes(step.id))
 
         SetupButton {
             objectName: "openSetupWizard"

@@ -83,6 +83,7 @@ ColumnLayout {
 
     // The start screen's buttons, in the user's order (`ui.start_screen`, src/happy_bot/ui_settings.py).
     property var buttons: ["files", "web", "calculate", "help", "calendar"]
+    property var missing: []  // buttons this system has no function for (AssistantSession.missing)
     property date now: new Date()
     Timer {
         interval: 15000
@@ -95,6 +96,7 @@ ColumnLayout {
     // `sizes`, and lists the rest in its edit mode). `label` is what the button says, `name` its plain name.
     readonly property var catalog: ["field", "files", "web", "calculate", "help", "calendar", "quick", "tasks", "system",
                                     "pictures", "fix", "mascot"]
+        .filter(id => !welcome.missing.includes(id))
         .map(id => {
         switch (id) {
         case "files": return { id, label: Messages.i18n("Find a file"), icon: Look.actionIcon(id, welcome.nativeLook) };

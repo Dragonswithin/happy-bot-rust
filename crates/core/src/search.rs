@@ -39,10 +39,27 @@ pub type Outcome<T> = Result<T, Problem>;
 pub enum Backend {
     Baloo,
     Plocate,
+    Windows,
     Folders,
     Stdio,
     Http,
     Searxng,
+}
+impl Backend {
+    /// The file index with this name in the settings (`--index NAME`).
+    pub fn index(name: &str) -> Option<Self> {
+        Some(match name {
+            "kde" => Self::Baloo,
+            "locate" => Self::Plocate,
+            "windows" => Self::Windows,
+            "folders" => Self::Folders,
+            _ => return None,
+        })
+    }
+    /// Whether Happy Bot reads this index itself, without another program.
+    pub fn in_process(self) -> bool {
+        matches!(self, Self::Windows | Self::Folders)
+    }
 }
 
 pub struct Source<'a> {
@@ -139,12 +156,8 @@ impl<'a> Source<'a> {
                         && role.tool == "find_files"
                         && role.query_argument == "query" =>
                 {
-                    match index.as_str() {
-                        "kde" => Backend::Baloo,
-                        "locate" => Backend::Plocate,
-                        "folders" => Backend::Folders,
-                        _ => return Err(Problem::invalid("Choose a supported file index.")),
-                    }
+                    Backend::index(index)
+                        .ok_or(Problem::invalid("Choose a supported file index."))?
                 }
                 _ => return Err(Problem::invalid("Choose a supported Happy Bot file index.")),
             }

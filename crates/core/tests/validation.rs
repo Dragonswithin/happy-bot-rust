@@ -113,3 +113,18 @@ fn sensor_preferences_survive_reads_without_invented_temperature_limits() {
     assert!(!ui.notify_temperature);
     assert_eq!(serde_json::to_value(ui.sensor_rules).unwrap(), rules);
 }
+
+#[test]
+fn the_search_shortcut_is_a_short_key_combination_or_absent() {
+    let shown = |ui: serde_json::Value| validate(&json!({ "ui": ui })).map(|v| v.value.ui);
+    // Linux settings stay as they were: the field appears only once it was set.
+    let ui = serde_json::to_value(shown(json!({})).unwrap()).unwrap();
+    assert!(ui.get("search_shortcut").is_none());
+    for good in ["Ctrl+Alt+Space", "Meta+F9", ""] {
+        let ui = shown(json!({ "search_shortcut": good })).unwrap();
+        assert_eq!(ui.search_shortcut.as_deref(), Some(good));
+    }
+    for bad in ["Ctrl + A", "Ctrl+\u{e4}", &"Ctrl+".repeat(9)] {
+        assert!(shown(json!({ "search_shortcut": bad })).is_err(), "{bad}");
+    }
+}

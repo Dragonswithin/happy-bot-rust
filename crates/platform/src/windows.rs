@@ -1,9 +1,10 @@
 //! Windows adapter for the session daemon and command line.
 //!
 //! `disk`, `process`, `session`, `launch` and `catalog` offer the same functions
-//! as their Linux counterparts. The user is identified by the security identifier (SID) of
-//! this process. Desktop integrations are not written yet, so `Native` reports
-//! every capability as unavailable. Everything Happy Bot stores lies below one
+//! as their Linux counterparts. `index` asks Windows Search, `recent` reads the documents
+//! opened lately, and `com` holds what these share. The user is identified by the security
+//! identifier (SID) of this process. `Native` reports no desktop integration that could be
+//! controlled. Everything Happy Bot stores lies below one
 //! folder, `%LOCALAPPDATA%\Happy Bot`, so one rule can keep programs out.
 use super::*;
 use ::windows::Win32::{
@@ -24,9 +25,13 @@ use ::windows::Win32::{
 };
 use std::{mem::size_of, sync::OnceLock};
 pub(crate) mod catalog;
+mod com;
 pub mod disk;
+mod index;
 pub(crate) mod launch;
+pub mod login;
 pub mod process;
+pub mod recent;
 mod session;
 pub use session::SessionDir;
 

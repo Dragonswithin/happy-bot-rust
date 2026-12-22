@@ -164,7 +164,13 @@ fn the_session_folder_has_one_owner_and_private_files() {
         std::io::ErrorKind::NotFound
     );
     drop(session);
-    SessionDir::open(&path).unwrap().lock().unwrap();
+    // A program that another test is starting holds a copy of every open file,
+    // this lock too, until its own code runs.
+    let start = Instant::now();
+    while let Err(error) = SessionDir::open(&path).unwrap().lock() {
+        assert!(start.elapsed() < Duration::from_secs(5), "{error}");
+        sleep(Duration::from_millis(10));
+    }
 }
 
 /// Start this test program again in the given role.

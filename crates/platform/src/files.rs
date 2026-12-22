@@ -4,11 +4,17 @@
 //! `launch` answers for each system which files would run code when opened and
 //! how a file is opened. A location is always an ordinary local path
 //! (`happy_bot_core::paths`), checked before anything touches it.
-pub use super::launch::{desktop_opener, index_command, program, runs_code, system_view};
+#[cfg(windows)]
+pub use super::launch::revealer;
+pub use super::launch::{
+    Launch, desktop_opener, index_command, index_ready, program, runs_code, system_view,
+};
 use super::{
     data_root,
     disk::{self, canonicalize},
-    home, runtime_root, settings_dir,
+    home,
+    launch::{bases, system_index},
+    runtime_root, settings_dir,
 };
 use happy_bot_core::{
     paths::is_local,
@@ -17,7 +23,6 @@ use happy_bot_core::{
 use std::{
     collections::{HashSet, VecDeque},
     path::{Path, PathBuf},
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -113,7 +118,7 @@ pub fn hits(candidates: Vec<Candidate>, limit: usize) -> Vec<Hit> {
         .collect()
 }
 
-pub fn opener(location: &str, selected: Option<&str>) -> Outcome<(Command, Hit)> {
+pub fn opener(location: &str, selected: Option<&str>) -> Outcome<(Launch, Hit)> {
     let mut found = hits(vec![Candidate::from(PathBuf::from(location))], 1);
     let hit = found.pop().ok_or(Problem::invalid(
         "That file or folder is unavailable or cannot be opened safely.",
@@ -126,7 +131,7 @@ pub fn opener(location: &str, selected: Option<&str>) -> Outcome<(Command, Hit)>
     Ok((desktop_opener(&hit.location)?, hit))
 }
 
-pub fn web_opener(location: &str) -> Outcome<Command> {
+pub fn web_opener(location: &str) -> Outcome<Launch> {
     if location.len() > 8192 || happy_bot_core::site_identity(location).is_none() {
         return Err(Problem::invalid("Choose an HTTP or HTTPS web address."));
     }
@@ -192,10 +197,21 @@ pub fn indexed_paths(backend: Backend, bytes: &[u8], text: &str) -> Vec<Candidat
     rank(paths, text)
 }
 
+/// Ask an index that needs no other program (`Backend::in_process`).
+pub fn read(backend: Backend, text: &str, limit: usize) -> Outcome<Vec<Candidate>> {
+    if backend == Backend::Folders {
+        return Ok(folders(text, limit));
+    }
+    let bases = bases();
+    let mut paths = system_index(text, limit * 4)?;
+    paths.retain(|path| bases.iter().any(|base| visible(path, base)));
+    Ok(rank(paths, text))
+}
+
 /// Used only when the saved source explicitly selects simple folder search.
 /// Never follow symlinks, create an index or run as a fallback after an error.
-pub fn folders(text: &str, limit: usize) -> Vec<Candidate> {
-    let base = home();
+fn folders(text: &str, limit: usize) -> Vec<Candidate> {
+    let bases = bases();
     let words: Vec<_> = text
         .split_whitespace()
         .take(6)
@@ -203,7 +219,7 @@ pub fn folders(text: &str, limit: usize) -> Vec<Candidate> {
         .collect();
     let deadline = Instant::now() + Duration::from_secs(3);
     let protected = private_roots();
-    let mut pending = VecDeque::from([base.clone()]);
+    let mut pending = VecDeque::from(bases.clone());
     let mut paths = Vec::new();
     let mut left = 300_000;
     'walk: while let Some(dir) = pending.pop_front() {
@@ -216,7 +232,7 @@ pub fn folders(text: &str, limit: usize) -> Vec<Candidate> {
             }
             left -= 1;
             let path = entry.path();
-            if !visible(&path, &base) || hidden(&path, &protected) {
+            if !bases.iter().any(|base| visible(&path, base)) || hidden(&path, &protected) {
                 continue;
             }
             let Ok(kind) = entry.file_type() else {

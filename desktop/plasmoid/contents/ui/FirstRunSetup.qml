@@ -19,6 +19,7 @@ import org.kde.kirigami as Kirigami
  * and web search each have "Turn off" once set up (`TurnOffRole`, `markOff`);
  * the Chat step also lists the user's models to reorder, test and remove.
  * Every form saves through its own DaemonSettings.qml store (`store`).
+ * A step the system does not have yet (the session's `missing`) is left out.
  *
  * `configured` says which features are set up, from the saved settings plus
  * those finished in this visit (`completedHere`, through `markReady`).
@@ -50,7 +51,9 @@ QQC2.Control {
 
     property int feature: -1
     property int requestedFeature: -1
+    // Without a storage step there are no save locations to choose first.
     readonly property bool storageComplete: store.settings?.ui?.storage_setup_complete === true
+        || session.missing.includes("storage")
     readonly property string featureId: features[feature]?.id || ""
     readonly property bool needsOptions: featureId === "chat" || featureId === "voice"
     // A step to open, by its id in `features` (ResultsView.qml `openSetup` with a step, from Settings).
@@ -97,7 +100,7 @@ QQC2.Control {
         {id:"office", page:officeApps, title:Messages.i18n("Office apps"), icon:"document-new-symbolic", hint:Messages.i18n("Make documents, spreadsheets and presentations")},
         {id:"pim", page:calendarMail, title:Messages.i18n("Calendar & mail"), icon:"view-calendar", hint:Messages.i18n("Your own calendar, contacts and mail servers")},
         {id:"home", page:homeAssistant, title:Messages.i18n("Home Assistant"), icon:"go-home", hint:Messages.i18n("Lights, heating and sensors in your home")}
-    ]
+    ].filter(item => !session.missing.includes(item.id))
     readonly property string title: feature < 0 ? Messages.i18n("What would you like to set up?") : features[feature].title
     function loadOptions() {
         if (refreshing) return;

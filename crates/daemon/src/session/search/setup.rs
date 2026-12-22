@@ -9,6 +9,7 @@ use crate::session::{
 use happy_bot_core::{
     Settings, loopback,
     schema::{Config, ToolServer},
+    search::Backend,
 };
 use happy_bot_platform::files;
 use serde_json::{Value, json};
@@ -16,7 +17,7 @@ use std::{sync::Arc, time::Duration};
 
 const FILES: &str = "file_search";
 const WEB: &str = "web_search";
-const INDEXES: [(&str, &str, &str, &str); 3] = [
+const INDEXES: [(&str, &str, &str, &str); 4] = [
     (
         "kde",
         "kde_file_search",
@@ -28,6 +29,12 @@ const INDEXES: [(&str, &str, &str, &str); 3] = [
         "file_names",
         "File names on this computer",
         "Use the existing plocate database to find files by name.",
+    ),
+    (
+        "windows",
+        "windows_search",
+        "Windows Search",
+        "Find files by name and by words in documents using the index Windows keeps.",
     ),
     (
         "folders",
@@ -122,9 +129,7 @@ fn choices(c: &Config, role: &str, offer: &Offer) -> Vec<Value> {
     }
     if role == FILES {
         for (index, _, title, detail) in INDEXES {
-            if index == "kde" && files::program("baloosearch6").is_none()
-                || index == "locate" && files::program("plocate").is_none()
-            {
+            if !Backend::index(index).is_some_and(files::index_ready) {
                 continue;
             }
             out.push(pick(

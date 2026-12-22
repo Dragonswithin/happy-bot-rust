@@ -1,3 +1,5 @@
+// Kirigami's theme colors and fonts for Qt controls. They follow the desktop's
+// palette, also when it changes between light and dark while the app runs.
 pragma Singleton
 import QtQuick
 
@@ -16,7 +18,7 @@ QtObject {
     readonly property color neutralTextColor: dark ? "#ffca72" : "#865100"
     readonly property font defaultFont: Qt.application.font
     readonly property font smallFont: Qt.font({pointSize: Math.max(8, defaultFont.pointSize - 1)})
-    readonly property font fixedWidthFont: Qt.font({family:"monospace", pointSize: defaultFont.pointSize})
+    readonly property font fixedWidthFont: Qt.font({family: Qt.platform.os === "windows" ? "Consolas" : "monospace", pointSize: defaultFont.pointSize})
     function alpha(ink: color, opacity: real): color {
         return Qt.rgba(ink.r, ink.g, ink.b, opacity)
     }

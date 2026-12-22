@@ -36,7 +36,9 @@ isolation. Linux tests must give the same results after every move.
 | Session folder (`SessionDir`) | open descriptor | open handle that keeps the folder in place, and a lock file |
 | Replacing a file (`disk::replace`) | rename with the old mode and attributes | `ReplaceFileW`, which keeps the access list and the mark of a downloaded file |
 | Inside a folder (`disk::within`) | exact names | names compared without case, as Windows opens them |
-| Opening files (`launch`) | `xdg-open` | none yet. Programs, scripts and names that disguise them are refused already |
+| Opening (`launch`) | `xdg-open`, `gio` | the Windows shell, with the program the user chose. Programs, scripts and names that disguise them are refused |
+| Applications and settings pages (`catalog`) | desktop entries | the list behind the Start menu, and Microsoft's documented settings addresses |
+| File index | Baloo or plocate | Windows Search, or a search through the folders |
 | Known folders | XDG user directories | the folders Windows reports, also when they were moved |
 
 Happy Bot stores everything for a user in `%LOCALAPPDATA%\Happy Bot` (`Settings`, `Data`, `Session`), so that one
@@ -49,11 +51,52 @@ started after the session files were written therefore does not count as the dae
 The daemon and the command line build for Windows from the same source. Modules that need Linux desktop services
 are left out there, and `session/absent.rs` stands in for the ones shared code calls: a lookup finds nothing, and a
 request a person made is answered with "This is not available on Windows yet." No tool that starts a program is
-offered to a model. `happy-bot stop` ends the daemon through an authorized request, because Windows has no SIGTERM.
+offered to a model. `/health` lists what is missing, and no page of the app offers it.
+
+There is no user service manager either. The app runs `happy-bot start`, which starts the daemon without a window
+unless one answers. `happy-bot stop` asks it through an authorized request to end, and returns when its program has
+ended and can be replaced. The login entry in the user's own registry starts the app. If the user turned it off in
+Windows' settings, the app says so and leaves it off.
 
 `crates/daemon/tests/session.rs` starts the real daemon and runs the same scenarios on both systems: the token,
 private files, one daemon per session, restart after a forced end, a conversation with a model, and private places
 that search and opening refuse in every spelling.
+
+### Search and open
+
+`windows/index.rs` asks Windows Search by name first, then by the words in a document. It keeps only the letters and
+digits of what was typed, so nothing in it can change the query. Where Windows Search is switched off, setup offers the
+search through the folders. Both cover the home folder and known folders that were moved out of it.
+
+Every result passes the checks of `files` before it is shown and again before it is opened. Opening goes to the shell,
+never through a command line. A document of an unknown kind brings up Windows' own choice of programs. The daemon
+works in the background, where Windows would keep a new window behind the others, so the app hands over its right to
+the foreground with each request.
+
+The start page takes documents that other programs opened from Windows' "Recent" folder. It reads only the path in
+each shortcut and follows none, because a path can lead to another computer.
+
+### App window
+
+The app is the portable Qt Quick build that Linux desktops without Plasma use. `desktop/stage-portable.py --windows`
+adds the parts from `desktop/windows`, and `desktop/bridge` holds the little native code:
+
+- `SearchBar.qml` is the panel's field in a window above the taskbar. Ctrl+Alt+Space opens and closes it. Settings
+  changes the shortcut, and says so when another program has it already.
+- `PositionedWindow.qml` places the floating button, which works as on Plasma. The tray icon has the same menu.
+- Windows has no icon theme, so `icons.py` packs the Breeze icons the app uses. The app paints icons of one color like
+  the text around them. The tray icon follows the taskbar's own light or dark setting.
+- All controls use Qt's Fusion style, because Windows' own style cannot take the mascot's colors.
+
+`desktop/windows/package.py` puts programs, app, Qt and icons into one folder on Windows. It pins every download by
+its checksum. `tests/windows/app.py` then uses that folder as a person would: it presses the shortcut, types, and
+checks windows, clipboard, appearance, scale and login entry. Both run in the native GitHub job, which keeps pictures
+of the screen for a week.
+
+A look on Linux is possible with Qt's MinGW build under Wine. Wine ignores the `QT_` variables of its caller unless
+they are in its registry (`HKCU\Environment`), and Qt's windows freeze there without `QT_QPA_UPDATE_IDLE_TIME=5` and
+`QT_D3D_NO_VBLANK_THREAD=1`. Its black window corners, and session files that stay after `happy-bot stop`, are
+Wine's own. A result under Wine is never the evidence for a step.
 
 ## Steps
 
@@ -62,8 +105,9 @@ that search and opening refuse in every spelling.
 3. [x] Shared foundation, on Linux, with unchanged behavior.
 4. [ ] Daemon and command line on Windows. They build, and their scenarios run in the native GitHub job. The run in the
    test machine is open.
-5. [ ] App window, tray, shortcut with search bar, floating button.
-6. [ ] Search and open.
+5. [ ] App window, tray, shortcut with search bar, floating button. They work, and the native GitHub job uses them. The
+   run in the test machine is open.
+6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
 7. [ ] Chat and everyday tools.
 8. [ ] Protected commands and tool programs.
 9. [ ] Installer: per user, without administrator rights, with update, rollback and removal.

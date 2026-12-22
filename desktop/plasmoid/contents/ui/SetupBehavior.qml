@@ -68,7 +68,8 @@ ColumnLayout {
         { name: "notifications", label: Messages.i18n("Read your notifications, open them and press their buttons") },
         { name: "browser", label: Messages.i18n("Use your web browser's tabs, read its page and fill in forms after you approve") },
         { name: "home", label: Messages.i18n("Control your Home Assistant (locks and alarms always ask first)") },
-    ]
+    ].filter(group => !SharedUiPreferences.missing.includes(group.name))
+    readonly property bool typingOffered: !SharedUiPreferences.missing.includes("gui")
 
     property bool typingAllowed: false
     property bool askingTyping: false
@@ -256,9 +257,13 @@ ColumnLayout {
             }
         }
 
-        Kirigami.Separator { Layout.fillWidth: true }
+        Kirigami.Separator {
+            visible: section.typingOffered
+            Layout.fillWidth: true
+        }
 
         RowLayout {
+            visible: section.typingOffered
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
@@ -284,7 +289,7 @@ ColumnLayout {
         }
 
         Hint {
-            visible: !section.typingAllowed
+            visible: section.typingOffered && !section.typingAllowed
             text: Messages.i18n("Choose Allow to open Plasma’s keyboard permission dialog.")
         }
     }

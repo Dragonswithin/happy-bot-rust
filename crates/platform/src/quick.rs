@@ -9,7 +9,6 @@ use super::{
 use happy_bot_core::search::{Action, ActionType, Outcome, Problem, Quick};
 use std::{
     collections::BTreeMap,
-    process::Command,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -111,7 +110,7 @@ pub fn gather(text: &str, scope: &str) -> Vec<Quick> {
     results
 }
 
-pub fn activate(action: &Action, folders: &BTreeMap<String, String>) -> Outcome<Command> {
+pub fn activate(action: &Action, folders: &BTreeMap<String, String>) -> Outcome<files::Launch> {
     let refused = Problem::invalid("That shortcut is unavailable. Search again.");
     let target = action.target.as_str();
     match action.kind {
