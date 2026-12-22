@@ -79,6 +79,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.99 --profile minimal --component clippy
       - run: rustup default 1.99
+      # Built dependencies, kept until the lock file changes.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-1.99-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
       # Trial of Windows' process isolation (docs/WINDOWS.md). The account here
