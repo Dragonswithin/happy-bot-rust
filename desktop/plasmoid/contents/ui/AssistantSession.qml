@@ -286,6 +286,7 @@ Item {
     property bool showingCalendar: false  // the start screen's date and time page is shown (CalendarView.qml)
     property bool showingQuickSettings: false  // the start screen's quick settings are shown (QuickSettings.qml)
     property bool uiLoaded: false
+    property var missing: []  // features this system does not have yet, by id (crates/daemon/src/session/absent.rs)
     property bool autoConnect: true
     // Talking: the microphone button shows when the user switched voice on and set a speech service
     // (`voice` in /health); `listening` while the daemon records and turns speech into text.
@@ -463,6 +464,7 @@ Item {
             if (data.ui && session.ui === previousUi && JSON.stringify(data.ui) !== JSON.stringify(session.ui)) {
                 session.ui = data.ui;
             }
+            if (JSON.stringify(data.missing || []) !== JSON.stringify(session.missing)) session.missing = data.missing || [];
             session.uiLoaded = true;
             session.voiceEnabled = !!(data.voice && data.voice.enabled);
             session.libraryReady = data.library === true;

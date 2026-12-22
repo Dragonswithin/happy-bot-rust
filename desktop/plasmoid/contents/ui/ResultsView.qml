@@ -1575,6 +1575,7 @@ AssistantSurface {
                     AssistantWelcome {
                         id: welcome
                         needsModel: view.session.needsSetup && view.session.status !== "offline"
+                        missing: view.session.missing
                         setupAvailable: view.setupAvailable
                         revisitingSetup: view.revisitingSetup
                         onSetupLeft: {

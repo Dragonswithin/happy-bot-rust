@@ -25,7 +25,7 @@ ConfigPage {
         }
         SetupVoice {
             Layout.fillWidth: true
-            visible: store.ready
+            visible: store.ready && !SharedUiPreferences.missing.includes("voice")
             advanced: true
             page: store
         }
