@@ -2,6 +2,8 @@
 //!
 //! `systemctl` on the test PATH is a fake that appends its arguments to
 //! `systemctl.log` in the temporary root, so no real user manager is touched.
+//! It answers every question about a unit with "on", except in the test of a
+//! timer that was switched off, where it remembers each unit's state.
 //! Units are written under the test's `XDG_CONFIG_HOME/systemd/user`. A fake
 //! `happy-bot` on PATH fixes the launcher written into `ExecStart=`.
 use super::doctor::check_row;
@@ -9,12 +11,19 @@ use super::turns::{answer, ask, mock, request, tool, utility};
 use super::*;
 
 const NAME: &str = "happy-bot-routine-theresa-gift-reminder-4f4d78-schedule";
+const TIMER: &str = "[Unit]\nDescription=Assistant routine: Theresa gift reminder\nX-HappyBot=yes\n\n[Timer]\nOnCalendar=09-10 09:10\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n";
 
 fn units(root: &Path) -> std::path::PathBuf {
     root.join("config/systemd/user")
 }
+/// What the daemon asked systemd to change. Questions about a unit's state
+/// (`is-enabled`, `is-active`) are left out.
 fn calls(d: &Daemon) -> String {
-    fs::read_to_string(d.root.path().join("systemctl.log")).unwrap_or_default()
+    fs::read_to_string(d.root.path().join("systemctl.log"))
+        .unwrap_or_default()
+        .split_inclusive('\n')
+        .filter(|line| !line.starts_with("--user is-"))
+        .collect()
 }
 fn wait_for_activation(d: &Daemon, name: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -133,28 +142,93 @@ fi"#,
     assert!(!saved.to_string().contains("Not run"));
 }
 
-#[test]
-fn briefing_and_unit_lifecycle() {
-    let root = make_root();
-    prepare(&root);
+/// The settings and units a user of the Python build brings along: one yearly
+/// routine whose unit files are byte-identical to what that build wrote.
+fn adopted(root: &TempDir) {
+    prepare(root);
     let launcher = root.path().join("bin/happy-bot");
-    // An existing pair, byte-identical to what the Python build wrote, stays untouched.
     let dir = units(root.path());
     fs::create_dir_all(&dir).unwrap();
     let service = format!(
         "[Unit]\nDescription=Assistant routine: Theresa gift reminder\nX-HappyBot=yes\n\n[Service]\nType=oneshot\nExecStart=\"{}\" \"ask\" \"--background\" \"--notify\" \"--\" \"Buy a gift\"\n",
         launcher.display()
     );
-    let timer = "[Unit]\nDescription=Assistant routine: Theresa gift reminder\nX-HappyBot=yes\n\n[Timer]\nOnCalendar=09-10 09:10\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n";
-    fs::write(dir.join(format!("{NAME}.service")), &service).unwrap();
-    fs::write(dir.join(format!("{NAME}.timer")), timer).unwrap();
-    fs::write(dir.join("happy-bot-routine-foreign.timer"), "[Unit]\n").unwrap();
+    fs::write(dir.join(format!("{NAME}.service")), service).unwrap();
+    fs::write(dir.join(format!("{NAME}.timer")), TIMER).unwrap();
     fs::write(
         root.path().join("config/happy-bot/config.json"),
         json!({"routines":{"Theresa gift reminder":routine("Buy a gift","09-10 09:10")}})
             .to_string(),
     )
     .unwrap();
+}
+
+#[test]
+fn a_timer_that_was_switched_off_is_on_again_after_a_start() {
+    let mut root = make_root();
+    adopted(&root);
+    // Remembers which units are on: a file per unit, and none to begin with.
+    utility(
+        &root,
+        "systemctl",
+        r#"echo "$*" >>systemctl.log
+for unit; do :; done
+case "$2" in
+is-enabled) test -e "enabled-$unit" ;;
+is-active) test -e "active-$unit" ;;
+enable) : >"enabled-$unit"; : >"active-$unit" ;;
+esac"#,
+    );
+    // What another program can leave behind: a timer that is off, one that is
+    // stopped until the next login, and one that runs now but not after it.
+    for left in [&[][..], &["enabled"], &["active"]] {
+        for state in ["enabled", "active"] {
+            let mark = root.path().join(format!("{state}-{NAME}.timer"));
+            if left.contains(&state) {
+                fs::write(mark, "").unwrap();
+            } else {
+                let _ = fs::remove_file(mark);
+            }
+        }
+        let mut d = Daemon::start(root);
+        wait_for_activation(&d, "theresa-gift-reminder");
+        // Only a timer that was already running needs a restart.
+        let restart = if left == ["active"] {
+            format!("--user restart {NAME}.timer\n")
+        } else {
+            String::new()
+        };
+        assert_eq!(
+            calls(&d),
+            format!("--user daemon-reload\n--user enable --now {NAME}.timer\n{restart}"),
+            "left {left:?}"
+        );
+        assert_eq!(check_row(&d, "Routines")["ok"], true);
+        assert_eq!(
+            fs::read_to_string(units(d.root.path()).join(format!("{NAME}.timer"))).unwrap(),
+            TIMER
+        );
+        // The setup check names a timer that goes off later and changes nothing.
+        fs::remove_file(d.root.path().join(format!("active-{NAME}.timer"))).unwrap();
+        fs::remove_file(d.root.path().join("systemctl.log")).unwrap();
+        let row = check_row(&d, "Routines");
+        assert_eq!(row["ok"], false);
+        assert!(row["detail"].as_str().unwrap().contains(NAME));
+        assert!(row["fix"].as_str().unwrap().contains("Restart"));
+        assert_eq!(calls(&d), "");
+        d.stop();
+        root = std::mem::replace(&mut d.root, make_root());
+        fs::remove_file(root.path().join("systemctl.log")).unwrap();
+    }
+}
+
+#[test]
+fn briefing_and_unit_lifecycle() {
+    let root = make_root();
+    // An existing pair that is right and switched on stays untouched.
+    adopted(&root);
+    let dir = units(root.path());
+    fs::write(dir.join("happy-bot-routine-foreign.timer"), "[Unit]\n").unwrap();
     let d = Daemon::start(root);
     thread::sleep(Duration::from_millis(400));
     assert_eq!(calls(&d), "", "startup sync must not touch unchanged units");
@@ -192,7 +266,7 @@ fn briefing_and_unit_lifecycle() {
     assert_eq!(written.len(), 2, "{written:?}");
     assert_eq!(
         fs::read_to_string(dir.join(format!("{NAME}.timer"))).unwrap(),
-        timer
+        TIMER
     );
 
     // An invalid schedule is refused and changes nothing.

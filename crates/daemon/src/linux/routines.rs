@@ -5,14 +5,17 @@
 //!
 //! The `routines` settings group (validated in `happy_bot_core::settings`) is the
 //! only source of truth. `sync` keeps one systemd user unit pair per enabled
-//! trigger in `managed::dir()` in step with it (see `units`), and runs
-//! `systemctl --user` only when a file was written or removed, so a routine
-//! created by the Python build is recognised by its identical text. It runs
-//! once at daemon start and after every settings change that alters
-//! `routines` (`preferences::route` and the routine tools). Calls block on
-//! file I/O and `systemctl` and are serialised by one process-wide lock; run
+//! trigger in `managed::dir()` in step with it (see `units`). A routine
+//! created by the Python build is recognised by its identical text and not
+//! rewritten. Right files are not enough, though: another program can stop a
+//! timer and leave its files in place, and then an enabled routine never runs.
+//! So `sync` also asks systemd about every trigger and switches on one that is
+//! off. It runs once at daemon start and after every settings change that
+//! alters `routines` (`preferences::route` and the routine tools). Calls block
+//! on file I/O and `systemctl` and are serialised by one process-wide lock; run
 //! them on the blocking pool. Problems are returned and logged, never fatal:
-//! settings stay saved and the next sync retries.
+//! settings stay saved and the next sync retries. `check` reports the same
+//! state for the setup check (`doctor`) and changes nothing.
 //!
 //! The ready-made morning briefing (`GET /routines/briefing`) is returned for the
 //! Routines page to save like any other routine; nothing is saved here. The
@@ -140,7 +143,26 @@ fn disable(paths: &[std::path::PathBuf]) -> std::result::Result<(), String> {
     units::remove(paths)
 }
 
-/// Bring the unit files in `dir` in step with `routines`.
+/// The unit that starts a routine: a drive's service is started by the drive
+/// itself, every other trigger has a file of its own.
+fn trigger_file(name: &str, trigger: &str) -> String {
+    let ext = if trigger == "device" {
+        "service"
+    } else {
+        trigger
+    };
+    format!("{name}.{ext}")
+}
+/// Whether systemd will start the routine: its trigger is enabled for the next
+/// login and, except for a drive's service, waiting now.
+fn switched_on(name: &str, trigger: &str) -> bool {
+    let unit = trigger_file(name, trigger);
+    units::systemctl(&["is-enabled", "--quiet", &unit]).0
+        && (trigger == "device" || units::systemctl(&["is-active", "--quiet", &unit]).0)
+}
+
+/// Bring the units in `dir` in step with `routines`: their files, and whether
+/// their triggers are on.
 fn sync_in(routines: &BTreeMap<String, Routine>, dir: &Path, launcher: &str) -> Vec<String> {
     let _guard = SYNC.lock().unwrap_or_else(|e| e.into_inner());
     let mut problems = vec![];
@@ -152,7 +174,13 @@ fn sync_in(routines: &BTreeMap<String, Routine>, dir: &Path, launcher: &str) -> 
     for (name, w) in &wanted {
         match units::render(name, w).and_then(|files| units::write(dir, &files)) {
             Ok(changed) => {
-                if changed || pending == true || pending.get(name).is_some() {
+                let due = changed || pending == true || pending.get(name).is_some();
+                if due || !switched_on(name, w.trigger) {
+                    if !due {
+                        eprintln!(
+                            "Routines: {name} is off although its routine is on. Switching it on."
+                        );
+                    }
                     activate.insert(name, w.trigger);
                 }
             }
@@ -180,12 +208,14 @@ fn sync_in(routines: &BTreeMap<String, Routine>, dir: &Path, launcher: &str) -> 
         return problems;
     }
     for (name, trigger) in activate {
+        let unit = trigger_file(name, trigger);
         let (ok, message) = if trigger == "device" {
-            units::systemctl(&["enable", &format!("{name}.service")])
+            units::systemctl(&["enable", &unit])
         } else {
-            let unit = format!("{name}.{trigger}");
+            let running =
+                existing.contains_key(name) && units::systemctl(&["is-active", "--quiet", &unit]).0;
             let enabled = units::systemctl(&["enable", "--now", &unit]);
-            if enabled.0 && existing.contains_key(name) {
+            if enabled.0 && running {
                 // enable --now leaves an already-running timer on its old schedule.
                 units::systemctl(&["restart", &unit])
             } else {
@@ -202,6 +232,8 @@ fn sync_in(routines: &BTreeMap<String, Routine>, dir: &Path, launcher: &str) -> 
     problems
 }
 
+/// Whether every enabled routine will run, for the setup check. `None` when
+/// there is nothing to check.
 pub(super) fn check(c: &Config) -> Option<std::result::Result<String, String>> {
     let dir = managed::dir();
     let desired = desired(&c.routines, &units::launcher());
@@ -215,12 +247,8 @@ pub(super) fn check(c: &Config) -> Option<std::result::Result<String, String>> {
             issues.push(format!("{name} is missing or out of date."));
             continue;
         }
-        let device = wanted.trigger == "device";
-        let ext = if device { "service" } else { wanted.trigger };
-        let file = format!("{name}.{ext}");
-        if !units::systemctl(&["is-enabled", "--quiet", &file]).0
-            || (!device && !units::systemctl(&["is-active", "--quiet", &file]).0)
-        {
+        if !switched_on(name, wanted.trigger) {
+            let file = trigger_file(name, wanted.trigger);
             issues.push(format!("{file} is disabled or inactive."));
         }
     }
@@ -444,7 +472,7 @@ mod tests {
     }
     /// The live unit pair created by the Python build must be recognised unchanged.
     #[test]
-    fn python_units_are_byte_identical_and_left_alone() {
+    fn python_units_are_byte_identical_and_not_rewritten() {
         let dir = tempfile::tempdir().unwrap();
         let name = "happy-bot-routine-theresa-gift-reminder-4f4d78-schedule";
         let request = "Notify Ken to buy Theresa a birthday gift (her birthday is October 1)";
@@ -463,8 +491,9 @@ mod tests {
         let files = units::render(name, &wanted[name]).unwrap();
         assert_eq!(files[&format!("{name}.service")], service);
         assert_eq!(files[&format!("{name}.timer")], timer);
-        // No unit changed, so no systemctl call can happen even without one on PATH.
-        assert!(sync_in(&all, dir.path(), "/home/ken/.local/bin/happy-bot").is_empty());
+        // `sync_in` would ask the real user manager about these units. The
+        // contract tests run it with a stand-in for `systemctl`.
+        assert!(!units::write(dir.path(), &files).unwrap());
     }
     #[test]
     fn condition_and_drive_triggers() {

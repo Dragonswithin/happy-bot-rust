@@ -847,10 +847,13 @@ archives then returned the expected first titles.
   file) on the user's message. The chosen Help screenshot is attached for
   one turn, only for a model with vision that `agent.app_context` allows.
 - Saved routines get the reference's `happy-bot-routine-*` units, with the
-  same names and byte-identical text. Unchanged units cause no write and no
-  `systemctl` call. The live user's existing routine pair renders identically
-  and stays as it is. Sync runs at start and after any settings change to
-  routines. Routine names and requests appear in the system prompt.
+  same names and byte-identical text. Unchanged units cause no write. The live
+  user's existing routine pair renders identically and stays as it is. Sync
+  runs at start and after any settings change to routines. It also asks
+  systemd about each trigger and switches on one that is off, which matching
+  files alone did not reveal: the switch from the Python build had stopped
+  that pair's timer. A date missed meanwhile runs late, once. Routine names
+  and requests appear in the system prompt.
 
 `cargo test -p happy-bot-daemon --locked --test contract desktop` runs five
 scenarios on a private `dbus-daemon` with mock KWin and portal services and

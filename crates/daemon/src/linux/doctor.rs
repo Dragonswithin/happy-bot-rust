@@ -184,7 +184,7 @@ pub(super) async fn run(s: &Session) -> Result {
             "Routines",
             result.is_ok(),
             &result.unwrap_or_else(|e| e),
-            "Check the user service manager and save the routine again.",
+            "Restart the Happy Bot user service, which sets up its routines again.",
         ));
     }
     let mut status = s.state.clone();

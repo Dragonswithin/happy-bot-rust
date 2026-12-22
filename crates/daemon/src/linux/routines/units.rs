@@ -5,8 +5,8 @@
 //! `X-HappyBot=yes` in its `[Unit]` section, so nothing else in the user's unit
 //! directory is ever read back as ours, rewritten or removed. Unit text is
 //! byte-for-byte what the reference wrote, so units created by the Python
-//! build are recognised as current and left alone: an unchanged routine causes
-//! no write and no `systemctl` call.
+//! build are recognised as current and not rewritten. Whether systemd has a
+//! unit switched on is a separate question, which `super::sync` asks.
 //!
 //! `ExecStart=` arguments are quoted with systemd's rules (`quote_exec`), so
 //! text the user typed reaches the program as one argument. `systemctl` runs
