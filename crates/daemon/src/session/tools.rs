@@ -7,76 +7,132 @@
 //! This module owns the catalog, the per-request registry and argument
 //! validation; `operations` routes a call to its owner and `approval` runs
 //! calls through the permission gate for chat turns and lent tools.
+#[cfg(windows)]
+mod absent;
+#[cfg(target_os = "linux")]
 mod app_commands;
 mod approval;
+#[cfg(target_os = "linux")]
 mod apps;
+#[cfg(target_os = "linux")]
 mod archives;
 mod basics;
+#[cfg(target_os = "linux")]
 mod browser;
 mod connected;
+#[cfg(target_os = "linux")]
 mod conversions;
+#[cfg(target_os = "linux")]
 mod defaults;
+#[cfg(target_os = "linux")]
 mod desktop;
+#[cfg(target_os = "linux")]
 mod developer;
+#[cfg(target_os = "linux")]
 mod files;
 pub(super) mod gate;
+#[cfg(target_os = "linux")]
 mod git;
+#[cfg(target_os = "linux")]
 mod gui;
+#[cfg(target_os = "linux")]
 mod host;
+#[cfg(target_os = "linux")]
 mod inspect;
+#[cfg(target_os = "linux")]
 mod inventory;
+#[cfg(target_os = "linux")]
 mod listing;
+#[cfg(target_os = "linux")]
 mod moves;
+#[cfg(target_os = "linux")]
 mod notifications;
+#[cfg(target_os = "linux")]
 mod observe;
 mod operations;
 mod order;
+#[cfg(target_os = "linux")]
 mod outputs;
+#[cfg(target_os = "linux")]
 mod package_commands;
 mod pages;
+#[cfg(target_os = "linux")]
 mod panels;
 mod paths;
+#[cfg(target_os = "linux")]
 mod phone;
 mod places;
 mod public;
+#[cfg(target_os = "linux")]
 mod renames;
+#[cfg(target_os = "linux")]
 pub(super) mod reversal;
+#[cfg(target_os = "linux")]
 pub(super) mod sandbox;
+#[cfg(target_os = "linux")]
 mod screen;
+#[cfg(target_os = "linux")]
 mod services;
+#[cfg(target_os = "linux")]
 mod shell;
+#[cfg(target_os = "linux")]
 mod shell_read_forms;
+#[cfg(target_os = "linux")]
 mod shell_read_git;
+#[cfg(target_os = "linux")]
 mod shell_read_line;
+#[cfg(target_os = "linux")]
 mod shell_read_options;
+#[cfg(target_os = "linux")]
 mod shell_read_scripts;
+#[cfg(target_os = "linux")]
 mod shell_read_system;
+#[cfg(target_os = "linux")]
 mod shell_read_walks;
+#[cfg(target_os = "linux")]
 mod shell_read_word;
+#[cfg(target_os = "linux")]
 mod shell_reads;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod shell_reads_tests;
+#[cfg(target_os = "linux")]
 mod shell_risk;
+#[cfg(target_os = "linux")]
 mod shell_rules;
+#[cfg(target_os = "linux")]
 mod shell_words;
+#[cfg(target_os = "linux")]
 mod software;
+#[cfg(target_os = "linux")]
 mod terminal;
+#[cfg(target_os = "linux")]
 mod transfer;
+#[cfg(target_os = "linux")]
 mod trash;
+#[cfg(target_os = "linux")]
 mod updates;
+#[cfg(target_os = "linux")]
 mod visibility;
+#[cfg(target_os = "linux")]
 mod weather;
+#[cfg(target_os = "linux")]
 mod widgets;
+#[cfg(target_os = "linux")]
 mod window_scripts;
+#[cfg(target_os = "linux")]
 mod windows;
+#[cfg(target_os = "linux")]
 mod workspace;
 use super::{
     api::{Fault, Result},
     assistant::{Next, Turn},
     attachments, context, permissions, redaction, search,
 };
+#[cfg(windows)]
+use absent::*;
 pub(super) use approval::{Repeats, dispatch, serve};
 pub(super) use connected::{Connected, alias as bridged_name};
+#[cfg(target_os = "linux")]
 pub(super) use desktop::undo as undo_desktop;
 pub(super) use gui::window_controls;
 use happy_bot_core::{
@@ -84,6 +140,7 @@ use happy_bot_core::{
     search::Source,
 };
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
 pub(super) use shell::progress as tool_progress;
 use std::sync::LazyLock;
 pub(super) use visibility::after_turn;
@@ -144,7 +201,7 @@ pub(super) fn registry(
             "make_picture" if super::pictures::offered(c) => {
                 description = super::pictures::description(c);
             }
-            "set_wallpaper" | "wallpaper_choices" => (),
+            "set_wallpaper" | "wallpaper_choices" if cfg!(target_os = "linux") => (),
             "recall" if context::allows_context(c, m) => (),
             "recall" => continue,
             // What these read inside applications stays with models the

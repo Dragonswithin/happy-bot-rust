@@ -1,6 +1,6 @@
 //! Model files are owned by Ollama. Only its API removes blobs, since a blob
 //! may be referenced by several models. Confirm both the local and API revision.
-use super::super::{api, engine, managed, store};
+use super::super::{api, managed, store};
 use super::{Config, Fault, Input, Result, Session, discover, loopback, network, platform};
 use serde_json::{Value, json};
 use std::{
@@ -121,7 +121,7 @@ fn same(base: &str, id: &str, addr: &str, model: &str) -> bool {
 async fn at(addr: &str) -> Result<Vec<Value>> {
     let tags = tokio::time::timeout(
         Duration::from_secs(3),
-        engine::query(addr, "/api/tags", None),
+        network::local(addr, "/api/tags", None),
     )
     .await
     .map_err(|_| Fault::failed("The model service took too long."))??;
@@ -225,7 +225,7 @@ async fn delete(s: &Session, r: &Input) -> Result {
         endpoint(source).filter(|u| u == source).ok_or_else(stale)?
     };
     let _lock = managed::CHAT_LOCK.lock().await;
-    let started = managed && engine::query(&addr, "/api/version", None).await.is_err();
+    let started = managed && network::local(&addr, "/api/version", None).await.is_err();
     if started {
         managed::control("start", managed::CHAT).await?;
     }

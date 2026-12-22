@@ -1,13 +1,13 @@
 //! Launch the Qt host using the same staged package as the panel.
 use crate::client::Result;
 use std::{
-    env,
-    os::unix::{fs::FileTypeExt, process::CommandExt},
-    path::PathBuf,
+    env::{self, consts::EXE_SUFFIX},
     process::Command,
 };
 
+#[cfg(target_os = "linux")]
 fn wayland_session() -> bool {
+    use std::{os::unix::fs::FileTypeExt, path::PathBuf};
     if env::var("WAYLAND_SOCKET")
         .ok()
         .and_then(|fd| fd.parse::<u32>().ok())
@@ -56,6 +56,7 @@ pub fn start(url: Option<&str>, args: &[String]) -> Result<()> {
             );
         }
     };
+    #[cfg(target_os = "linux")]
     if !wayland_session() {
         return Err("Happy Bot requires a Wayland session".into());
     }
@@ -63,7 +64,7 @@ pub fn start(url: Option<&str>, args: &[String]) -> Result<()> {
     let bin = exe.parent().ok_or("unknown application directory")?;
     let host = [bin.join("desktop"), bin.join("..")]
         .into_iter()
-        .map(|prefix| prefix.join("libexec/happy-bot-ui"))
+        .map(|prefix| prefix.join(format!("libexec/happy-bot-ui{EXE_SUFFIX}")))
         .find(|path| path.is_file())
         .ok_or("desktop UI missing. Run desktop/build.sh after cargo build.")?;
     let mut command = Command::new(host);
@@ -71,5 +72,17 @@ pub fn start(url: Option<&str>, args: &[String]) -> Result<()> {
     if let Some(url) = url {
         command.env("HAPPY_BOT_DAEMON_URL", url);
     }
+    become_app(command)
+}
+/// The app takes the place of this process, so the desktop tracks one program.
+#[cfg(target_os = "linux")]
+fn become_app(mut command: Command) -> Result<()> {
+    use std::os::unix::process::CommandExt;
     Err(command.exec().into())
+}
+/// Windows cannot replace a program. The app goes on by itself.
+#[cfg(windows)]
+fn become_app(mut command: Command) -> Result<()> {
+    happy_bot_platform::process::detach(&mut command).spawn()?;
+    Ok(())
 }

@@ -265,7 +265,8 @@ pub(super) fn help_image(body: &Value) -> Option<String> {
     Some(attachments::data_url(mime, &bytes))
 }
 
-#[cfg(test)]
+// The list of recent files belongs to the Linux desktop.
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     #[test]

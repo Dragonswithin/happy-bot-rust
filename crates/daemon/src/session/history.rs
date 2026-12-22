@@ -13,6 +13,7 @@ use super::{
 };
 mod backup;
 pub(super) use backup::{export, import};
+use happy_bot_platform::disk::{self, Stamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -264,20 +265,8 @@ struct Active {
 }
 // Search needs titles and timestamps. Keep only those fields for stored
 // conversations, and invalidate the entry on edit, replacement or deletion.
-#[derive(PartialEq, Eq)]
-struct Stamp(u64, u64, u64, i64, i64);
 fn stamp(file: &Path) -> Option<Stamp> {
-    use std::os::unix::fs::MetadataExt;
-    let info = fs::symlink_metadata(file).ok()?;
-    info.is_file().then(|| {
-        Stamp(
-            info.dev(),
-            info.ino(),
-            info.size(),
-            info.ctime(),
-            info.ctime_nsec(),
-        )
-    })
+    disk::stamp(file).filter(Stamp::is_file)
 }
 struct Retention {
     enabled: bool,

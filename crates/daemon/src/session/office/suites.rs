@@ -12,6 +12,7 @@
 //! to the office tools, which make files with them (`craft`).
 use super::super::{app_servers, process};
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
 use tokio::process::Command;
 
 pub(super) const KINDS: [&str; 3] = ["documents", "spreadsheets", "presentations"];
@@ -301,8 +302,19 @@ const CRAFT_DESCRIPTIONS: [&str; 3] = [
     "GridCraft spreadsheets (.xlsx): open, write cells, formulas, format, sort, filter, charts, save",
     "DeckCraft presentations (.pptx): open, slides, text, pictures, charts, transitions, export",
 ];
-/// The command line of a Craft app, or none when it cannot be run.
+/// The command line of a Craft app, or none when it cannot be run. Windows has
+/// no Craft apps, and nothing is started to find out.
 async fn cli(app: &str, flatpaks: &[String]) -> Option<Vec<String>> {
+    #[cfg(target_os = "linux")]
+    return find_cli(app, flatpaks).await;
+    #[cfg(windows)]
+    {
+        let _ = (app, flatpaks);
+        None
+    }
+}
+#[cfg(target_os = "linux")]
+async fn find_cli(app: &str, flatpaks: &[String]) -> Option<Vec<String>> {
     let mut candidates = vec![];
     if let Some(native) = super::super::platform::files::program(&format!("{app}-cli")) {
         candidates.push(vec![native.to_string_lossy().into_owned()]);

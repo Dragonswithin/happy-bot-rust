@@ -22,6 +22,7 @@ use super::super::{
     api::{Fault, Result},
     atspi, typing,
 };
+use super::approval::WEB_APPROVED;
 use super::shell_risk;
 use super::windows::{self, FOCUSED_WINDOW_HINT, failure, text};
 use crate::session::platform;
@@ -38,7 +39,6 @@ pub(super) const NAMES: &[&str] = &[
     "type_text",
 ];
 /// Internal marker the dispatcher adds after a web-typing approval.
-pub(in super::super) const WEB_APPROVED: &str = "\u{0}web_typing_approved";
 const MAX_LISTED: usize = 150;
 const MAX_QUERY_MATCHES: usize = 60;
 const FOCUS_SETTLE: Duration = Duration::from_millis(250);

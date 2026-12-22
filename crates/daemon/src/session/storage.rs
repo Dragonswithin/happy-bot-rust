@@ -18,10 +18,17 @@
 //! private Happy Bot root and every folder a sync client uploads. Removable and
 //! network drives are allowed with a warning. `drives` measures SSD read
 //! speed for the setup wizard. Every check here is read-only.
+#[cfg(target_os = "linux")]
 mod drives;
+#[cfg(target_os = "linux")]
 mod features;
+#[cfg(target_os = "linux")]
 mod moving;
+#[cfg(target_os = "linux")]
 mod relocate;
+#[cfg(windows)]
+use super::absent::storage::{drives, features, moving, relocate};
+pub(super) use drives::solid_state;
 
 use super::{
     Session,
@@ -30,10 +37,10 @@ use super::{
     store,
 };
 use happy_bot_core::schema::{Config, Storage};
+use happy_bot_platform::disk;
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
@@ -57,46 +64,6 @@ const NETWORK: &[&str] = &[
     "fuse.glusterfs",
 ];
 
-fn solid(block: &Path, depth: u8) -> bool {
-    if depth > 10 {
-        return false;
-    }
-    let devices: Vec<_> = fs::read_dir(block.join("slaves"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|v| v.path())
-        .collect();
-    if !devices.is_empty() {
-        return devices.iter().all(|p| solid(p, depth + 1));
-    }
-    let Some(dev) = fs::canonicalize(block).ok() else {
-        return false;
-    };
-    let parent = if dev.join("partition").is_file() {
-        dev.parent().unwrap_or(&dev)
-    } else {
-        &dev
-    };
-    if parent.starts_with("/sys/devices/virtual") {
-        return false;
-    }
-    fs::read_to_string(parent.join("queue/rotational")).is_ok_and(|s| s.trim() == "0")
-}
-/// Whether every block device backing `dir` is non-rotating. Reads sysfs only.
-pub(super) fn solid_state(dir: &Path) -> bool {
-    let Ok(meta) = dir.metadata() else {
-        return false;
-    };
-    let id = meta.dev();
-    let path = format!(
-        "/sys/dev/block/{}:{}",
-        nix::sys::stat::major(id),
-        nix::sys::stat::minor(id)
-    );
-    solid(Path::new(&path), 0)
-}
-
 fn base() -> PathBuf {
     platform::data_root()
 }
@@ -109,7 +76,7 @@ fn existing(dir: &Path) -> &Path {
 }
 /// Free bytes available to the user on the volume that will hold `dir`.
 fn free(dir: &Path) -> u64 {
-    happy_bot_platform::disk::space(existing(dir)).map_or(0, |v| v.free)
+    disk::space(existing(dir)).map_or(0, |v| v.free)
 }
 /// The saved choice for one category, falling back to the shared folder.
 fn raw<'a>(c: &'a Storage, kind: &str) -> &'a str {
@@ -223,7 +190,7 @@ fn synced(dir: &Path) -> bool {
     }
     dirs.iter().any(|p| {
         p.is_absolute()
-            && (dir.starts_with(p) || p.canonicalize().is_ok_and(|real| dir.starts_with(real)))
+            && (dir.starts_with(p) || disk::canonicalize(p).is_ok_and(|real| dir.starts_with(real)))
     })
 }
 /// Validate a destination without changing anything. Returns the reference
@@ -251,7 +218,7 @@ fn checked(c: &Config, kind: &str, text: &str) -> Result {
     }
     let rest = dir.strip_prefix(ancestor).map_err(|_| store::storage())?;
     // `join("")` would append a trailing separator to an existing folder.
-    let real = ancestor.canonicalize().map_err(|_| store::storage())?;
+    let real = disk::canonicalize(ancestor).map_err(|_| store::storage())?;
     let dest = if rest.as_os_str().is_empty() {
         real
     } else {
@@ -265,12 +232,10 @@ fn checked(c: &Config, kind: &str, text: &str) -> Result {
     };
     let mut private = platform::files::private_roots();
     private.push(locations::state_file());
-    if ["/proc", "/dev", "/sys"]
-        .iter()
-        .any(|r| dest.starts_with(r))
+    if platform::files::system_view(&dest)
         || private
             .iter()
-            .any(|root| dest.starts_with(root) || root.starts_with(&leaf))
+            .any(|root| disk::within(&dest, root) || disk::within(root, &leaf))
     {
         return Err(Fault::denied(
             "Happy Bot keeps this location private. Choose another folder.",
@@ -389,6 +354,8 @@ pub(super) async fn route(s: Arc<Session>, r: &Input) -> Result {
     if matches!(kind.as_str(), "settings" | "session") {
         return Err(Fault::denied("This folder is read-only."));
     }
+    #[cfg(windows)]
+    super::absent::later::<()>()?;
     let settings = s.settings();
     let key = kind.clone();
     let result = api::blocking(move || checked(&settings.value, &key, &text)).await;

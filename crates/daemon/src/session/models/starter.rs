@@ -234,7 +234,7 @@ async fn install(s: &Session, job: &Work, model: &str, role: &str, amd: bool) ->
     prepare(s, job, &root, amd).await?;
     job.progress("Starting the local chat engine", 0, 0)?;
     let (addr, fresh) = configure(&root, amd).await?;
-    let was_running = engine::query(&addr, "/api/version", None).await.is_ok();
+    let was_running = network::local(&addr, "/api/version", None).await.is_ok();
     let result = set_up_model(s, job, &root, &addr, model, role, fresh).await;
     if result.is_err() && !was_running && !s.archive.busy() {
         let _ = managed::control("stop", CHAT).await;

@@ -1,24 +1,15 @@
 //! Command-line and desktop entry point for the logged-in user.
-#[cfg(target_os = "linux")]
 mod app;
-#[cfg(target_os = "linux")]
 mod chat;
-#[cfg(target_os = "linux")]
 mod client;
-#[cfg(target_os = "linux")]
 mod config;
-#[cfg(target_os = "linux")]
 mod eval;
-#[cfg(target_os = "linux")]
 mod jobs;
-#[cfg(target_os = "linux")]
 mod mcp;
-#[cfg(target_os = "linux")]
 mod services;
 
 // Qt sends one JSON object through a pipe. File names, queries and the daemon
 // credential never have to be embedded in a command line or generated QML.
-#[cfg(target_os = "linux")]
 fn ui_request(url: Option<&str>) -> client::Result<serde_json::Value> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -62,17 +53,20 @@ fn ui_request(url: Option<&str>) -> client::Result<serde_json::Value> {
 /// `happy-bot library update`, run monthly by the offline library timer. The
 /// work needs no running daemon, so this executes the daemon binary installed
 /// beside this one in its `library-update` mode, which prints the result.
-#[cfg(target_os = "linux")]
 fn library_update() -> client::Result<()> {
-    use std::os::unix::process::CommandExt;
-    let daemon = std::env::current_exe()?.with_file_name("happy-bot-daemon");
-    Err(std::process::Command::new(daemon)
-        .arg("library-update")
-        .exec()
-        .into())
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let daemon = std::env::current_exe()?.with_file_name("happy-bot-daemon");
+        Err(std::process::Command::new(daemon)
+            .arg("library-update")
+            .exec()
+            .into())
+    }
+    #[cfg(windows)]
+    Err("The offline library is not available on Windows yet.".into())
 }
 
-#[cfg(target_os = "linux")]
 fn run() -> client::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let (url, args) = match args.as_slice() {
@@ -145,6 +139,13 @@ fn run() -> client::Result<()> {
         ("screenshot", []) => {
             client::Client::discover(url)?.request("POST", "/screenshot", &serde_json::json!({}))?
         }
+        // systemd does this on Linux.
+        #[cfg(windows)]
+        ("stop", []) => client::Client::discover(url)?.request(
+            "POST",
+            "/session/stop",
+            &serde_json::json!({}),
+        )?,
         ("status", []) => client::Client::discover(url)?.status()?,
         ("ask", args) => return chat::ask(&client::Client::discover(url)?, args),
         ("conversations" | "settings" | "spend", []) => client::Client::discover(url)?.request(
@@ -208,9 +209,7 @@ fn run() -> client::Result<()> {
     }
     Ok(())
 }
-#[cfg(target_os = "linux")]
-const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | library update | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL | searxng status|update|remove | reminder-due alarm|reminder [--] TEXT | task-reminder-due ID STAMP | routine-check --kind network|battery --value VALUE NAME | eval [--model NAME] | homeassistant|immich status|update|remove [--delete-data] | radicale status|remove";
-#[cfg(target_os = "linux")]
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | stop (Windows) | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | library update | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL | searxng status|update|remove | reminder-due alarm|reminder [--] TEXT | task-reminder-due ID STAMP | routine-check --kind network|battery --value VALUE NAME | eval [--model NAME] | homeassistant|immich status|update|remove [--delete-data] | radicale status|remove";
 fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
@@ -219,9 +218,4 @@ fn main() -> std::process::ExitCode {
             std::process::ExitCode::FAILURE
         }
     }
-}
-#[cfg(not(target_os = "linux"))]
-fn main() {
-    eprintln!("Desktop session discovery is pending for this platform.");
-    std::process::exit(1)
 }

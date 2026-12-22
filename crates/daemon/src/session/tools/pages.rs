@@ -11,7 +11,9 @@
 //! (Firefox and Chromium families and Ladybird, native or Flatpak; databases read from a
 //! private copy; web addresses only) whose title or address contains every word asked for.
 //! Both tools are `read`.
-use super::super::{browsers, process};
+use super::super::browsers;
+#[cfg(target_os = "linux")]
+use super::super::process;
 use super::{Fault, Result, Value, public};
 use regex::Regex;
 use std::sync::LazyLock;
@@ -137,6 +139,12 @@ pub(super) fn page_text(markup: &str) -> (String, String) {
     (title.trim().to_owned(), text)
 }
 
+/// Untrusted PDFs are only read under a memory limit, which needs `prlimit`.
+#[cfg(windows)]
+async fn pdf_text(_: &[u8]) -> std::result::Result<String, String> {
+    Err("PDF pages cannot be read on Windows yet.".into())
+}
+#[cfg(target_os = "linux")]
 async fn pdf_text(data: &[u8]) -> std::result::Result<String, String> {
     if super::host::installed("pdftotext").then_some(()).is_none() {
         return Err("Install Poppler's pdftotext to attach PDFs.".into());

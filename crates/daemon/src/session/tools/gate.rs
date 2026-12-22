@@ -422,7 +422,10 @@ mod tests {
             "Search inside the project"
         );
         assert!(assess("", "current_time", &json!({}), 0).is_none());
-        let stop = assess("", "stop_process", &json!({"process":"1"}), 0).unwrap();
-        assert_eq!(stop.risk, "danger");
+        let stop = assess("", "stop_process", &json!({"process":"1"}), 0);
+        assert_eq!(
+            stop.map(|a| a.risk),
+            cfg!(target_os = "linux").then_some("danger")
+        );
     }
 }

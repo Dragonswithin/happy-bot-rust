@@ -12,14 +12,89 @@
 //! KDE's file index keeps answering from its last state while it is switched
 //! off, so a listed search tool is not enough: the File search row also asks
 //! `system_tools::kde` whether the index is on when that index is the source.
-use super::{
-    Session, api::Result, bus, desktop, managed, platform, provider, search, store, system_tools,
-};
+use super::{Session, api::Result, managed, provider, search};
+#[cfg(target_os = "linux")]
+use super::{bus, desktop, platform, store, system_tools};
+use happy_bot_core::schema::Config;
+#[cfg(target_os = "linux")]
 use happy_bot_core::search::{Backend, Source};
 use serde_json::{Value, json};
 
 fn check(name: &str, ok: bool, detail: &str, fix: &str) -> Value {
     json!({"name":name,"ok":ok,"detail":detail,"fix":if ok{""}else{fix}})
+}
+/// What the Linux desktop needs for typing and the panel field. Returns the
+/// programs that its features call.
+#[cfg(target_os = "linux")]
+async fn integrations(rows: &mut Vec<Value>) -> Vec<&'static str> {
+    let allowed = store::bytes(
+        &platform::settings_dir().join("keyboard-portal-token"),
+        16384,
+    )
+    .is_ok_and(|b| b.is_some_and(|t| !t.trim_ascii().is_empty()));
+    rows.push(check(
+        "Typing into other apps",
+        allowed,
+        if allowed {
+            "Permission saved."
+        } else {
+            "Permission has not been saved."
+        },
+        "In Behaviour, allow typing and confirm the desktop prompt.",
+    ));
+    let mut helpers = vec![
+        "gio",
+        "wpctl",
+        "nmcli",
+        "notify-send",
+        "tesseract",
+        "pactl",
+        "pw-record",
+    ];
+    if bus::desktop("KDE") {
+        helpers.extend(["qdbus6", "kreadconfig6", "spectacle", "kdeconnect-cli"]);
+        let widgets = desktop::plasma("").await.unwrap_or_default();
+        rows.push(check(
+            "Panel applet",
+            !widgets.is_empty(),
+            if widgets.is_empty() {
+                "No Happy Bot field was found."
+            } else {
+                "The Happy Bot widget is present."
+            },
+            "Add Happy Bot from the panel widget picker.",
+        ));
+    }
+    helpers
+}
+#[cfg(target_os = "linux")]
+fn installed(helpers: &[&str]) -> Value {
+    let missing = helpers
+        .iter()
+        .copied()
+        .filter(|p| platform::files::program(p).is_none())
+        .collect::<Vec<_>>();
+    check(
+        "Helper programs",
+        missing.is_empty(),
+        &if missing.is_empty() {
+            "All installed.".to_owned()
+        } else {
+            format!("Missing {}", missing.join(", "))
+        },
+        "Install the programs needed for the features you use.",
+    )
+}
+/// KDE keeps answering from a file index that is switched off.
+async fn index_off(c: &Config) -> bool {
+    #[cfg(target_os = "linux")]
+    return Source::files(c).is_ok_and(|source| source.backend == Backend::Baloo)
+        && system_tools::kde::file_index_off().await;
+    #[cfg(windows)]
+    {
+        let _ = c;
+        false
+    }
 }
 pub(super) async fn run(s: &Session) -> Result {
     let config = s.settings();
@@ -69,8 +144,7 @@ pub(super) async fn run(s: &Session) -> Result {
             "Review this connection in Tools.",
         ));
     }
-    let index_off = Source::files(c).is_ok_and(|source| source.backend == Backend::Baloo)
-        && system_tools::kde::file_index_off().await;
+    let index_off = index_off(c).await;
     for (key, title) in [("file_search", "File search"), ("web_search", "Web search")] {
         let configured = c.roles.get(key);
         let found = configured.is_some_and(|role| {
@@ -103,44 +177,8 @@ pub(super) async fn run(s: &Session) -> Result {
             "Choose a working source in the setup wizard.",
         ));
     }
-    let allowed = store::bytes(
-        &platform::settings_dir().join("keyboard-portal-token"),
-        16384,
-    )
-    .is_ok_and(|b| b.is_some_and(|t| !t.trim_ascii().is_empty()));
-    rows.push(check(
-        "Typing into other apps",
-        allowed,
-        if allowed {
-            "Permission saved."
-        } else {
-            "Permission has not been saved."
-        },
-        "In Behaviour, allow typing and confirm the desktop prompt.",
-    ));
-    let mut helpers = vec![
-        "gio",
-        "wpctl",
-        "nmcli",
-        "notify-send",
-        "tesseract",
-        "pactl",
-        "pw-record",
-    ];
-    if bus::desktop("KDE") {
-        helpers.extend(["qdbus6", "kreadconfig6", "spectacle", "kdeconnect-cli"]);
-        let widgets = desktop::plasma("").await.unwrap_or_default();
-        rows.push(check(
-            "Panel applet",
-            !widgets.is_empty(),
-            if widgets.is_empty() {
-                "No Happy Bot field was found."
-            } else {
-                "The Happy Bot widget is present."
-            },
-            "Add Happy Bot from the panel widget picker.",
-        ));
-    }
+    #[cfg(target_os = "linux")]
+    let helpers = integrations(&mut rows).await;
     if let Some(lib) = &c.library
         && !lib.server.is_empty()
     {
@@ -159,20 +197,8 @@ pub(super) async fn run(s: &Session) -> Result {
             "Choose the archive folder again in Offline library.",
         ));
     }
-    let missing = helpers
-        .into_iter()
-        .filter(|p| platform::files::program(p).is_none())
-        .collect::<Vec<_>>();
-    rows.push(check(
-        "Helper programs",
-        missing.is_empty(),
-        &if missing.is_empty() {
-            "All installed.".to_owned()
-        } else {
-            format!("Missing {}", missing.join(", "))
-        },
-        "Install the programs needed for the features you use.",
-    ));
+    #[cfg(target_os = "linux")]
+    rows.push(installed(&helpers));
     let snapshot = config.clone();
     let routines = tokio::task::spawn_blocking(move || super::routines::check(&snapshot.value));
     let report = match tokio::time::timeout(std::time::Duration::from_secs(5), routines).await {

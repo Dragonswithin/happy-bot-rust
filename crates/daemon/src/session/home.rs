@@ -23,9 +23,12 @@
 mod client;
 #[cfg(test)]
 mod fake;
+#[cfg(target_os = "linux")]
 mod setup;
 mod socket;
 
+#[cfg(windows)]
+use super::absent::home_setup as setup;
 use super::{
     Session,
     api::{Fault, Input, Result},

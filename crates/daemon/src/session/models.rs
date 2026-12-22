@@ -3,7 +3,10 @@
 mod catalog;
 mod checks;
 pub(super) mod installed;
+#[cfg(target_os = "linux")]
 mod starter;
+#[cfg(windows)]
+use super::absent::starter;
 use super::{
     Session,
     api::{Fault, Input, Result},

@@ -1,10 +1,12 @@
 //! Requests are made to a single configured origin. Redirects, forwarded
 //! credentials, proxy environment variables and userinfo are never accepted.
 use super::api::{Fault, Result};
+use happy_bot_core::loopback;
 use reqwest::{
     Client,
     header::{HeaderMap, HeaderName, HeaderValue},
 };
+use serde_json::Value;
 use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 use url::Url;
 pub(super) fn endpoint(address: &str) -> Result<Url> {
@@ -23,6 +25,23 @@ pub(super) fn endpoint(address: &str) -> Result<Url> {
         return Err(invalid());
     }
     Ok(url)
+}
+/// Ask a service on this computer, such as a chat engine, for JSON.
+pub(super) async fn local(addr: &str, path: &str, data: Option<Value>) -> Result {
+    if !loopback(addr) {
+        return Err(Fault::denied("Choose a service on this computer."));
+    }
+    let url = endpoint(&format!("{addr}{path}"))?;
+    let http = client(&url, Duration::from_secs(8))?;
+    let reply = match data {
+        Some(body) => http.post(url).json(&body),
+        None => http.get(url),
+    }
+    .send()
+    .await
+    .map_err(unreachable)?;
+    serde_json::from_slice(&read(reply, 8 * 1024 * 1024).await?)
+        .map_err(|_| Fault::failed("The local chat engine sent an invalid response."))
 }
 pub(super) fn client(url: &Url, deadline: Duration) -> Result<Client> {
     client_with_roots(url, deadline, None)

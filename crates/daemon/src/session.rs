@@ -1,51 +1,47 @@
-//! Linux session server for status, settings and instant search.
+//! Session server for status, settings, instant search and conversations.
+//!
+//! Modules that need Linux desktop services are left out on Windows, where `absent`
+//! answers for the ones shared code calls.
 //!
 //! The foreground entry point binds IPv4 loopback, obtains the runtime directory lock,
 //! loads one settings snapshot and publishes its token and state through the runtime module.
 //! Every route rejects OPTIONS, unlisted Host values and browser Origins before checking
 //! the trimmed bearer in constant time. JSON replies have an explicit byte length and
 //! no-store caching. Axum serves independent connections while blocking discovery runs on
-//! Tokio's blocking pool. Startup errors propagate to main. On SIGTERM or Ctrl-C the server
+//! Tokio's blocking pool. Startup errors propagate to main. When `stop` reports a request to end, the server
 //! drains requests, stops reading aloud, listening and the wake word listener (`speech::close`),
 //! then drops the runtime guard to remove matching files owned by this run.
+#[cfg(windows)]
+mod absent;
 mod accounting;
 mod actions;
 mod answers;
 mod api;
+#[cfg(target_os = "linux")]
 mod app_actions;
-mod app_bus;
 mod app_facts;
+#[cfg(target_os = "linux")]
 mod app_servers;
 mod assistant;
-mod atspi;
 mod attachments;
+#[cfg(target_os = "linux")]
 mod browsers;
-mod bus;
 mod characters;
 mod clocks;
 mod context;
-mod controls;
 mod desktop;
-mod desktop_context;
 mod doctor;
 mod documents;
 mod downloads;
-mod engine;
 mod history;
 mod home;
+mod icon;
 mod jobs;
-mod kwin;
-mod library;
-mod managed;
 mod meaning;
 mod models;
 mod network;
-mod notices;
 mod office;
-mod packages;
 mod permissions;
-mod photos;
-mod pictures;
 mod pim;
 mod png;
 mod preferences;
@@ -55,24 +51,65 @@ mod redaction;
 mod reminders;
 mod rewrite;
 mod routines;
-mod runner;
-mod screenshots;
 mod search;
-mod selection;
 mod sounds;
-mod speech;
+mod stop;
 mod storage;
 mod store;
-mod system;
-mod system_tools;
 mod tasks;
-mod terminal;
 mod tools;
-mod typing;
 mod undo;
-mod units;
-mod wallpapers;
 mod web;
+// These need Linux desktop services. `absent` stands in for the ones that
+// shared code calls.
+#[cfg(target_os = "linux")]
+mod app_bus;
+#[cfg(target_os = "linux")]
+mod atspi;
+#[cfg(target_os = "linux")]
+mod bus;
+#[cfg(target_os = "linux")]
+mod controls;
+#[cfg(target_os = "linux")]
+mod desktop_context;
+#[cfg(target_os = "linux")]
+mod engine;
+#[cfg(target_os = "linux")]
+mod kwin;
+#[cfg(target_os = "linux")]
+mod library;
+#[cfg(target_os = "linux")]
+mod managed;
+#[cfg(target_os = "linux")]
+mod notices;
+#[cfg(target_os = "linux")]
+mod packages;
+#[cfg(target_os = "linux")]
+mod photos;
+#[cfg(target_os = "linux")]
+mod pictures;
+#[cfg(target_os = "linux")]
+mod runner;
+#[cfg(target_os = "linux")]
+mod screenshots;
+#[cfg(target_os = "linux")]
+mod selection;
+#[cfg(target_os = "linux")]
+mod speech;
+#[cfg(target_os = "linux")]
+mod system;
+#[cfg(target_os = "linux")]
+mod system_tools;
+#[cfg(target_os = "linux")]
+mod terminal;
+#[cfg(target_os = "linux")]
+mod typing;
+#[cfg(target_os = "linux")]
+mod units;
+#[cfg(target_os = "linux")]
+mod wallpapers;
+#[cfg(windows)]
+use absent::*;
 use axum::{
     Router,
     body::Body,
@@ -306,6 +343,7 @@ fn port() -> Result<Option<u16>> {
     }
 }
 pub fn run() -> Result<()> {
+    #[cfg(target_os = "linux")]
     if env::args().nth(1).as_deref() == Some("library-update") {
         return library::scheduled_main();
     }
@@ -328,11 +366,9 @@ async fn serve() -> Result<()> {
         result => result?,
     };
     let port = listener.local_addr()?.port();
-    // Install signal handlers before token/state become visible to clients.
-    use tokio::signal::unix::{SignalKind, signal};
-    let mut term = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut stop_request = stop::Stop::listen()?;
     let mut runtime = crate::runtime::Published::open(platform::runtime_root())?;
+    #[cfg(target_os = "linux")]
     let _previews = pictures::sessions::PreviewCleanup::start();
     let config = platform::settings_dir().join("config.json");
     // Scheduled feature-store moves run before any store opens. A copy can take
@@ -393,16 +429,20 @@ async fn serve() -> Result<()> {
     if session.settings.is_ok() {
         session.monitor.icon.start();
         tokio::spawn(reminders::watch(session.clone()));
-        tokio::spawn(routines::events::watch(session.clone()));
         tokio::spawn(meaning::refresh(session.clone()));
-        tokio::spawn(search::searxng::update_loop(session.clone()));
-        tokio::spawn(pictures::update_loop(session.clone()));
-        tokio::spawn(speech::start(session.clone()));
-        tokio::spawn(library::start(session.clone()));
-        tokio::spawn(notices::start());
+        #[cfg(target_os = "linux")]
+        {
+            tokio::spawn(routines::events::watch(session.clone()));
+            tokio::spawn(search::searxng::update_loop(session.clone()));
+            tokio::spawn(pictures::update_loop(session.clone()));
+            tokio::spawn(speech::start(session.clone()));
+            tokio::spawn(library::start(session.clone()));
+            tokio::spawn(notices::start());
+        }
         let routine_session = session.clone();
         tokio::task::spawn_blocking(move || routine_session.reconcile());
     }
+    #[cfg(target_os = "linux")]
     if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
         tokio::spawn(system::sample(session.clone()));
         if bus::desktop("KDE") {
@@ -420,8 +460,7 @@ async fn serve() -> Result<()> {
     tokio::pin!(server);
     tokio::select! {
         result=&mut server => return Ok(result?),
-        _=term.recv()=>{},
-        _=interrupt.recv()=>{}
+        _=stop_request.asked()=>{}
     }
     let _ = stop.send(());
     stopping.send_replace(true);

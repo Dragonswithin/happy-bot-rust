@@ -18,15 +18,11 @@ subtle = "2"
 url = "2"
 
 futures-util = { version = "0.3", default-features = false, features = ["async-await"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
-nix = { version = "0.31", features = ["signal", "fs", "user", "poll"] }
 ureq = { workspace = true, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 chrono = { version = "0.4", features = ["serde"] }
-rustix = { version = "1", features = ["param","process","fs"] }
 tempfile.workspace = true
 sha2 = "0.11"
 rusqlite = { version = "0.44.0", features = ["bundled", "hooks"] }
@@ -35,9 +31,13 @@ regex = "1.13.2"
 flate2 = "1.1.11"
 emojis = "0.9.1"
 unicode_names2 = "4.0.0"
-zbus = { version = "5", default-features = false, features = ["tokio"] }
 roxmltree = "0.21.1"
 unicode-normalization = "0.1.26"
 zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tar = { version = "0.4", default-features = false }
 zstd = { version = "0.13", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.31", features = ["signal", "fs", "user", "poll"] }
+rustix = { version = "1", features = ["param","process","fs"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }

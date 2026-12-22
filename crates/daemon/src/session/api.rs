@@ -248,8 +248,13 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         }
         ("GET", "/system/overview" | "/system/programs")
         | ("POST", "/system/stop" | "/system/smart-access") => super::system::route(s, r).await,
+        #[cfg(windows)]
+        ("POST", "/session/stop") => {
+            super::stop::request();
+            Ok(ok())
+        }
         ("GET", "/icon/activity") | ("POST", "/icon/nudge/dismiss") => {
-            super::system::activity::route(&s, &r).await
+            super::icon::route(&s, &r).await
         }
         ("GET", "/app" | "/app/wait" | "/panel" | "/shortcuts")
         | ("POST", "/app" | "/app/show" | "/app/panel-press" | "/panel" | "/shortcuts") => {

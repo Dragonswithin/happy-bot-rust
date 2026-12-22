@@ -4,6 +4,8 @@
 //! `Mount::identity` names that volume by filesystem UUID when it has one, so
 //! a scheduled feature move can tell whether the same drive is still present.
 //!
+//! `solid_state` asks sysfs whether the disks behind a folder rotate.
+//!
 //! `test` serves `POST /storage/ssds` like the reference `ssd_check.py`: it
 //! lists mounted, writable volumes whose every backing disk is non-rotating
 //! (from `lsblk`), skips system mounts unless the models already live there,
@@ -22,7 +24,7 @@ use std::{
     io::{self, Write},
     os::{
         fd::AsRawFd,
-        unix::fs::{FileExt, OpenOptionsExt},
+        unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
     },
     sync::Arc,
     time::Instant,
@@ -31,6 +33,46 @@ use std::{
 const SAMPLE: u64 = 64 * 1024 * 1024;
 const BLOCK: usize = 16 * 1024;
 const READS: usize = 2048;
+
+fn solid(block: &Path, depth: u8) -> bool {
+    if depth > 10 {
+        return false;
+    }
+    let devices: Vec<_> = fs::read_dir(block.join("slaves"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|v| v.path())
+        .collect();
+    if !devices.is_empty() {
+        return devices.iter().all(|p| solid(p, depth + 1));
+    }
+    let Some(dev) = fs::canonicalize(block).ok() else {
+        return false;
+    };
+    let parent = if dev.join("partition").is_file() {
+        dev.parent().unwrap_or(&dev)
+    } else {
+        &dev
+    };
+    if parent.starts_with("/sys/devices/virtual") {
+        return false;
+    }
+    fs::read_to_string(parent.join("queue/rotational")).is_ok_and(|s| s.trim() == "0")
+}
+/// Whether every block device backing `dir` is non-rotating. Reads sysfs only.
+pub(in crate::session) fn solid_state(dir: &Path) -> bool {
+    let Ok(meta) = dir.metadata() else {
+        return false;
+    };
+    let id = meta.dev();
+    let path = format!(
+        "/sys/dev/block/{}:{}",
+        nix::sys::stat::major(id),
+        nix::sys::stat::minor(id)
+    );
+    solid(Path::new(&path), 0)
+}
 
 pub(super) struct Mount {
     pub dir: PathBuf,

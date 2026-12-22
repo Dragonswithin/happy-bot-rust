@@ -38,6 +38,7 @@ struct Activate {
 }
 
 pub(super) async fn launch(mut cmd: Command) -> Outcome<()> {
+    #[cfg(target_os = "linux")]
     if let Ok(token) = super::runner::ACTIVATION.try_with(String::clone)
         && !token.is_empty()
     {

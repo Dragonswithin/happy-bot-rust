@@ -14,9 +14,12 @@ mod mail;
 mod mailfiles;
 mod mailtools;
 mod mime;
+#[cfg(target_os = "linux")]
 mod radicale;
 mod smtp;
 mod wire;
+#[cfg(windows)]
+use super::absent::radicale;
 use super::{
     Session,
     api::{Fault, Input, Result},

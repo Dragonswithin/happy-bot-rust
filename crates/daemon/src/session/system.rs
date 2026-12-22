@@ -44,13 +44,13 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-pub(super) mod activity;
+mod activity;
 mod drives;
 mod programs;
 pub(super) mod readings;
 #[derive(Default)]
 pub(super) struct Monitor {
-    pub(super) icon: activity::Activity,
+    pub(super) icon: super::icon::Activity,
     pub(super) nudges: tokio::sync::Notify,
     drives: Mutex<Vec<serde_json::Value>>,
     access: tokio::sync::Mutex<()>,

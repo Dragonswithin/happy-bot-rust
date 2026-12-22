@@ -3,10 +3,14 @@
 pub(super) mod discovery;
 mod http;
 pub(super) mod mcp;
+#[cfg(target_os = "linux")]
 pub(super) mod searxng;
 pub(super) mod served;
 pub(super) mod setup;
+#[cfg(target_os = "linux")]
 mod stdio;
+#[cfg(windows)]
+pub(super) use super::absent::{searxng, stdio};
 use super::{Session, bounded, redaction::secrets};
 use happy_bot_core::{
     schema::{Config, FactInput},
@@ -15,6 +19,7 @@ use happy_bot_core::{
 use happy_bot_platform::files;
 use serde_json::{Value, json};
 use std::{process::Stdio, sync::Arc, time::Duration};
+#[cfg(target_os = "linux")]
 pub(super) use stdio::environment;
 use tokio::{io::AsyncReadExt, process::Command, sync::Semaphore, time::timeout};
 

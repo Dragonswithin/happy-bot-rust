@@ -7,6 +7,10 @@
 use super::operations::invoke;
 use super::*;
 
+/// Marks a `type_text` call approved for a web page's field. No model can send
+/// this key: calls are validated before it is added.
+pub(super) const WEB_APPROVED: &str = "\u{0}web_typing_approved";
+
 fn summary(name: &str, args: &Value) -> String {
     let verb = match name {
         "remember" => "Remember".into(),
@@ -245,7 +249,7 @@ pub(in crate::session) async fn dispatch(
                 let marked;
                 let args = if name == "type_text" && desktop_risk == Some("danger") {
                     let mut copy = args.clone();
-                    copy[gui::WEB_APPROVED] = true.into();
+                    copy[WEB_APPROVED] = true.into();
                     marked = copy;
                     &marked
                 } else {

@@ -25,12 +25,12 @@ use crate::session::{
     platform, search, store,
 };
 use happy_bot_core::{schema::SemanticSearch, search::Candidate};
+use happy_bot_platform::disk;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -59,8 +59,7 @@ fn safe() -> Result<PathBuf> {
     if p.parent()
         .is_none_or(|d| d.is_symlink() && !platform::locations::valid_link("search", d))
         || p.is_symlink()
-        || p.metadata()
-            .is_ok_and(|m| !m.is_file() || m.nlink() != 1 || m.uid() != platform::uid())
+        || p.exists() && !(p.is_file() && disk::facts_at(&p).is_ok_and(|f| f.links == 1 && f.mine))
     {
         return Err(store::storage());
     }
@@ -78,10 +77,7 @@ fn open(write: bool) -> Result<Connection> {
     if write {
         store::mkdir(p.parent().ok_or_else(store::storage)?).map_err(|_| store::storage())?;
         if !p.exists() {
-            fs::File::options()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
+            disk::private(fs::File::options().write(true).create_new(true))
                 .open(&p)
                 .map_err(|_| store::storage())?;
         }

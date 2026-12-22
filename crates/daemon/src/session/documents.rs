@@ -1,15 +1,15 @@
 //! Atomic edits to user documents. Compare content again at commit and
-//! undo, retain the old mode, and never treat a link as a document.
+//! undo, keep who may use the file, and never treat a link as a document.
 use super::{
     api::{Fault, Result},
     attachments, platform, store, undo,
 };
+use happy_bot_platform::disk;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     fs,
     io::Write,
-    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Component, Path, PathBuf},
     sync::Mutex,
 };
@@ -47,7 +47,7 @@ pub(super) fn destination(raw: &Path) -> Result<PathBuf> {
     };
     if platform::files::private_roots()
         .iter()
-        .any(|r| path.starts_with(r) || raw.starts_with(r))
+        .any(|r| disk::within(&path, r) || disk::within(raw, r))
     {
         return Err(Fault::denied("Happy Bot keeps this location private."));
     }
@@ -116,16 +116,11 @@ pub(super) fn commit(
     tmp.write_all(after).map_err(|_| problem())?;
     if before.is_some() {
         let meta = path.symlink_metadata().map_err(|_| changed())?;
-        if meta.uid() != platform::uid()
-            || meta.nlink() != 1
-            || !meta.is_file()
-            || meta.permissions().readonly()
-        {
+        let facts = disk::facts_at(path).map_err(|_| changed())?;
+        if !facts.mine || facts.links != 1 || !meta.is_file() || meta.permissions().readonly() {
             return Err(Fault::denied("Choose a writable document you own."));
         }
-        tmp.as_file()
-            .set_permissions(fs::Permissions::from_mode(meta.mode() & 0o777))
-            .map_err(|_| problem())?;
+        disk::keep_access(path, tmp.as_file()).map_err(|_| problem())?;
     }
     tmp.as_file().sync_all().map_err(|_| problem())?;
     let backup = if note.is_some()
@@ -150,13 +145,11 @@ pub(super) fn commit(
             return Err(changed());
         }
         if before.is_some() {
-            tmp.persist(path).map_err(|_| problem())?;
+            disk::replace(&tmp.into_temp_path(), path).map_err(|_| problem())?;
         } else {
             tmp.persist_noclobber(path).map_err(|_| changed())?;
         }
-        if let Ok(dir) = fs::File::open(dir) {
-            let _ = dir.sync_all();
-        }
+        let _ = disk::sync_dir(dir);
         Ok(())
     };
     if let Err(e) = save() {

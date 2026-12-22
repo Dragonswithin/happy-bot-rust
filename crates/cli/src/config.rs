@@ -1,11 +1,11 @@
 //! CLI management always goes through the authenticated user session.
 //! Export files are private and never overwrite an earlier backup.
 use crate::client::{Client, Result};
+use happy_bot_platform::disk;
 use serde_json::{Value, json};
 use std::{
     fs,
     io::{self, Read, Write},
-    os::unix::fs::OpenOptionsExt,
     path::PathBuf,
 };
 
@@ -36,8 +36,12 @@ fn key() -> Result<String> {
     }
     Ok(String::from_utf8(bytes)?.trim().to_owned())
 }
+/// Windows writes the separator the other way round as well.
+fn home_relative(path: &str) -> Option<&str> {
+    path.strip_prefix("~\\").filter(|_| cfg!(windows))
+}
 fn absolute(path: &str) -> Result<PathBuf> {
-    let path = if let Some(p) = path.strip_prefix("~/") {
+    let path = if let Some(p) = path.strip_prefix("~/").or(home_relative(path)) {
         happy_bot_platform::home().join(p)
     } else {
         PathBuf::from(path)
@@ -57,12 +61,13 @@ fn backup(c: &Client, command: &str, file: &str) -> Result<Value> {
         .ok_or("Backup data is missing.")?
         .len();
     let raw = serde_json::to_vec(&data)?;
-    let mut output = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&dest)?;
-    if let Err(e) = output.write_all(&raw).and_then(|_| output.sync_all()) {
+    let mut output =
+        disk::private(fs::OpenOptions::new().write(true).create_new(true)).open(&dest)?;
+    // The chosen folder may be shared, and Windows passes that on to the file.
+    if let Err(e) = disk::make_private(&dest)
+        .and_then(|()| output.write_all(&raw))
+        .and_then(|()| output.sync_all())
+    {
         drop(output);
         let _ = fs::remove_file(dest);
         return Err(e.into());

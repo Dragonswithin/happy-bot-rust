@@ -5,11 +5,12 @@ use super::{
     Session,
     api::{self, Fault, Input, Result},
     managed::{self, CHAT, variable},
-    network, process, store,
+    network::{self, local as query},
+    process, store,
 };
-use happy_bot_core::{loopback, schema::Config};
+use happy_bot_core::schema::Config;
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, path::PathBuf, time::Duration};
+use std::{collections::BTreeSet, path::PathBuf};
 
 const GIB: f64 = 1073741824.;
 const SIZES: [u64; 10] = [
@@ -44,22 +45,6 @@ fn options(text: &str) -> Value {
         "memory_saver":variable(text,"OLLAMA_KV_CACHE_TYPE")==Some("q8_0"),
         "threads":variable(text,"LLAMA_ARG_THREADS").and_then(|v|v.parse::<usize>().ok()).unwrap_or_default(),
         "backend":variable(text,"OLLAMA_LLM_LIBRARY").filter(|v|*v=="vulkan").unwrap_or("")})
-}
-pub(super) async fn query(addr: &str, path: &str, data: Option<Value>) -> Result {
-    if !loopback(addr) {
-        return Err(Fault::denied("Choose a service on this computer."));
-    }
-    let url = network::endpoint(&format!("{addr}{path}"))?;
-    let http = network::client(&url, Duration::from_secs(8))?;
-    let reply = match data {
-        Some(body) => http.post(url).json(&body),
-        None => http.get(url),
-    }
-    .send()
-    .await
-    .map_err(network::unreachable)?;
-    serde_json::from_slice(&network::read(reply, 8 * 1024 * 1024).await?)
-        .map_err(|_| Fault::failed("The local chat engine sent an invalid response."))
 }
 fn origin(url: &str) -> Option<String> {
     network::endpoint(url)

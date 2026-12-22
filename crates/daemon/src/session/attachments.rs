@@ -7,11 +7,9 @@ use super::{
     platform, process, search, store,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use happy_bot_platform::disk;
 use serde_json::{Value, json};
-use std::{
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 fn failure(text: &str) -> Fault {
     Fault::new("attachment", text)
@@ -21,16 +19,13 @@ pub(super) fn checked_path(raw: &str) -> Result<PathBuf> {
     if !src.is_absolute() || raw.chars().any(char::is_control) {
         return Err(failure("Choose a local file or folder."));
     }
-    let file = src
-        .canonicalize()
+    let file = disk::canonicalize(src)
         .map_err(|_| failure("The selected path is no longer accessible."))?;
     if platform::files::private_roots()
         .into_iter()
-        .any(|root| file.starts_with(&root) || src.starts_with(&root))
-        || ["/proc", "/sys", "/dev"]
-            .iter()
-            .any(|root| file.starts_with(root))
-        || file.metadata().is_ok_and(|m| m.is_file() && m.nlink() != 1)
+        .any(|root| disk::within(&file, &root) || disk::within(src, &root))
+        || platform::files::system_view(&file)
+        || platform::files::aliased(&file)
     {
         return Err(Fault::denied("That path contains private or special data."));
     }

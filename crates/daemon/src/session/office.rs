@@ -25,10 +25,13 @@
 mod craft;
 mod document;
 mod files;
+#[cfg(target_os = "linux")]
 mod install;
 mod slides;
 mod suites;
 
+#[cfg(windows)]
+use super::absent::office_install as install;
 use super::{
     Session,
     api::{Fault, Input, Result},
