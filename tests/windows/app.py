@@ -418,8 +418,10 @@ def finding(app, check):
         """What Happy Bot finds, by the names Windows gives, for a failure."""
         return [name for name in listed
                 if any(row["title"] == name and row["subtitle"] == "Application" for row in quick(name.lower()))]
-    if not check("programs of the Start menu are found", found(), (program, listed)):
+    if not check("programs of the Start menu are found", found(), (program, len(listed))):
         print(f"     found: {programs()}", flush=True)
+        for line in (app.session / "daemon.log").read_text(encoding="utf-8", errors="replace").splitlines():
+            print(f"     daemon: {line}", flush=True)
         app.command("stop")
         until(lambda: app.command("status").returncode != 0)
         app.command("start")

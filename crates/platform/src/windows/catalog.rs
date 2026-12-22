@@ -379,19 +379,82 @@ mod tests {
         assert!(display.words.contains("brightness"));
     }
 
-    /// The daemon reads the list for hours, each time on another thread.
+    /// What else a process does must not shorten the list. Each state is tried
+    /// in a process of its own, because Windows remembers things in a process.
     #[test]
-    fn the_list_stays_complete_when_it_is_read_again() {
+    fn the_list_stays_complete_whatever_happened_before() {
+        const STATE: &str = "HAPPY_BOT_TEST_STATE";
         let read = || {
-            std::thread::spawn(|| {
+            let count = || {
                 let _com = com::Apartment::enter();
                 applications().map_or(0, |list| list.len())
-            })
-            .join()
-            .unwrap()
+            };
+            std::thread::spawn(count).join().unwrap()
         };
-        let counts = [read(), read(), read(), read()];
-        assert!(counts.iter().all(|n| *n == counts[0]), "{counts:?}");
+        if let Ok(state) = std::env::var(STATE) {
+            let (name, file) = state.split_once('|').unwrap();
+            match name {
+                "searched" => drop(super::super::index::find("letter", 5)),
+                "recent" => drop(super::super::recent::documents()),
+                "networks" => drop(super::super::surroundings::networks()),
+                "bluetooth" => drop(super::super::surroundings::bluetooth()),
+                "notices" => drop(super::super::notice::allowed()),
+                "threads" => {
+                    read();
+                    let (ready, wait) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        // SAFETY: the thread keeps its apartment until the process ends.
+                        let entered = unsafe {
+                            windows::Win32::System::Com::CoInitializeEx(
+                                None,
+                                windows::Win32::System::Com::COINIT_MULTITHREADED,
+                            )
+                        };
+                        ready.send(entered.is_ok()).unwrap();
+                        std::thread::sleep(std::time::Duration::from_secs(60));
+                    });
+                    assert!(wait.recv().unwrap());
+                }
+                _ => (),
+            }
+            std::fs::write(file, format!("{:?}", [read(), read()])).unwrap();
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let counts: Vec<_> = [
+            "alone",
+            "searched",
+            "recent",
+            "networks",
+            "bluetooth",
+            "notices",
+            "threads",
+            "detached",
+        ]
+        .into_iter()
+        .map(|state| {
+            let file = folder.path().join(state);
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command
+                .arg("the_list_stays_complete_whatever_happened_before")
+                .env(STATE, format!("{state}|{}", file.display()));
+            if state == "detached" {
+                command
+                    .current_dir(folder.path())
+                    .env("LOCALAPPDATA", folder.path())
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                super::super::process::detach(&mut command);
+            }
+            command.status().unwrap();
+            (state, std::fs::read_to_string(file).unwrap_or_default())
+        })
+        .collect();
+        assert!(
+            counts.iter().all(|(_, count)| *count == counts[0].1),
+            "{counts:?}"
+        );
     }
 
     /// Set for the copy of this test that runs with another folder for its files.

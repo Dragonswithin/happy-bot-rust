@@ -75,6 +75,7 @@ jobs:
       - run: cargo check --workspace --locked --target x86_64-pc-windows-gnu
   windows:
     runs-on: windows-2025
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.99 --profile minimal --component clippy
