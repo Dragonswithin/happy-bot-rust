@@ -1,0 +1,57 @@
+// See winhost.h. The Rust client owns starting, finding and trusting the daemon.
+#include "winhost.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QImage>
+#include <QPainter>
+#include <QProcess>
+#include <QSettings>
+#include <QStandardPaths>
+
+namespace winhost {
+void startSession() {
+    const auto variable = "HAPPY_BOT_CLIENT";
+    if (!qEnvironmentVariableIsSet(variable)) {
+        const QFileInfo client(QCoreApplication::applicationDirPath() + QStringLiteral("/../bin/happy-bot.exe"));
+        if (client.isFile())
+            qputenv(variable, QDir::toNativeSeparators(client.canonicalFilePath()).toUtf8());
+    }
+    QProcess client;
+    client.setStandardOutputFile(QProcess::nullDevice());
+    client.setStandardErrorFile(QProcess::nullDevice());
+    client.start(qEnvironmentVariable(variable, QStringLiteral("happy-bot")), {QStringLiteral("start")});
+    client.waitForFinished(20000);
+}
+
+QString lockFile() {
+    // The daemon created this folder for this user alone, and finds it by the same variable.
+    const QFileInfo local(qEnvironmentVariable("LOCALAPPDATA"));
+    return (local.isAbsolute() ? QDir::fromNativeSeparators(local.filePath())
+                               : QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
+        + QStringLiteral("/Happy Bot/Session/app.lock");
+}
+
+void useIcons(const QString &contents) {
+    // One variant serves light and dark: the app paints icons of one color itself.
+    QIcon::setThemeSearchPaths({contents + QStringLiteral("icons")});
+    QIcon::setThemeName(QStringLiteral("breeze"));
+}
+
+QIcon onTaskbar(const QIcon &icon) {
+    // Windows has a setting of its own for the taskbar, apart from the one for apps.
+    const QSettings personal(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion"
+                                            "\\Themes\\Personalize"), QSettings::NativeFormat);
+    const QColor ink = personal.value(QStringLiteral("SystemUsesLightTheme"), 1).toInt() ? Qt::black : Qt::white;
+    QIcon painted;
+    for (const int size : {16, 20, 24, 32, 48}) {
+        auto image = icon.pixmap(QSize(size, size), 1.0).toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(image.rect(), ink);
+        painter.end();
+        painted.addPixmap(QPixmap::fromImage(image));
+    }
+    return painted;
+}
+}

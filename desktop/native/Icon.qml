@@ -1,12 +1,19 @@
+// Kirigami's icon item for Qt controls: `source` is a name of the icon theme or a
+// local file, and `fallback` a name for when the theme lacks it. An icon of one
+// color takes `color`, or the text color without one. A colored icon keeps its own
+// colors (Bridge.Icons).
 import QtQuick
 import QtQuick.Controls.impl as Impl
+import "../HappyBot/Bridge" as Bridge
 
 Item {
     id: icon
     property var source: ""
     property string fallback: ""
     property bool isMask: false
+    property bool active: false  // Plasma brightens an icon under the pointer; Qt's loader does not
     property color color: isMask ? Theme.textColor : "transparent"
+    readonly property color ink: color.a > 0 ? color : Theme.textColor
     readonly property string path: String(source || "")
     readonly property bool local: path.startsWith("file:") || path.startsWith("qrc:") || path.startsWith("/")
     readonly property bool valid: themed.status === Image.Ready || backup.status === Image.Ready
@@ -18,13 +25,15 @@ Item {
         name: icon.local ? "" : icon.path
         source: icon.local ? icon.path : ""
         sourceSize: Qt.size(width, height)
-        color: icon.color
+        color: icon.local ? icon.color : Bridge.Icons.plain(name, width) ? icon.ink : "transparent"
     }
     Impl.IconImage {
         id: backup
         anchors.fill: parent
-        name: themed.status === Image.Ready ? "" : icon.fallback
+        // It would keep showing its picture after `name` is cleared.
+        visible: themed.status !== Image.Ready
+        name: visible ? icon.fallback : ""
         sourceSize: Qt.size(width, height)
-        color: icon.color
+        color: Bridge.Icons.plain(name, width) ? icon.ink : "transparent"
     }
 }

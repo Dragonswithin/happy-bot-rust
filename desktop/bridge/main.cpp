@@ -1,5 +1,7 @@
-// Give the shared window its own desktop identity on Wayland. Search and
-// session access use the same bridge as the Plasma applet.
+// The app's own process: one window, tray icon and QML engine per user session.
+// On Wayland it has its own desktop identity. On Windows (winhost.h) it also has
+// the daemon started. Search and session access use the same bridge as the
+// Plasma applet.
 #include <QApplication>
 #include <QFileInfo>
 #include <QDir>
@@ -13,6 +15,11 @@
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <QDateTime>
+#include <QCursor>
+#include <QScreen>
+#ifdef Q_OS_WIN
+#include "winhost.h"
+#endif
 
 // The app and the widget have independent lifetimes. The daemon owns the
 // activation request and validates the requested action on every invocation.
@@ -46,27 +53,52 @@ public:
     bool hasTray() const { return QSystemTrayIcon::isSystemTrayAvailable(); }
     qint64 launchedAt() const { return started; }
     QString initial() const { return requested; }
+    /// The screen the user works on, without its taskbar.
+    Q_INVOKABLE QRect workArea() const {
+        const auto *screen = QGuiApplication::screenAt(QCursor::pos());
+        return (screen ? screen : QGuiApplication::primaryScreen())->availableGeometry();
+    }
     Q_INVOKABLE void icon(const QString &name, const QString &description) {
         if (!hasTray()) return;
         const QUrl path(name);
+#ifdef Q_OS_WIN
+        const auto image = path.isLocalFile() ? QIcon(path.toLocalFile()) : winhost::onTaskbar(QIcon::fromTheme(name));
+#else
         const auto image = path.isLocalFile() ? QIcon(path.toLocalFile()) : QIcon::fromTheme(name);
+#endif
         tray.setIcon(image.isNull() ? qApp->windowIcon() : image);
         tray.setToolTip(description.isEmpty() ? tr("Happy Bot") : description);
         if (!tray.icon().isNull()) tray.show();
+    }
+    /// A short message beside the tray icon.
+    Q_INVOKABLE void tell(const QString &text) {
+        if (tray.isVisible()) tray.showMessage(tr("Happy Bot"), text, tray.icon());
     }
 signals:
     void activate(const QString &action);
 };
 
 int main(int argc, char **argv) {
+#ifdef Q_OS_WIN
+    // Windows' own style cannot be recolored. Fusion is what the controls are designed on.
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
+    // The style for widgets decides what SystemPalette reports, and an older one is always light.
+    QApplication::setStyle(QStringLiteral("Fusion"));
+#else
     qputenv("QT_QPA_PLATFORM", "wayland");
+#endif
     QCoreApplication::setApplicationName(QStringLiteral("happy-bot"));
     QGuiApplication::setDesktopFileName(QStringLiteral("io.github.dragonswithin.happybot.rust"));
     QApplication app(argc, argv);
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Happy Bot"));
     const auto action = app.arguments().value(1, QStringLiteral("open"));
+#ifdef Q_OS_WIN
+    winhost::startSession();
+    QLockFile lock(winhost::lockFile());
+#else
     const auto runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     QLockFile lock(runtime + QStringLiteral("/happy-bot-rust-ui.lock"));
+#endif
     lock.setStaleLockTime(0);
     if (!lock.tryLock(50) && lock.error() == QLockFile::LockFailedError) {
         if (action == QStringLiteral("start")) return 0;
@@ -81,6 +113,9 @@ int main(int argc, char **argv) {
     const auto desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP").toUpper().split(':');
     const bool plasma = desktop.contains(QStringLiteral("KDE"))
         && !qEnvironmentVariableIsSet("HAPPY_BOT_PORTABLE");
+#ifdef Q_OS_WIN
+    winhost::useIcons(contents);
+#else
     if (!plasma) {
         // Minimal Wayland sessions may not set an icon theme. Keep an existing
         // desktop theme and fill missing actions from a freedesktop theme.
@@ -97,6 +132,7 @@ int main(int argc, char **argv) {
             }
         }
     }
+#endif
     const auto file = contents + (plasma ? QStringLiteral("ui/App.qml")
                                         : QStringLiteral("portable/App.qml"));
     // Qt 6.4 derives the plugin URI from the path below an import root.
@@ -107,6 +143,12 @@ int main(int argc, char **argv) {
                                       QVariant::fromValue(static_cast<QObject *>(&controls))}});
         engine.load(QUrl::fromLocalFile(path));
     };
+#ifdef Q_OS_WIN
+    // Closing the last window leaves the button and the tray icon. Quit is in their menus.
+    app.setQuitOnLastWindowClosed(false);
+    if (action != QStringLiteral("window"))
+        load(contents + QStringLiteral("portable/WindowsApp.qml"));
+#endif
     if (plasma && action != QStringLiteral("window"))
         load(contents + QStringLiteral("ui/FloatingApp.qml"));
     if (engine.rootObjects().isEmpty()) load(file);

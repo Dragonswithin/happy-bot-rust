@@ -1,4 +1,8 @@
-"""Build the shared Wayland window against Qt controls on systems without Plasma."""
+"""Build the shared window against Qt controls on systems without Plasma.
+
+`stage-portable.py OUTPUT [--windows]`. The Windows package also gets the floating
+button and the search bar. Their placement and shortcut come from desktop/windows.
+"""
 
 from pathlib import Path
 import re
@@ -13,6 +17,16 @@ PLASMA_ONLY = {"main.qml", "PositionedWindow.qml", "PopupMovePreview.qml",
                "CompactRepresentation.qml", "FloatingApp.qml", "FloatingButton.qml", "ResultsPopup.qml", "ConfigPanel.qml"}
 # Files with a separate portable implementation, used instead of the Plasma one.
 PORTABLE = {name: ROOT / "portable" / name for name in ("ConfigPage.qml", "ConfigKeyboardShortcuts.qml")}
+# On Windows the floating button places its own window, and the panel's field lives in a window too.
+WINDOWS = {path.name: path for path in (ROOT / "windows").glob("*.qml")}
+WINDOWS_SHARED = {"FloatingApp.qml", "FloatingButton.qml", "PanelBar.qml", "PanelIcon.qml"}
+# The shared text names programs of a KDE desktop. A sentence that changes there must change here too.
+WINDOWS_WORDS = {
+    "or use Native to match your KDE desktop.": "or use Native to match Windows.",
+    "Your browser and Plasma keep their own history.": "Your browser and Windows keep their own history.",
+    "Use Kate to edit files": "Use Notepad to edit files",
+    "Open Kate and Konsole side by side": "Open my shopping list and the calculator",
+}
 NATIVE = 'import "Native" as Kirigami'
 BRIDGE = 'import "HappyBot/Bridge" as Bridge'
 LOCATIONS = {"Home": "home", "GenericData": "data", "Documents": "documents", "Pictures": "pictures"}
@@ -74,7 +88,35 @@ def controls(source):
     return source
 
 
-def stage(output):
+def icons(source):
+    """Let the shared controls ink only icons of one color (Bridge.Icons), in Native mode with the text.
+
+    The judgment is a property of its own: `icon.color` may not read `icon`, whose parts
+    share one change signal.
+    """
+    plain = "readonly property bool plainIcon: Bridge.Icons.plain(icon.name, icon.width)\n        "
+    text = "highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor"
+    source, count = re.subn(
+        r'icon\.color: (\w+)\.nativeLook \? "transparent" : (.+)',
+        lambda found: f'{plain}icon.color: !plainIcon ? "transparent" : {found[1]}.nativeLook ? ({text}) : {found[2]}',
+        source)
+    row = "component ItemDelegate: QQC2.ItemDelegate {\n        id: row\n"
+    if not count or row not in source:
+        raise ValueError("the shared controls no longer color their icons as expected")
+    source = source.replace(row, f'{row}        {plain}icon.color: !plainIcon ? "transparent" : {text}\n')
+    return source.replace("import QtQuick\n", f"import QtQuick\n{BRIDGE}\n", 1)
+
+
+def floating(source):
+    """Replace Plasma's layer-shell settings. PositionedWindow.qml has the counterpart."""
+    source = source.replace("import org.kde.layershell as LayerShell\n", "")
+    source = re.sub(r"^ +LayerShell\.Window\.scope:.*\n", "", source, flags=re.M)
+    return re.sub(
+        r"LayerShell\.Window\.keyboardInteractivity: (\w+) \? LayerShell\.Window\.KeyboardInteractivityOnDemand\s*"
+        r": LayerShell\.Window\.KeyboardInteractivityNone", r"takesKeyboard: \1", source)
+
+
+def stage(output, windows=False):
     ui = CONTENTS / "ui"
     output.mkdir(exist_ok=True)
     for stale in output.glob("*.qml"):
@@ -86,9 +128,25 @@ def stage(output):
     artwork(output)
     for path in ui.glob("*.qml"):
         if path.name not in PLASMA_ONLY:
-            source = PORTABLE.get(path.name, path)
-            (output / path.name).write_text(controls(source.read_text()))
+            source = PORTABLE.get(path.name, path).read_text(encoding="utf-8")
+            if path.name == "ThemedControls.qml":
+                source = icons(source)
+            if path.name == "SettingsWindow.qml":
+                # Qt's list item reads one & as "underline the next letter".
+                source = source.replace("text: modelData.label\n", 'text: modelData.label.replace("&", "&&")\n')
+            (output / path.name).write_text(controls(source), encoding="utf-8")
+    if windows:
+        text = {path: path.read_text(encoding="utf-8") for path in output.glob("*.qml")}
+        for linux, own in WINDOWS_WORDS.items():
+            path = next((path for path in text if linux in text[path]), None)
+            if path is None:
+                raise ValueError(f"no page says {linux!r} any more")
+            text[path] = text[path].replace(linux, own)
+            path.write_text(text[path], encoding="utf-8")
+        for path in [*(ui / name for name in WINDOWS_SHARED), *WINDOWS.values()]:
+            source = floating(path.read_text(encoding="utf-8"))
+            (output / path.name).write_text(controls(source), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    stage(Path(sys.argv[1]))
+    stage(Path(sys.argv[1]), windows="--windows" in sys.argv[2:])

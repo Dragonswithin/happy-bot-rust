@@ -1,0 +1,37 @@
+// A shortcut that works in every application, for the search bar on Windows.
+//
+// Windows sends the key press to the thread that registered it and lets that
+// program come to the front. So the app owns the shortcut and not the daemon.
+// One combination belongs to one program at a time; `problem` says when
+// another one has it. The registration ends with this object.
+#pragma once
+#include <QAbstractNativeEventFilter>
+#include <QObject>
+#include <QString>
+
+class GlobalShortcut : public QObject, public QAbstractNativeEventFilter {
+    Q_OBJECT
+    /// Such as "Ctrl+Alt+Space". Empty turns the shortcut off.
+    Q_PROPERTY(QString sequence READ sequence WRITE setSequence NOTIFY changed)
+    /// Why the shortcut does not work, in words for the user, or empty.
+    Q_PROPERTY(QString problem READ problem NOTIFY changed)
+    QString keys;
+    QString reason;
+    int id = 0;
+
+    void release();
+public:
+    explicit GlobalShortcut(QObject *parent = nullptr);
+    ~GlobalShortcut() override;
+    QString sequence() const { return keys; }
+    QString problem() const { return reason; }
+    void setSequence(const QString &sequence);
+    /// Why a shortcut cannot be used, or empty. One that this app already has is fine.
+    Q_INVOKABLE QString check(const QString &sequence) const;
+    /// The written form of a pressed key, or empty while only Ctrl, Alt, Shift or Win is held.
+    Q_INVOKABLE QString written(int key, int modifiers) const;
+    bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
+signals:
+    void changed();
+    void activated();
+};

@@ -5,7 +5,7 @@ set(CMAKE_AUTOMOC ON)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_target(portable ALL
     COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/stage-portable.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/portable" VERBATIM)
+            "${CMAKE_CURRENT_BINARY_DIR}/portable" $<$<BOOL:${WIN32}>:--windows> VERBATIM COMMAND_EXPAND_LISTS)
 add_custom_target(tray ALL
     COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tray-poses.py"
             "${CMAKE_CURRENT_BINARY_DIR}/tray" VERBATIM)
@@ -14,6 +14,13 @@ add_executable(happy-bot-ui bridge/main.cpp)
 target_link_libraries(happy-bot-ui PRIVATE Qt6::Widgets Qt6::Qml)
 add_library(happybotbridge MODULE bridge/client.cpp)
 target_link_libraries(happybotbridge PRIVATE Qt6::Core Qt6::Gui Qt6::Qml)
+if(WIN32)
+    # No console window for the app, and the plugin name that qmldir gives.
+    target_sources(happy-bot-ui PRIVATE bridge/winhost.cpp)
+    set_target_properties(happy-bot-ui PROPERTIES WIN32_EXECUTABLE ON)
+    target_sources(happybotbridge PRIVATE bridge/shortcut.cpp bridge/shortcut.h)
+    set_target_properties(happybotbridge PROPERTIES PREFIX "")
+endif()
 
 # Only the Plasma layer-shell windows need a Wayland surface commit.
 set(plasma_bridge happybotbridge)
@@ -33,6 +40,9 @@ install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/portable/" DESTINATION "${package
 install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tray/" DESTINATION "${package}/contents/images/tray")
 install(TARGETS happybotbridge LIBRARY DESTINATION "${package}/contents/portable/HappyBot/Bridge")
 install(TARGETS happy-bot-ui RUNTIME DESTINATION libexec)
+if(WIN32)
+    return()
+endif()
 install(TARGETS ${plasma_bridge} LIBRARY DESTINATION "${package}/contents/ui/HappyBot/Bridge")
 install(FILES io.github.dragonswithin.happybot.rust.desktop DESTINATION share/applications)
 install(FILES app-io.github.dragonswithin.happybot.rust.service DESTINATION share/systemd/user)

@@ -49,11 +49,38 @@ started after the session files were written therefore does not count as the dae
 The daemon and the command line build for Windows from the same source. Modules that need Linux desktop services
 are left out there, and `session/absent.rs` stands in for the ones shared code calls: a lookup finds nothing, and a
 request a person made is answered with "This is not available on Windows yet." No tool that starts a program is
-offered to a model. `happy-bot stop` ends the daemon through an authorized request, because Windows has no SIGTERM.
+offered to a model. `/health` lists what is missing, and no page of the app offers it.
+
+There is no user service manager either. The app runs `happy-bot start`, which starts the daemon without a window
+unless one answers. `happy-bot stop` asks it through an authorized request to end, and returns when its program has
+ended and can be replaced. The login entry in the user's own registry starts the app. If the user turned it off in
+Windows' settings, the app says so and leaves it off.
 
 `crates/daemon/tests/session.rs` starts the real daemon and runs the same scenarios on both systems: the token,
 private files, one daemon per session, restart after a forced end, a conversation with a model, and private places
 that search and opening refuse in every spelling.
+
+### App window
+
+The app is the portable Qt Quick build that Linux desktops without Plasma use. `desktop/stage-portable.py --windows`
+adds the parts from `desktop/windows`, and `desktop/bridge` holds the little native code:
+
+- `SearchBar.qml` is the panel's field in a window above the taskbar. Ctrl+Alt+Space opens and closes it. Settings
+  changes the shortcut, and says so when another program has it already.
+- `PositionedWindow.qml` places the floating button, which works as on Plasma. The tray icon has the same menu.
+- Windows has no icon theme, so `icons.py` packs the Breeze icons the app uses. The app paints icons of one color like
+  the text around them. The tray icon follows the taskbar's own light or dark setting.
+- All controls use Qt's Fusion style, because Windows' own style cannot take the mascot's colors.
+
+`desktop/windows/package.py` puts programs, app, Qt and icons into one folder on Windows. It pins every download by
+its checksum. `tests/windows/app.py` then uses that folder as a person would: it presses the shortcut, types, and
+checks windows, clipboard, appearance, scale and login entry. Both run in the native GitHub job, which keeps pictures
+of the screen for a week.
+
+A look on Linux is possible with Qt's MinGW build under Wine. Wine ignores the `QT_` variables of its caller unless
+they are in its registry (`HKCU\Environment`), and Qt's windows freeze there without `QT_QPA_UPDATE_IDLE_TIME=5` and
+`QT_D3D_NO_VBLANK_THREAD=1`. Its black window corners, and session files that stay after `happy-bot stop`, are
+Wine's own. A result under Wine is never the evidence for a step.
 
 ## Steps
 
@@ -62,7 +89,8 @@ that search and opening refuse in every spelling.
 3. [x] Shared foundation, on Linux, with unchanged behavior.
 4. [ ] Daemon and command line on Windows. They build, and their scenarios run in the native GitHub job. The run in the
    test machine is open.
-5. [ ] App window, tray, shortcut with search bar, floating button.
+5. [ ] App window, tray, shortcut with search bar, floating button. They work, and the native GitHub job uses them. The
+   run in the test machine is open.
 6. [ ] Search and open.
 7. [ ] Chat and everyday tools.
 8. [ ] Protected commands and tool programs.

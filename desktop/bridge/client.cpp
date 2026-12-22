@@ -1,11 +1,15 @@
 // This Qt adapter can start only the Rust client's pipe interface. Rust owns
 // endpoint discovery, credentials, transport, validation and activation.
 #include <QClipboard>
+#include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QGuiApplication>
+#include <QHash>
+#include <QIcon>
+#include <QImage>
 #include <QMimeDatabase>
 #include <QPointer>
 #include <QProcess>
@@ -22,6 +26,9 @@
 #endif
 #ifdef HAPPY_BOT_KWAYLAND
 #include <KWayland/Client/surface.h>
+#endif
+#ifdef Q_OS_WIN
+#include "shortcut.h"
 #endif
 
 class Request : public QObject {
@@ -131,7 +138,7 @@ class Presentation : public QObject {
     Q_PROPERTY(QString home READ home CONSTANT)
     QMimeDatabase types;
 public:
-    QString home() const { return QDir::homePath(); }
+    QString home() const { return QDir::toNativeSeparators(QDir::homePath()); }
     Q_INVOKABLE void commitLayer(QWindow *window) const {
         if (!window || !window->isVisible())
             return;
@@ -224,6 +231,42 @@ public:
     QUrl data() const { return location(QStandardPaths::GenericDataLocation); }
 };
 
+// Icons follow the text color of the look. Plasma's icon item does that for icons
+// of one color and leaves colored ones alone. Qt's own controls paint over both,
+// which turns a colored icon into a block, so the portable build asks here first.
+class Icons : public QObject {
+    Q_OBJECT
+    QHash<QString, bool> judged;
+
+    static bool oneColor(const QString &name, int size) {
+        const auto image = QIcon::fromTheme(name).pixmap(QSize(size, size), qApp->devicePixelRatio())
+            .toImage().convertToFormat(QImage::Format_ARGB32);
+        int inked = 0, colored = 0, darkest = 255, lightest = 0;
+        for (int y = 0; y < image.height(); ++y) {
+            const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+            for (int x = 0; x < image.width(); ++x) {
+                if (qAlpha(line[x]) < 200) continue;  // soft edges say nothing about the ink
+                ++inked;
+                if (QColor(line[x]).hsvSaturation() > 84) ++colored;
+                darkest = qMin(darkest, qGray(line[x]));
+                lightest = qMax(lightest, qGray(line[x]));
+            }
+        }
+        // One ink would also hide the shades of a gray picture.
+        return colored * 10 <= inked * 3 && lightest - darkest <= 64;
+    }
+public:
+    /// Whether an icon of the theme may be painted in the color of the text. A name
+    /// that is empty stands for the app's own drawing, which always may.
+    Q_INVOKABLE bool plain(const QString &name, qreal size) {
+        if (name.isEmpty() || size < 1) return true;
+        const auto key = QStringLiteral("%1/%2/%3").arg(QIcon::themeName(), name).arg(qRound(size));
+        auto known = judged.constFind(key);
+        if (known == judged.constEnd()) known = judged.insert(key, oneColor(name, qRound(size)));
+        return *known;
+    }
+};
+
 class ClientPlugin : public QQmlExtensionPlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
@@ -233,7 +276,12 @@ public:
         qmlRegisterType<UpdateGuard>(uri, 1, 0, "UpdateGuard");
         qmlRegisterSingletonType<Locations>(uri, 1, 0, "Locations",
             [](QQmlEngine *, QJSEngine *) -> QObject * { return new Locations; });
+        qmlRegisterSingletonType<Icons>(uri, 1, 0, "Icons",
+            [](QQmlEngine *, QJSEngine *) -> QObject * { return new Icons; });
         qmlRegisterType<Presentation>(uri, 1, 0, "Presentation");
+#ifdef Q_OS_WIN
+        qmlRegisterType<GlobalShortcut>(uri, 1, 0, "GlobalShortcut");
+#endif
     }
 };
 
