@@ -11,6 +11,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * The setup wizard's Voice typing step (FirstRunSetup.qml): talking to
@@ -242,7 +243,7 @@ SettingsSection {
         ThemedControls.Button {
             visible: section.engine === "whisper_cli"
             Kirigami.FormData.label: Messages.i18n("Whisper model")
-            text: section.voice?.whisper_model?.split("/").pop() || Messages.i18n("Choose model file…")
+            text: LocalPaths.name(section.voice?.whisper_model) || Messages.i18n("Choose model file…")
             onClicked: { section.guidedPick = false; whisperPicker.open(); }
         }
         QQC2.Label {
@@ -342,7 +343,7 @@ SettingsSection {
         id: whisperPicker
         title: Messages.i18n("Choose a local whisper.cpp model")
         onAccepted: {
-            const path = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
+            const path = LocalPaths.path(selectedFile);
             if (section.guidedPick) section.useLocalFile(path);
             else section.set("whisper_model", path);
         }

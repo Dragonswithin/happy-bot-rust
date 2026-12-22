@@ -7,6 +7,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * Where the large downloads go (src/happy_bot/download_storage.py): the offline
@@ -124,7 +125,7 @@ ColumnLayout {
         onVisibleChanged: parentWindow?.chooserVisible?.(visible)
         id: picker
         title: Messages.i18n("Choose a storage folder")
-        onAccepted: storage.check(decodeURIComponent(String(selectedFolder).replace(/^file:\/\//, "")))
+        onAccepted: storage.check(LocalPaths.path(selectedFolder))
     }
 
     ColumnLayout {

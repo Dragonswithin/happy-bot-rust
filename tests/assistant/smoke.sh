@@ -101,6 +101,10 @@ done
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/libreoffice"
 printf '#!/bin/sh\ntest "$1" = list && echo org.onlyoffice.desktopeditors\nexit 0\n' > "$tmp/bin/flatpak"
 chmod +x "$tmp/bin"/{podman,docker,podman-compose,docker-compose,libreoffice,flatpak}
+# Two files an answer lists, and the program that opens a clicked one.
+touch "$tmp/home/Documents/plain.txt" "$tmp/home/Documents/Café 100% #1.txt"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/xdg-open"
+chmod +x "$tmp/bin/xdg-open"
 mkdir -p "$tmp/home/Pictures/Trip"
 printf jpeg > "$tmp/home/Pictures/Trip/IMG_0001.jpg"
 export HAPPY_BOT_IMMICH_ADDRESSES=

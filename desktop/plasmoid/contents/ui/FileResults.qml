@@ -11,6 +11,7 @@ import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
+import "localPaths.js" as LocalPaths
 
 /**
  * The search results, in the popup's finders (ResultsView.qml,
@@ -269,7 +270,7 @@ Item {
                                 Drag.supportedActions: Qt.CopyAction
                                 Drag.mimeData: entry.modelData.kind === "quick" ? ({})
                                     : ({ "text/uri-list": entry.modelData.location.indexOf("://") > 0 ? entry.modelData.location
-                                                          : "file://" + encodeURI(entry.modelData.location),
+                                                          : LocalPaths.url(entry.modelData.location),
                                          "text/plain": entry.modelData.location })
                                 Drag.active: rowDrag.active
                                 // By mouse or touchpad only: a finger's swipe over the rows scrolls them (roadmap Phase 27).

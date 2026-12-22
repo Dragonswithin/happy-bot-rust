@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "HappyBot/Bridge" as Bridge
 import "barInput.js" as BarInput
+import "localPaths.js" as LocalPaths
 
 ResultsView {
     id: page
@@ -201,7 +202,8 @@ ResultsView {
         if (session.busy) { setInput(text); focusInput(true) }
         else ask(text)
     }, () => focusInput(true))
-    onHitActivated: location => activate({ location })
+    // A link in an answer may lead to a file. The daemon opens files by their path.
+    onHitActivated: link => activate({ location: LocalPaths.path(link) || link })
     onResultActivated: hit => activate(hit)
     function activate(hit) {
         if (!hit || opening) return

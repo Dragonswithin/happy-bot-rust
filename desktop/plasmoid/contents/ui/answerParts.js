@@ -14,9 +14,10 @@
  *   that is not closed yet, while an answer is still arriving, runs to the
  *   end.
  * - `{kind: "files", paths}`: two or more lines in a row that each hold only
- *   a path on this computer (starting with `/` or `~/`, optionally as a list
- *   item or in backticks), drawn as rows that open the file. `~` becomes
- *   `home`. A single path stays in the text.
+ *   a path on this computer (starting with `/`, `~/` or, when `home` is a
+ *   Windows path, a drive), optionally as a list item or in backticks, drawn
+ *   as rows that open the file. `~` becomes `home`. A single path stays in
+ *   the text.
  *
  * `split(markdown, home)` returns the parts in order; empty text parts are
  * dropped. Pure function, no Qt: tests/test_answer_parts.py runs it in
@@ -26,6 +27,7 @@
 
 const FENCE = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/;
 const PATH_LINE = /^\s*(?:[-*+]\s+|\d+[.)]\s+)?`?((?:~\/|\/)[^`]*?)`?\s*$/;
+const WINDOWS_PATH_LINE = /^\s*(?:[-*+]\s+|\d+[.)]\s+)?`?((?:~|[A-Za-z]:)[\\/][^`]*?)`?\s*$/;
 
 // Some chat models append a standalone XML envelope to ordinary prose. Qt's Markdown reader
 // treats it as raw HTML and joins the surrounding paragraphs. Only interpret a terminal envelope.
@@ -74,12 +76,12 @@ function presentation(source, request) {
 }
 
 function pathOf(line, home) {
-    const match = PATH_LINE.exec(line);
+    const match = (/^[A-Za-z]:/.test(home) ? WINDOWS_PATH_LINE : PATH_LINE).exec(line);
     if (!match || match[1].indexOf("://") !== -1 || match[1].length < 2) {
         return "";
     }
     const path = match[1].trim();
-    return path.startsWith("~/") ? home + path.substring(1) : path;
+    return path.startsWith("~") ? home + path.substring(1) : path;
 }
 
 function split(markdown, home) {

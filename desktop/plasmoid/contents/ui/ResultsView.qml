@@ -16,6 +16,7 @@ import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.extras as PlasmaExtras
 
 import "barInput.js" as BarInput
+import "localPaths.js" as LocalPaths
 /**
  * The panel popup and floating assistant share this frame, header and composer.
  * The field sits on the side nearest the launcher with the chat's AI picker.
@@ -381,14 +382,14 @@ AssistantSurface {
         objectName: "attachmentPicker"
         title: Messages.i18n("Attach files")
         fileMode: Dialogs.FileDialog.OpenFiles
-        onAccepted: view.session.stageFiles(selectedFiles.map(url => decodeURIComponent(String(url).replace(/^file:\/\//, ""))))
+        onAccepted: view.session.stageFiles(selectedFiles.map(LocalPaths.path))
     }
     DropArea {
         anchors.fill: parent
         enabled: view.conversationVisible && !view.session.busy
         keys: ["text/uri-list"]
         onDropped: drop => {
-            const paths = (drop.urls || []).filter(url => String(url).startsWith("file:///")).map(url => decodeURIComponent(String(url).replace(/^file:\/\//, "")));
+            const paths = Array.from(drop.urls || [], LocalPaths.path).filter(path => path);
             if (paths.length > 0) {
                 view.session.stageFiles(paths);
                 drop.accept(Qt.CopyAction);

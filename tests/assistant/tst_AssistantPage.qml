@@ -64,6 +64,20 @@ Item {
             compare(session.entries.count, 0)
             session.stopFinding()
         }
+        function test_filesInAnAnswerOpen() {
+            verify(session.ask("List two files"))
+            tryCompare(session, "busy", false)
+            tryVerify(() => !!findChild(page, "answerFile-1"))
+            const row = findChild(page, "answerFile-1")
+            verify(row.path.endsWith("/Documents/Café 100% #1.txt"), row.path)
+            clickWhenSettled(row)
+            let recent = []
+            tryVerify(() => {
+                session.request("GET", "/quick/recent", null, data => recent = data.results, () => {})
+                return recent.some(hit => hit.location === row.path)
+            })
+            compare(session.searchError, "")
+        }
         function test_calendar() {
             session.showCalendar()
             tryCompare(page, "calendarVisible", true)

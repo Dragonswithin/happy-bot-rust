@@ -12,6 +12,7 @@ import QtQuick.Dialogs as Dialogs
 import QtCore
 
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * The "History & Folders" page's section (ConfigHistory.qml).
@@ -99,13 +100,13 @@ ColumnLayout {
     }
 
     function saveExport(url) {
-        const location = url.toString();
-        if (!location.startsWith("file:///")) {
+        const location = LocalPaths.path(url);
+        if (!location) {
             section.page.report(Messages.i18n("Choose a local folder for the Markdown file."), true);
             return;
         }
         const body = section.exportChoice.all ? {all: true} : {id: section.exportChoice.id};
-        body.path = decodeURIComponent(location.slice(7));
+        body.path = location;
         section.exportBusy = true;
         section.page.client.request("POST", "/conversations/export", body, () => {
             section.exportBusy = false;

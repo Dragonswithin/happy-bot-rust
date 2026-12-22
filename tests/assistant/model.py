@@ -110,6 +110,9 @@ class Model(BaseHTTPRequestHandler):
                 send({"content": "Only the first half"}, "length")
             elif request == "Save a preference" and body["messages"][-1]["role"] != "tool":
                 tool("remember", {"fact": "I like mint tea"})
+            elif request == "List two files":
+                folder = Path(os.environ["HOME"]) / "Documents"
+                send({"content": f"Here they are:\n\n- `{folder}/plain.txt`\n- `{folder}/Café 100% #1.txt`\n"}, "stop")
             elif request == "Offer choices":
                 tool("ask_user", {"question": "Which color?", "choices": ["Teal", "Amber"]})
             else:

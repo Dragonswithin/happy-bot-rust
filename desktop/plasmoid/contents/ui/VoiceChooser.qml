@@ -8,6 +8,7 @@ import QtQuick.Layouts
 import QtCore as QtCore
 import QtQuick.Dialogs as Dialogs
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * "Choose a voice" on the Read aloud page (SetupReadAloud.qml, under "Other
@@ -43,7 +44,7 @@ ColumnLayout {
     property string downloading: ""  // the voice being downloaded, by key
     readonly property var voiceSettings: page.settings?.voice || ({})
     readonly property string inUse: voiceSettings.speech_engine === "piper"
-        ? String(voiceSettings.piper_model || "").split("/").pop().replace(/\.onnx$/, "") : ""
+        ? LocalPaths.name(voiceSettings.piper_model).replace(/\.onnx$/, "") : ""
     readonly property var languages: catalog?.languages || []
     // This language's voices: the recommended one first, then the better qualities, then by name.
     readonly property var shown: (catalog?.voices || []).filter(voice => voice.family === family).sort((a, b) =>
@@ -230,6 +231,6 @@ ColumnLayout {
         currentFolder: QtCore.StandardPaths.writableLocation(QtCore.StandardPaths.GenericDataLocation) + "/happy-bot/voices"
         title: Messages.i18n("Choose a Piper voice file")
         nameFilters: [Messages.i18n("Piper voices (*.onnx)")]
-        onAccepted: chooser.chosen(decodeURIComponent(String(selectedFile).replace(/^file:\/\//, "")), 0)
+        onAccepted: chooser.chosen(LocalPaths.path(selectedFile), 0)
     }
 }
