@@ -20,6 +20,11 @@ ColumnLayout {
     readonly property var servers: page.settings ? page.settings.tool_servers : ({})
     readonly property var serverNames: Object.keys(servers).sort()
     property var found: []
+    // Installed apps with their own AI tools come before servers set up for
+    // other AI programs, whose command the user should read first.
+    readonly property var foundApps: found.filter(server => server.kind === "app")
+    readonly property var foundServers: found.filter(server => server.kind !== "app")
+    property bool addingAll: false
     property bool scanning: false
     property bool scanned: false
     property bool addingByHand: false
@@ -41,16 +46,33 @@ ColumnLayout {
         });
     }
 
-    function adopt(server) {
+    function adopt(server, added) {
+        const name = server.title || section.readable(server.name);
         section.page.client.request("POST", "/tools/import", {
             name: server.name, source_path: server.source_path, launch_id: server.launch_id, read_only: false
         }, function(data) {
             section.found = section.found.filter(item => item.launch_id !== server.launch_id);
             section.page.settings = data.settings;
-            section.page.report(Messages.i18n("Added %1.", section.readable(server.name)), false);
+            if (added) {
+                added();
+            } else {
+                section.page.report(Messages.i18n("Added %1.", name), false);
+            }
         }, function(data) {
-            section.page.report(data.error || Messages.i18n("Could not add %1", server.name), true);
+            section.addingAll = false;
+            section.page.report(data.error || Messages.i18n("Could not add %1", name), true);
         });
+    }
+
+    // One at a time: each import saves the settings the next one starts from.
+    function adoptApps(count) {
+        if (section.foundApps.length === 0) {
+            section.addingAll = false;
+            section.page.report(Messages.i18n("Added %1 apps.", count), false);
+            return;
+        }
+        section.addingAll = true;
+        section.adopt(section.foundApps[0], () => section.adoptApps(count + 1));
     }
 
     Repeater {
@@ -185,6 +207,7 @@ ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
 
             ThemedControls.Button {
+                objectName: "findTools"
                 text: Messages.i18n("Find installed tools…")
                 icon.name: "edit-find"
                 enabled: !section.scanning
@@ -212,16 +235,74 @@ ColumnLayout {
             visible: !section.addingByHand && section.scanned && section.found.length === 0
             wrapMode: Text.Wrap
             opacity: 0.8
-            text: Messages.i18n("Nothing more was found. Tools set up for other AI programs on this computer appear here.")
+            text: Messages.i18n("Nothing more was found. Apps with their own AI tools, and tools set up for other AI programs on this computer, appear here.")
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            visible: !section.addingByHand && section.found.length > 0
+            visible: !section.addingByHand && section.foundApps.length > 0
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: Messages.i18n("These installed apps have their own AI tools. Once added, Happy Bot can create, edit and save files with them. It asks first when a step names a file that already exists.")
+                opacity: 0.8
+            }
+
+            ThemedControls.Button {
+                objectName: "addAllApps"
+                visible: section.foundApps.length > 1 || section.addingAll
+                enabled: !section.addingAll
+                text: Messages.i18n("Add all %1 apps", section.foundApps.length)
+                icon.name: "list-add"
+                onClicked: section.adoptApps(0)
+            }
+
+            Repeater {
+                model: section.foundApps
+
+                RowLayout {
+                    id: app
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Icon {
+                        source: app.modelData.icon || "application-x-executable"
+                        fallback: "application-x-executable"
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                    }
+
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        text: app.modelData.title
+                    }
+
+                    ThemedControls.Button {
+                        objectName: "add-" + app.modelData.name
+                        text: Messages.i18n("Add")
+                        icon.name: "list-add"
+                        enabled: !section.addingAll
+                        Accessible.name: Messages.i18n("Add %1", app.modelData.title)
+                        onClicked: section.adopt(app.modelData)
+                    }
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: !section.addingByHand && section.foundServers.length > 0
             spacing: Kirigami.Units.smallSpacing
 
             Repeater {
-                model: section.found
+                model: section.foundServers
 
                 ColumnLayout {
                     id: candidate
