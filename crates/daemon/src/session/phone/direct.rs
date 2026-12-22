@@ -21,7 +21,8 @@ use happy_bot_core::search::{Action, ActionType};
 use serde_json::{Value, json};
 use std::{future::Future, sync::Arc, time::Duration};
 
-async fn once(
+/// Runs `job` unless this phone's `request_id` has been carried out already.
+pub(super) async fn once(
     session: &Session,
     phone: &Phone,
     call: &Call,
@@ -42,7 +43,8 @@ async fn once(
     }
     result
 }
-fn noted(phone: &Phone, tool: &str, arguments: &Value) -> Result<()> {
+/// Writes a direct change to the action history under the phone's name.
+pub(super) fn noted(phone: &Phone, tool: &str, arguments: &Value) -> Result<()> {
     permissions::audit_for(
         &json!({"name":tool,"arguments":arguments}),
         "change",

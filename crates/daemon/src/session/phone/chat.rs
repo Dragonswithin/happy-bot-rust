@@ -77,7 +77,7 @@ pub(super) async fn ask(session: &Arc<Session>, phone: &Phone, call: &Call) -> R
     ledger::add(&phone.id, request, &id)?;
     let body = json!({"message":message,"buttons":true,
         "conversation_id":call.arg("conversation_id"),"model":call.arg("model"),
-        "temporary":call.flag("temporary"),"dry_run":call.flag("dry_run"),
+        "temporary":call.flag("temporary"),"dry_run":call.flag("dry_run"),"ask_first":call.flag("ask_first"),
         "uploads":call.body["uploads"],"attachment_digests":sums});
     let running = assistant::start(session.clone(), body, client, request, id);
     drop(order);

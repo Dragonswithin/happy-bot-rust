@@ -256,6 +256,28 @@ fn dangerous_actions_need_the_right_and_a_signature() {
 }
 
 #[test]
+fn a_question_from_a_locked_phone_changes_nothing_by_itself() {
+    // Neither a relaxed policy nor a tool remembered for this phone counts for it.
+    let (server, d, phone) = chatting(json!({"approval_policy":"danger"}), json!({}));
+    let folder = d.root.path().join("home/Locked");
+    let body = json!({"request_id":"request-1","message":"make a folder","ask_first":true});
+    let turn = phone.post("/v1/ask", body);
+    let (mut peer, _) = request(&server);
+    tool(&mut peer, "make_directory", json!({"path":folder}));
+    let event = approval(&phone);
+    assert_eq!(
+        (&event["risk"], &event["can_remember"]),
+        (&json!("change"), &json!(false))
+    );
+    assert!(!folder.exists());
+    let path = format!("/v1/approvals/{}", event["id"].as_str().unwrap());
+    phone.post(&path, json!({"decision":"allow"}));
+    answer(request(&server).0, "Done");
+    phone.stream(&events(&turn)).last().unwrap();
+    assert!(folder.exists());
+}
+
+#[test]
 fn without_the_right_to_approve_only_the_computer_answers() {
     let settings = json!({"approval_policy":"danger"});
     let (server, d, phone) = chatting(settings, json!({"approve":false}));

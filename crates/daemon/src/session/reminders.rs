@@ -159,7 +159,7 @@ pub(super) fn route(r: &Input) -> Result {
     }
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
     Ok(
-        json!({"ok":true,"reminders":read()?.iter().filter(|i|i.task.is_none()).map(|i|json!({"id":i.id,"when":local(i,"%Y-%m-%d %H:%M"),"text":i.text,"kind":i.kind})).collect::<Vec<_>>()}),
+        json!({"ok":true,"reminders":read()?.iter().filter(|i|i.task.is_none()).map(|i|json!({"id":i.id,"when":local(i,"%Y-%m-%d %H:%M"),"at":i.when.timestamp(),"text":i.text,"kind":i.kind})).collect::<Vec<_>>()}),
     )
 }
 pub(super) fn sync_tasks(tasks: &[super::tasks::Task]) -> Result<String> {

@@ -15,6 +15,7 @@ mod chat;
 mod confirm;
 pub(super) mod desk;
 mod direct;
+mod everyday;
 mod ledger;
 mod listener;
 mod news;

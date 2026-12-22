@@ -67,6 +67,7 @@ struct State {
     conversation: String,
     title: String,
     temporary: bool,
+    ask_first: bool,
     events: VecDeque<(u64, Arc<Value>)>,
     last: u64,
     bytes: usize,
@@ -139,6 +140,14 @@ impl Running {
         drop(state);
         self.progress.send_modify(|_| ());
         self.changed();
+    }
+    /// From here on every change of this turn waits for an answer, whatever is allowed
+    /// otherwise: the question came from a phone that was locked.
+    pub fn ask_first(&self) {
+        lock(&self.state).ask_first = true;
+    }
+    pub fn asks_first(&self) -> bool {
+        lock(&self.state).ask_first
     }
     pub fn record(&self, event: &Value) {
         if !self.listed {

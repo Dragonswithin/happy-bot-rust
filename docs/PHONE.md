@@ -27,12 +27,15 @@ A turn that a phone started keeps that origin until it ends:
 - `danger` needs the phone's `danger` permission **and** a signature that the
   phone's hardware gives only after a fingerprint, face or PIN check. The daemon
   checks the signature against the exact text it sent.
+- A phone that asks while it is locked says so (`ask_first`). Every change of that
+  turn then waits for an answer, whatever the policy or a remembered approval says.
 - An action the phone may not approve asks at the computer, whatever the
   desktop's own policy says: in the app when it is open, and as a desktop
   notification with Approve and Decline.
 
 Direct changes, such as the volume or a new task, count as an approved change:
-they need `approve`. The power buttons, locks and doors need `danger` and a
+they need `approve`, and follow the same tool switches as the desktop's Quick Settings.
+A phone can lock the screen and never unlock it. The power buttons, locks and doors need `danger` and a
 signature for each press, in place of the desktop's own `confirmed` flag.
 
 ## Where it runs
@@ -68,6 +71,7 @@ that can do nearly the same. The boundary is in the code:
 | `phone/uploads.rs` | Files on their way from a phone: pieces, checksums, limits, clean-up |
 | `phone/saves.rs` | Saving such a file into a folder that was opened for the phone |
 | `phone/direct.rs` | What needs no conversation: notes, tasks, links, rewriting, being heard |
+| `phone/everyday.rs` | Tasks, notes, reminders and timers, typed commands and the quick controls |
 | `phone/news.rs` | What phones are told, in words |
 | `phone/outbox.rs` | `outbox.json`: what waits for each phone |
 | `phone/push.rs` | Encrypted wake-ups through the push service that the phone chose |

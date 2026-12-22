@@ -588,6 +588,9 @@ pub(super) fn start(
     id: String,
 ) -> Arc<Running> {
     let running = session.turns.open(id, client, request, true);
+    if body["ask_first"] == true {
+        running.ask_first();
+    }
     let mut rx = events(
         session,
         Input {

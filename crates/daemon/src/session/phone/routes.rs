@@ -5,7 +5,7 @@
 //! counts from the next request on. The table in `kept` names the permission that
 //! each call needs. The wire format is the phone app's link contract. `chat` carries
 //! out everything about conversations, `uploads` and `saves` receive files, and `direct`
-//! does what needs no model. Bodies are JSON, except that a file or a recording comes as
+//! and `everyday` do what needs no model. Bodies are JSON, except that a file or a recording comes as
 //! plain bytes (`raw`), which its owner reads under its own limit.
 use super::{
     super::{
@@ -13,7 +13,7 @@ use super::{
         api::{Fault, Result},
         engine, platform, search, speech,
     },
-    LINK_VERSION, Peer, Who, chat, computer_name, direct, outbox,
+    LINK_VERSION, Peer, Who, chat, computer_name, direct, everyday, outbox,
     pairing::Stage,
     pictures, push, saves, store, uploads,
 };
@@ -258,7 +258,20 @@ async fn kept(
         };
     let value = match (call.method.as_str(), parts.as_slice()) {
         ("GET", ["status"]) => status(&session, &phone.name, may.names()).await?,
-        ("GET", ["search"]) => files(session, call).await?,
+        ("GET", ["search"]) => {
+            // A phone hears of a command only when it may run it.
+            let command = if may.approve {
+                everyday::suggestion(&session, call.arg("q"))
+            } else {
+                Value::Null
+            };
+            let mut found = match files(session, call).await {
+                Err(_) if !command.is_null() => json!({"ok":true,"hits":[]}),
+                other => other?,
+            };
+            found["command"] = command;
+            found
+        }
         ("GET", ["feed"]) => return Ok(chat::feed(session, &phone, call)),
         ("POST", ["unpair"]) => {
             *super::lock(&session.phones.leaving) = Some(phone.pin);
@@ -346,6 +359,30 @@ async fn kept(
             change_allowed()?;
             direct::add(&session, &phone, call, "add_todo").await?
         }
+        ("GET", ["tasks"]) => everyday::tasks(&session).await?,
+        ("POST", ["tasks", id]) => {
+            change_allowed()?;
+            everyday::change_task(&session, &phone, id, call).await?
+        }
+        ("GET", ["notes"]) => everyday::notes(&session, call).await?,
+        ("GET", ["reminders"]) => everyday::reminders()?,
+        ("POST", ["reminders"]) => {
+            change_allowed()?;
+            everyday::remind(&session, &phone, call).await?
+        }
+        ("POST", ["reminders", id, "cancel"]) => {
+            change_allowed()?;
+            everyday::forget_reminder(&session, &phone, id, call).await?
+        }
+        ("POST", ["commands"]) => {
+            change_allowed()?;
+            everyday::command(&session, &phone, call).await?
+        }
+        ("GET", ["quick"]) => super::super::controls::view().await,
+        ("POST", ["quick"]) => {
+            change_allowed()?;
+            everyday::quick(&session, &phone, call).await?
+        }
         ("POST", ["open"]) => {
             change_allowed()?;
             direct::open(&session, &phone, call).await?
@@ -381,7 +418,7 @@ fn bytes_reply(bytes: Vec<u8>, kind: &str) -> Response<Body> {
 }
 
 fn link() -> Value {
-    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct"]})
+    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct","lists","quick"]})
 }
 
 /// What the phone's status line shows. No path, address, key or user name.

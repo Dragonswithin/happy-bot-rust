@@ -211,6 +211,7 @@ pub(super) async fn check_with(
     let gate = turn.session.gate.clone();
     let danger = risk == "danger";
     let client = turn.running().client.clone();
+    let force = force || risk != "read" && turn.running().asks_first();
     let allowed = may(&turn.session, &client, risk);
     let ask = needs_approval(&config.approval_policy, risk) || risk != "read" && !allowed;
     let trusted = allowed

@@ -2,14 +2,17 @@
 //! a typed implementation and the same per-group switches. `undo_change`
 //! reverses its own kinds, asks `tools::reversal` first for files and hands
 //! device and settings kinds to `system_tools::reverse`; `danger` also applies
-//! that owner's rules.
+//! that owner's rules. A paired phone comes through `for_phone`, which refuses
+//! everything that is `danger`.
 mod change;
 mod commands;
 mod state;
 use super::{
     Session,
     api::{Fault, Input, Result},
-    bus, notify, permissions, process, reminders, tools, undo,
+    bus, notify, permissions, process, reminders, tools,
+    turns::Client,
+    undo,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -184,7 +187,13 @@ pub(super) async fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
         }
     })
 }
-async fn direct(s: &Session, name: &str, args: Value, source: &str) -> Result<String> {
+async fn direct(
+    s: &Session,
+    name: &str,
+    args: Value,
+    source: &str,
+    client: &Client,
+) -> Result<String> {
     if !tools::enabled(&s.settings().value, name) {
         return Err(Fault::denied(
             "The tools for this are switched off in Happy Bot's settings.",
@@ -201,12 +210,85 @@ async fn direct(s: &Session, name: &str, args: Value, source: &str) -> Result<St
     } else {
         "change"
     };
-    let _ = permissions::audit(
+    let _ = permissions::audit_for(
         &json!({"name":name,"arguments":args}),
         risk,
         &format!("{outcome} from {source}"),
+        client,
+        None,
     );
     result
+}
+/// The tool behind one Quick Settings control and its new value.
+fn setting(key: &str, v: &Value) -> Result<(&'static str, Value)> {
+    if v.is_null() {
+        return Err(Fault::invalid("Choose a setting value."));
+    }
+    Ok(match key {
+        "volume" => ("set_volume", json!({"percent":v})),
+        "mute" => ("set_volume", json!({"mute":v})),
+        "brightness" => ("set_brightness", json!({"percent":v})),
+        radio @ ("wifi" | "bluetooth") => ("set_radio", json!({"radio":radio,"enabled":v})),
+        "dnd" if v.is_boolean() => ("do_not_disturb", json!({"minutes":if v==true{1440}else{0}})),
+        "night_light" => ("set_night_light", json!({"enabled":v})),
+        "power_profile" => ("set_power_profile", json!({"profile":v})),
+        "keyboard" => ("set_keyboard_layout", json!({"layout":v})),
+        _ => return Err(Fault::invalid("Choose a Quick Settings control.")),
+    })
+}
+/// The controls as they are now, with `locked` for the screen.
+pub(super) async fn view() -> Value {
+    let (mut all, locked) = tokio::join!(state::read(), state::locked());
+    all["locked"] = json!(locked);
+    all
+}
+/// One control changed from a phone, answered with the state read back. A phone can lock
+/// the screen and never unlock it.
+pub(super) async fn set_for_phone(s: &Session, client: &Client, r: &Input) -> Result {
+    let key = r.arg("setting");
+    let lock = key == "lock";
+    let (name, args) = if lock {
+        if r.body["value"] != true {
+            return Err(Fault::invalid("Unlock the screen at the computer."));
+        }
+        ("session_action", json!({"action":"lock"}))
+    } else {
+        setting(key, &r.body["value"])?
+    };
+    let message = for_phone(s, client, name, args).await?;
+    // The lock screen needs a moment to come up.
+    for _ in 0..if lock { 12 } else { 0 } {
+        if state::locked().await != Some(false) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let mut result = view().await;
+    result["message"] = message.into();
+    Ok(result)
+}
+pub(super) async fn for_phone(
+    s: &Session,
+    client: &Client,
+    name: &str,
+    args: Value,
+) -> Result<String> {
+    if danger(name, &args) {
+        return Err(Fault::denied("Do this at the computer."));
+    }
+    direct(s, name, args, "the phone", client).await
+}
+/// What a typed command would do, when it is one that a phone may run.
+pub(super) fn command_title(s: &Session, text: &str) -> Option<String> {
+    let c = commands::parse(text)?;
+    (!danger(c.tool, &c.args) && tools::enabled(&s.settings().value, c.tool)).then_some(c.title)
+}
+/// Runs a typed command for a phone. The words are read again here.
+pub(super) async fn command_for_phone(s: &Session, client: &Client, text: &str) -> Result {
+    let c = commands::parse(text)
+        .ok_or_else(|| Fault::invalid("That is not a command Happy Bot knows."))?;
+    let message = for_phone(s, client, c.tool, c.args).await?;
+    Ok(json!({"ok":true,"title":c.title,"message":message}))
 }
 pub(super) async fn route(s: &Session, r: &Input) -> Result {
     let mut message = None;
@@ -218,31 +300,16 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
                 "This closes every application. Confirm it first.",
             ));
         }
-        let message = direct(s, "session_action", args, "the power buttons").await?;
+        let computer = &Client::Computer;
+        let message = direct(s, "session_action", args, "the power buttons", computer).await?;
         return Ok(json!({"ok":true,"message":message}));
     }
     let _permit = READS
         .try_acquire()
         .map_err(|_| Fault::new("busy", "Quick Settings is busy."))?;
     if r.method == axum::http::Method::POST {
-        let v = &r.body["value"];
-        if v.is_null() {
-            return Err(Fault::invalid("Choose a setting value."));
-        }
-        let (name, args) = match r.arg("setting") {
-            "volume" => ("set_volume", json!({"percent":v})),
-            "mute" => ("set_volume", json!({"mute":v})),
-            "brightness" => ("set_brightness", json!({"percent":v})),
-            radio @ ("wifi" | "bluetooth") => ("set_radio", json!({"radio":radio,"enabled":v})),
-            "dnd" if v.is_boolean() => {
-                ("do_not_disturb", json!({"minutes":if v==true{1440}else{0}}))
-            }
-            "night_light" => ("set_night_light", json!({"enabled":v})),
-            "power_profile" => ("set_power_profile", json!({"profile":v})),
-            "keyboard" => ("set_keyboard_layout", json!({"layout":v})),
-            _ => return Err(Fault::invalid("Choose a Quick Settings control.")),
-        };
-        message = Some(direct(s, name, args, "the quick settings").await?)
+        let (name, args) = setting(r.arg("setting"), &r.body["value"])?;
+        message = Some(direct(s, name, args, "the quick settings", &Client::Computer).await?)
     }
     let mut result = state::read().await;
     if let Some(message) = message {
@@ -259,7 +326,7 @@ pub(super) fn row(text: &str) -> Option<Value> {
 }
 pub(super) async fn activate(s: &Session, text: &str) -> Option<Result> {
     let c = commands::parse(text)?;
-    let result = direct(s, c.tool, c.args, "the search bar").await;
+    let result = direct(s, c.tool, c.args, "the search bar", &Client::Computer).await;
     if result.is_ok() {
         tokio::spawn(async move {
             let _ = tokio::time::timeout(Duration::from_secs(1), async {
