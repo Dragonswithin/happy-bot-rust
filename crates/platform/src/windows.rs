@@ -26,6 +26,7 @@ use std::{mem::size_of, sync::OnceLock};
 pub(crate) mod catalog;
 pub mod disk;
 pub(crate) mod launch;
+pub mod login;
 pub mod process;
 mod session;
 pub use session::SessionDir;

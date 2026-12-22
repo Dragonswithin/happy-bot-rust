@@ -83,6 +83,12 @@ impl Ui {
                 format!("'ui': '{k}' must be a whole number from {lo} to {hi}"),
             )?;
         }
+        valid(
+            self.search_shortcut
+                .as_ref()
+                .is_none_or(|v| v.len() <= 40 && v.chars().all(|c| c.is_ascii_graphic())),
+            "'ui': search_shortcut must be a key combination such as Ctrl+Alt+Space",
+        )?;
         let theme = if self.robot_mascot {
             self.robot_style.as_str()
         } else {
