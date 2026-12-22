@@ -179,7 +179,6 @@ jobs:
       - name: Windows build
         run: Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select-Object ProductName, DisplayVersion, CurrentBuild, UBR
       - run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml --no-run
-      - run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml a_rule_that_cannot_be_enforced_is_refused -- --nocapture
       - name: Is the protection offered here?
         id: protection
         shell: bash
@@ -189,6 +188,9 @@ jobs:
           else
             echo "::warning title=Protection checks did not run::This Windows does not offer the process isolation Happy Bot needs. The other hostile checks were skipped, not passed."
           fi
+      - name: Every command is refused without it
+        if: steps.protection.outputs.offered != 'true'
+        run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml a_rule_that_cannot_be_enforced_is_refused -- --nocapture
       - name: Protection checks as an ordinary user
         if: steps.protection.outputs.offered == 'true'
         run: tests/windows/protection/as-user.ps1

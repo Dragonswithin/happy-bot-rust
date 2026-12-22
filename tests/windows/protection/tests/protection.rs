@@ -442,11 +442,16 @@ fn a_rule_that_cannot_be_enforced_is_refused() {
     match v1::spawn(request, Default::default()) {
         Err(e) => println!("missing folder refused: {e:?}"),
         Ok(process) => {
-            let up = (0..50).any(|_| {
+            // The first PowerShell on a fresh computer takes its time.
+            let up = (0..600).any(|_| {
                 sleep(Duration::from_millis(50));
                 place.project.join("started.txt").exists()
             });
-            assert!(up, "the command never started");
+            if !up {
+                let done = process.wait_with_output().expect("ended");
+                let said = String::from_utf8_lossy(&done.stderr).into_owned();
+                panic!("the command never started: {:?} {said}", done.outcome);
+            }
             fs::create_dir(&later).expect("folder");
             fs::write(later.join("secret.txt"), SECRET).expect("secret");
             let done = process.wait_with_output().expect("ended");
