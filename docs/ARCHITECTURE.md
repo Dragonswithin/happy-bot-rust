@@ -50,7 +50,9 @@ portable controls.
 
 ## Platform boundary
 
-One platform crate owns OS-dependent discovery and actions. The core knows JSON settings and wire types. The daemon coordinates capabilities. Each capability reports availability independently so missing KDE services cannot disable the portable application. The Linux adapter resolves user paths, session identity, folders, terminals and broker metadata. It also queries existing indexes, checks local targets and discovers application entries. Future actions use typed requests on their owning trait and return independently verifiable results. Windows initially reports unavailable for each capability. No Windows support claim precedes a Windows build and native acceptance run.
+One platform crate owns OS-dependent discovery and actions. The core knows JSON settings and wire types. The daemon coordinates capabilities. Each capability reports availability independently so missing KDE services cannot disable the portable application. The Linux adapter resolves user paths, session identity, folders, terminals and broker metadata. It also queries existing indexes, checks local targets and discovers application entries. Future actions use typed requests on their owning trait and return independently verifiable results. Windows reports unavailable for each capability it lacks. No Windows support claim precedes a Windows build and native acceptance run.
+
+`crates/platform` keeps the rules both systems share in `files` (what may be found and opened), `quick` (instant results), `locations` (relocated stores) and `discovery`. Each system supplies `launch`, `catalog`, `disk`, `process` and `session` with the same functions. In the daemon, `session/desktop/`, `routines::schedule` and `stop` hold the parts that differ, and `absent` answers on Windows for Linux-only modules. The [Windows port](WINDOWS.md) records what works there.
 
 | Capability | Linux adapter and fallback | Windows implementation phase |
 |---|---|---|
@@ -187,7 +189,8 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - getrandom supplies OS entropy for per-instance bearer credentials.
 - subtle supplies a dedicated constant-time equality primitive for bearer credentials. Rust std, axum and tokio do not provide one.
 - windows holds Microsoft's Rust bindings for the Windows API (MIT or Apache-2.0, Windows builds only). The platform
-  crate uses them for owner-only access lists, file identity, job objects and process start times.
+  crate uses them for owner-only access lists, file identity and replacement, job objects, process start times,
+  known folders, name comparison and the list of file types Windows considers dangerous.
 - rustix supplies page size, CPU ticks and Linux process descriptors so a
   confirmed quit request cannot be redirected by PID reuse during a stop.
 - tempfile isolates test homes and private, short-lived database copies.

@@ -34,6 +34,10 @@ isolation. Linux tests must give the same results after every move.
 | Private files (`disk`) | modes and owner | protected access list for the user, SYSTEM and administrators, inherited by new files |
 | Running programs (`process`) | process group | job object; the program starts suspended, joins the job and then runs, without a console window |
 | Session folder (`SessionDir`) | open descriptor | open handle that keeps the folder in place, and a lock file |
+| Replacing a file (`disk::replace`) | rename with the old mode and attributes | `ReplaceFileW`, which keeps the access list and the mark of a downloaded file |
+| Inside a folder (`disk::within`) | exact names | names compared without case, as Windows opens them |
+| Opening files (`launch`) | `xdg-open` | none yet. Programs, scripts and names that disguise them are refused already |
+| Known folders | XDG user directories | the folders Windows reports, also when they were moved |
 
 Happy Bot stores everything for a user in `%LOCALAPPDATA%\Happy Bot` (`Settings`, `Data`, `Session`), so that one
 rule keeps commands out of it. That folder survives a restart and Windows soon reuses process IDs. A program that
@@ -42,12 +46,22 @@ started after the session files were written therefore does not count as the dae
 `happy_bot_core::paths` refuses network, device, hidden-stream and disguised names by their spelling. Opening
 `\\server\share` alone would send the user's sign-in to that server.
 
+The daemon and the command line build for Windows from the same source. Modules that need Linux desktop services
+are left out there, and `session/absent.rs` stands in for the ones shared code calls: a lookup finds nothing, and a
+request a person made is answered with "This is not available on Windows yet." No tool that starts a program is
+offered to a model. `happy-bot stop` ends the daemon through an authorized request, because Windows has no SIGTERM.
+
+`crates/daemon/tests/session.rs` starts the real daemon and runs the same scenarios on both systems: the token,
+private files, one daemon per session, restart after a forced end, a conversation with a model, and private places
+that search and opening refuse in every spelling.
+
 ## Steps
 
 1. [ ] Test machine and a native build on GitHub's Windows runner.
 2. [ ] [Protection trial](#protection-trial). Nothing depends on the isolation library before it passes.
-3. [ ] Shared foundation, on Linux, with unchanged behavior.
-4. [ ] Daemon and command line on Windows.
+3. [x] Shared foundation, on Linux, with unchanged behavior.
+4. [ ] Daemon and command line on Windows. They build, and their scenarios run in the native GitHub job. The run in the
+   test machine is open.
 5. [ ] App window, tray, shortcut with search bar, floating button.
 6. [ ] Search and open.
 7. [ ] Chat and everyday tools.
