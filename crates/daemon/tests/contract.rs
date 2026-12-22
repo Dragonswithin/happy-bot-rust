@@ -1222,6 +1222,8 @@ mod desktop_context;
 mod desktop_gui;
 #[path = "contract/desktop_windows.rs"]
 mod desktop_windows;
+#[path = "contract/doctor.rs"]
+mod doctor;
 #[path = "contract/fakes.rs"]
 mod fakes;
 #[path = "contract/file_tools.rs"]

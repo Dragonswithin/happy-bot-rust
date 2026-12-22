@@ -40,6 +40,12 @@ process or a second `file-index-serve` service. `HAPPY_BOT_PLOCATE_DB` on the da
 point to an absolute path to a synthetic database. There is no automatic crawl after an
 index error.
 
+Baloo keeps answering from its last state while KDE's file index is switched off, so new
+and changed files go missing without an error. Some distributions switch it off by default,
+CachyOS among them. When `kde` is the selected index, `happy-bot doctor` and **Check
+everything** on the Setup page report this and say how to switch it on. They read
+`Indexing-Enabled` through `kreadconfig6`, which also covers a distribution's defaults.
+
 Within that test login, run `happy-bot-daemon --foreground --port 0`. In a second shell
 with the same environment, `happy-bot status` shows the selected backend.
 `happy-bot search --limit 8 "tax return"` lists hits. `happy-bot open "/absolute/path"`

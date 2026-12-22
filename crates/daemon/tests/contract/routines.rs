@@ -4,6 +4,7 @@
 //! `systemctl.log` in the temporary root, so no real user manager is touched.
 //! Units are written under the test's `XDG_CONFIG_HOME/systemd/user`. A fake
 //! `happy-bot` on PATH fixes the launcher written into `ExecStart=`.
+use super::doctor::check_row;
 use super::turns::{answer, ask, mock, request, tool, utility};
 use super::*;
 
@@ -431,16 +432,6 @@ echo "$*" >>systemctl.log"#,
     assert_eq!(check_row(&d, "Background service")["ok"], true);
 }
 
-fn check_row(d: &Daemon, name: &str) -> Value {
-    let report = d.get("/check");
-    report["checks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == name)
-        .unwrap()
-        .clone()
-}
 #[test]
 fn failed_activation_is_visible_and_retried_even_with_matching_unit_text() {
     for command in ["daemon-reload", "enable"] {

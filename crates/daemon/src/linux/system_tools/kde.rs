@@ -16,6 +16,9 @@
 //! user's configuration folder (outside Happy Bot's private settings), as
 //! the reference's `checked_kde_file` does. `open_settings_page` starts
 //! System Settings through `actions::launch`.
+//!
+//! `file_index_off` tells the setup check (`doctor`) whether KDE's file
+//! indexer is switched off. It only reads.
 use super::{Fault, Result, Value, checked, launch, probe, schemas, text};
 use crate::linux::{actions, bus, platform, undo};
 use std::path::{Component, Path, PathBuf};
@@ -59,6 +62,19 @@ pub(super) async fn read(file: &str, group: &str, key: &str) -> Option<String> {
     .await?;
     let value = out.strip_suffix('\n').unwrap_or(&out).to_owned();
     (value != UNSET).then_some(value)
+}
+/// Whether KDE's file indexer is switched off, by the user or by the
+/// distribution's defaults, which `kreadconfig6` includes. KDE indexes unless
+/// told not to, so an unset or unreadable setting counts as on. The words are
+/// the ones KConfig takes for false.
+pub(in crate::linux) async fn file_index_off() -> bool {
+    read("baloofilerc", "Basic Settings", "Indexing-Enabled")
+        .await
+        .is_some_and(|v| {
+            ["false", "no", "off", "0"]
+                .iter()
+                .any(|word| v.trim().eq_ignore_ascii_case(word))
+        })
 }
 /// The reference's `checked_kde_file`: a file in the user's configuration
 /// folder, never elsewhere and never Happy Bot's own settings.

@@ -31,7 +31,7 @@ mod dbus;
 mod displays;
 mod drives;
 mod input;
-mod kde;
+pub(super) mod kde;
 mod media;
 mod network;
 mod printers;

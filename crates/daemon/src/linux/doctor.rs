@@ -1,6 +1,21 @@
-//! An explicit setup check. Lists models and tools without sending a prompt,
-//! invoking a tool, probing an unconfigured hosted endpoint or buying tokens.
-use super::{Session, api::Result, bus, desktop, managed, platform, provider, search, store};
+//! The setup check behind `GET /check`, `happy-bot doctor` and the Setup page.
+//!
+//! Each row names one thing Happy Bot needs, whether it works, what was found
+//! and how to fix it. Rows cover the chosen model, every enabled tool server,
+//! the two search tools, permission to type into other apps, helper programs,
+//! the panel widget (KDE only), the offline library, scheduled routines and the
+//! daemon itself. Models and tools are listed without sending a prompt, invoking
+//! a tool, probing an unconfigured hosted endpoint or buying tokens. Nothing is
+//! repaired here, except that a local model service Happy Bot manages is started
+//! so that it can answer.
+//!
+//! KDE's file index keeps answering from its last state while it is switched
+//! off, so a listed search tool is not enough: the File search row also asks
+//! `system_tools::kde` whether the index is on when that index is the source.
+use super::{
+    Session, api::Result, bus, desktop, managed, platform, provider, search, store, system_tools,
+};
+use happy_bot_core::search::{Backend, Source};
 use serde_json::{Value, json};
 
 fn check(name: &str, ok: bool, detail: &str, fix: &str) -> Value {
@@ -54,6 +69,8 @@ pub(super) async fn run(s: &Session) -> Result {
             "Review this connection in Tools.",
         ));
     }
+    let index_off = Source::files(c).is_ok_and(|source| source.backend == Backend::Baloo)
+        && system_tools::kde::file_index_off().await;
     for (key, title) in [("file_search", "File search"), ("web_search", "Web search")] {
         let configured = c.roles.get(key);
         let found = configured.is_some_and(|role| {
@@ -64,6 +81,15 @@ pub(super) async fn run(s: &Session) -> Result {
                         .is_some_and(|tools| tools.iter().any(|v| v["name"] == role.tool))
             })
         });
+        if found && index_off && key == "file_search" {
+            rows.push(check(
+                title,
+                false,
+                "KDE's file index is switched off, so new and changed files are not found.",
+                "In System Settings → File Search, set “Data to index” to “File names and contents”, or run balooctl6 enable.",
+            ));
+            continue;
+        }
         rows.push(check(
             title,
             found,
