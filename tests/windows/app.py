@@ -410,9 +410,20 @@ def finding(app, check):
     if not check("the Start menu has a program to try", bool(program), listed):
         return
     word = program.lower()
-    rows = quick(word)
-    check("programs of the Start menu are found", any(row["title"] == program for row in rows),
-          (program, rows, [name for name in listed if quick(name.lower())]))
+
+    def found():
+        return any(row["title"] == program for row in quick(word))
+
+    def programs():
+        """What Happy Bot finds, by the names Windows gives, for a failure."""
+        return [name for name in listed
+                if any(row["title"] == name and row["subtitle"] == "Application" for row in quick(name.lower()))]
+    if not check("programs of the Start menu are found", found(), (program, listed)):
+        print(f"     found: {programs()}", flush=True)
+        app.command("stop")
+        until(lambda: app.command("status").returncode != 0)
+        app.command("start")
+        print(f"     by a new daemon: {programs()}", flush=True)
     enter(word, lambda: quick(word))
     opened(check, "Enter starts the program in front", lambda w: program in w.title)
     until(lambda: opens("ctrl+alt+space"))

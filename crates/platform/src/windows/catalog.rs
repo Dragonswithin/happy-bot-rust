@@ -379,6 +379,21 @@ mod tests {
         assert!(display.words.contains("brightness"));
     }
 
+    /// The daemon reads the list for hours, each time on another thread.
+    #[test]
+    fn the_list_stays_complete_when_it_is_read_again() {
+        let read = || {
+            std::thread::spawn(|| {
+                let _com = com::Apartment::enter();
+                applications().map_or(0, |list| list.len())
+            })
+            .join()
+            .unwrap()
+        };
+        let counts = [read(), read(), read(), read()];
+        assert!(counts.iter().all(|n| *n == counts[0]), "{counts:?}");
+    }
+
     /// Set for the copy of this test that runs with another folder for its files.
     const MOVED: &str = "HAPPY_BOT_TEST_MOVED";
 
