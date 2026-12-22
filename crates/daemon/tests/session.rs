@@ -349,13 +349,16 @@ fn private_places_are_never_searched_or_opened() {
     let same = |a: &Path| disk::identity(a) == disk::identity(&letter);
     assert!(found("tax%202026").iter().any(|hit| same(hit)));
     assert_eq!(found("config.json"), Vec::<PathBuf>::new());
-    // Nothing here can open files, so an allowed one gets this far and no further.
     let open = |path: &Path| {
         let (status, reply) = d.send("POST", "/open", &json!({"location":path}));
         assert!(status >= 400, "{} {reply}", path.display());
         reply["code"].as_str().unwrap_or_default().to_owned()
     };
-    assert_eq!(open(&letter), "unavailable");
+    // An allowed one gets further. Here Linux has no program to open it with;
+    // Windows would open a window, which `tests/windows/app.py` checks.
+    if !cfg!(windows) {
+        assert_eq!(open(&letter), "unavailable");
+    }
     let config = folder(d.root.path(), "Settings").join("config.json");
     let token = folder(d.root.path(), "Session").join("token");
     let mut private = vec![config.clone(), token.clone()];
