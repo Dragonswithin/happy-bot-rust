@@ -82,7 +82,9 @@ Item {
             tryVerify(() => header.width > 0 && header.height > 0);
             verify(!findChild(page, "sensorSlider-high"));
             clickVisible(header);
-            tryVerify(() => !!findChild(page, "sensorEnabled-" + (id.startsWith("smart:") ? "smart" : "high")));
+            const editor = "sensorEnabled-" + (id.startsWith("smart:") ? "smart" : "high");
+            // One CI run lost this click for no known reason. If it happens again, say what the click met.
+            tryVerify(() => !!findChild(page, editor), 5000, findChild(page, editor) ? "" : describe(header));
             waitForRendering(page);
             const first = item("sensorEnabled-" + (id.startsWith("smart:") ? "smart" : "low"));
             tryVerify(() => inView(first));
@@ -113,6 +115,25 @@ Item {
             const flick = item("systemScroll");
             const y = control.mapToItem(flick, 0, 0).y;
             return control.height > 0 && y >= 0 && y + control.height <= flick.height + 1;
+        }
+        // Where `control` is, how the page scrolls and every item on its middle, the topmost last.
+        function describe(control) {
+            const flick = item("systemScroll");
+            const root = page.Window.contentItem;
+            const at = control.mapToItem(root, control.width / 2, control.height / 2);
+            const items = [];
+            const walk = parent => {
+                for (const child of parent.children) {
+                    if (!child.visible) continue;
+                    if (child.contains(root.mapToItem(child, at.x, at.y)))
+                        items.push(child.objectName || String(child).split(/[_(]/)[0]);
+                    walk(child);
+                }
+            };
+            walk(root);
+            return JSON.stringify({x: at.x, y: at.y, width: control.width, height: control.height,
+                                   focus: control.activeFocus, contentY: flick.contentY,
+                                   velocity: flick.verticalVelocity, items});
         }
         function clickVisible(control) {
             if (!inView(control)) {
