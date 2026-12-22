@@ -6,6 +6,7 @@ import "messages.js" as Messages
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * How the document index is doing, under Search my documents
@@ -153,6 +154,6 @@ ColumnLayout {
         font: Kirigami.Theme.smallFont
         opacity: 0.75
         text: Messages.i18n("Left out because they contain a saved key or password, or could not be read (tried again each time): %1",
-                   progress.problems.map(path => path.split("/").pop()).join(", "))
+                   progress.problems.map(path => LocalPaths.name(path)).join(", "))
     }
 }

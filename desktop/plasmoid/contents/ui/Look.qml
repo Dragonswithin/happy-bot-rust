@@ -8,6 +8,7 @@ import QtCore as QtCore
 import QtQuick
 import "messages.js" as Messages
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * Shared presentation helpers for the applet: which icon stands for the
@@ -27,8 +28,8 @@ QtObject {
     readonly property color onMascotAccent: "#142126"
     // Two grid units (36 px at the default font): about a fingertip, and what Kirigami gives touch delegates.
     readonly property int touchTarget: Kirigami.Units.gridUnit * 2
-    readonly property string homePath: String(QtCore.StandardPaths.writableLocation(
-        QtCore.StandardPaths.HomeLocation)).replace(/^file:\/\//, "")
+    readonly property string homePath: LocalPaths.path(QtCore.StandardPaths.writableLocation(
+        QtCore.StandardPaths.HomeLocation))
 
     readonly property url robotIcon: Qt.resolvedUrl("../images/happy-bot.svg")
     // Each pivot is in the same 48-unit drawing as its SVG beacon. Motion
@@ -166,9 +167,7 @@ QtObject {
         if (hit.kind === "article") {
             return "documentation";
         }
-        const dot = hit.location.lastIndexOf(".");
-        const extension = dot > hit.location.lastIndexOf("/") ? hit.location.substring(dot + 1).toLowerCase() : "";
-        return extensionIcons[extension] || "text-x-generic";
+        return extensionIcons[LocalPaths.extension(hit.location)] || "text-x-generic";
     }
 
     // The kinds of search result, in the order they are listed under their headings (FileResults.qml).
@@ -262,8 +261,7 @@ QtObject {
             const host = match ? match[1] : hit.location;
             return hit.source === "web" && hit.snippet ? host + " · " + hit.snippet : host;
         }
-        const folder = hit.location.substring(0, hit.location.lastIndexOf("/")) || "/";
-        return shortPath(folder);
+        return shortPath(LocalPaths.folder(hit.location));
     }
 
     /** The folder name that tells a recent chip apart: "" unless another of `items` has the same title, else
@@ -273,8 +271,7 @@ QtObject {
         if (!hit.location || items.filter(other => other.title === hit.title).length < 2) {
             return "";
         }
-        const folder = hit.location.substring(0, hit.location.lastIndexOf("/"));
-        return folder.substring(folder.lastIndexOf("/") + 1);
+        return LocalPaths.name(LocalPaths.folder(hit.location));
     }
 
     /** "14:05" today, "Yesterday", the weekday within a week, else the date. */
@@ -296,9 +293,6 @@ QtObject {
     }
 
     function shortPath(path) {
-        if (homePath && (path === homePath || path.startsWith(homePath + "/"))) {
-            return "~" + path.substring(homePath.length);
-        }
-        return path;
+        return LocalPaths.short(path, homePath);
     }
 }

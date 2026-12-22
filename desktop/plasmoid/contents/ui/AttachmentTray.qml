@@ -6,6 +6,7 @@ import "messages.js" as Messages
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 ColumnLayout {
     id: tray
@@ -33,7 +34,7 @@ ColumnLayout {
                 sourceSize.height: 80
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
-                source: visible ? "file://" + row.modelData.path.split("/").map(encodeURIComponent).join("/") : ""
+                source: visible ? LocalPaths.url(row.modelData.path) : ""
             }
             ColumnLayout {
                 Layout.fillWidth: true

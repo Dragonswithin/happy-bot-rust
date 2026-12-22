@@ -8,6 +8,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 import QtCore as QtCore
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * The setup wizard's Photo search step (FirstRunSetup.qml): find photos by
@@ -125,8 +126,7 @@ ColumnLayout {
                                            pictures: photos.pictures}, data => { photos.job = data; });
     }
     function picturesFolder() {
-        return decodeURIComponent(String(QtCore.StandardPaths.writableLocation(QtCore.StandardPaths.PicturesLocation))
-                                  .replace(/^file:\/\//, ""));
+        return LocalPaths.path(QtCore.StandardPaths.writableLocation(QtCore.StandardPaths.PicturesLocation));
     }
     Component.onCompleted: {
         load();
@@ -485,7 +485,7 @@ ColumnLayout {
         id: picker
         title: photos.mode === "install" ? Messages.i18n("Choose a folder of pictures for Immich") : Messages.i18n("Choose a folder of pictures")
         onAccepted: {
-            const path = decodeURIComponent(String(selectedFolder).replace(/^file:\/\//, ""));
+            const path = LocalPaths.path(selectedFolder);
             if (!photos.pictures.includes(path)) photos.pictures = photos.pictures.concat([path]);
         }
     }

@@ -7,6 +7,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * The start screen's "Make a picture" page (ResultsView.qml shows it while `session.showingPictures`):
@@ -197,7 +198,7 @@ ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
             ThemedControls.Button {
                 objectName: "pictureChooseEdit"
-                text: page.editing.length ? Messages.i18n("Change: %1", page.editing[0].split("/").pop()) : Messages.i18n("Change a picture…")
+                text: page.editing.length ? Messages.i18n("Change: %1", LocalPaths.name(page.editing[0])) : Messages.i18n("Change a picture…")
                 icon.name: "document-edit"
                 enabled: !page.working
                 onClicked: picker.open()
@@ -230,7 +231,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignLeft
             Layout.preferredWidth: Math.min(Kirigami.Units.gridUnit * 14, implicitWidth)
             Layout.preferredHeight: Layout.preferredWidth * implicitHeight / Math.max(1, implicitWidth)
-            source: page.editing.length ? "file://" + encodeURI(page.editing[0]) : ""
+            source: page.editing.length ? LocalPaths.url(page.editing[0]) : ""
             sourceSize.width: Kirigami.Units.gridUnit * 28
             fillMode: Image.PreserveAspectFit
             asynchronous: true
@@ -319,6 +320,6 @@ ColumnLayout {
         onVisibleChanged: parentWindow?.chooserVisible?.(visible)
         title: Messages.i18n("Choose a picture to change")
         nameFilters: [Messages.i18n("Pictures (*.png *.jpg *.jpeg *.webp)")]
-        onAccepted: page.editing = [decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""))]
+        onAccepted: page.editing = [LocalPaths.path(selectedFile)]
     }
 }

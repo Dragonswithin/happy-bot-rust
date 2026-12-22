@@ -12,6 +12,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
 
 import "answerParts.js" as AnswerParts
+import "localPaths.js" as LocalPaths
 
 /**
  * The body of an answer card in TranscriptEntry.qml: the answer's Markdown
@@ -50,11 +51,6 @@ ColumnLayout {
         wholeAnswer.selectAll();
         wholeAnswer.copy();
         wholeAnswer.text = "";
-    }
-
-    function extension(path) {
-        const dot = path.lastIndexOf(".");
-        return dot > path.lastIndexOf("/") ? path.substring(dot + 1).toLowerCase() : "";
     }
 
     // Holds the whole answer only so "Copy answer" copies it as plain, readable text.
@@ -177,20 +173,21 @@ ColumnLayout {
 
                         ThemedControls.ItemDelegate {
                             id: fileRow
+                            objectName: "answerFile-" + index
 
                             required property int index
                             readonly property string path: part.block?.paths?.[index] ?? ""
-                            readonly property bool isImage: body.imageExtensions.indexOf(body.extension(fileRow.path)) !== -1
+                            readonly property bool isImage: body.imageExtensions.indexOf(LocalPaths.extension(fileRow.path)) !== -1
 
                             Layout.fillWidth: true
-                            onClicked: body.linkActivated("file://" + path)
+                            onClicked: body.linkActivated(LocalPaths.url(path))
                             Accessible.name: Messages.i18n("Open %1", fileRow.path)
 
                             contentItem: RowLayout {
                                 spacing: Kirigami.Units.smallSpacing
 
                                 Kirigami.Icon {
-                                    source: fileRow.isImage ? "file://" + fileRow.path
+                                    source: fileRow.isImage ? LocalPaths.url(fileRow.path)
                                         : Look.hitIcon({ kind: "file", location: fileRow.path })
                                     fallback: "text-x-generic"
                                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
@@ -203,7 +200,7 @@ ColumnLayout {
 
                                     PlasmaComponents3.Label {
                                         Layout.fillWidth: true
-                                        text: fileRow.path.substring(fileRow.path.lastIndexOf("/") + 1)
+                                        text: LocalPaths.name(fileRow.path)
                                         elide: Text.ElideMiddle
                                     }
 

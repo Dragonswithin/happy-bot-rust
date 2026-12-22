@@ -23,7 +23,8 @@ pub fn hold_update() -> io::Result<Option<fs::File>> {
         return Ok(None);
     };
     let mut options = fs::OpenOptions::new();
-    options.create(true).append(true);
+    // Windows locks only a file that is open for reading or full writing.
+    options.create(true).read(true).append(true);
     let file = disk::open_plain(
         disk::private(&mut options),
         &dir.join("happy-bot-rust-update.lock"),

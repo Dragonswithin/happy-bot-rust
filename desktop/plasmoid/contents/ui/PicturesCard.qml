@@ -6,6 +6,7 @@ import "messages.js" as Messages
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * Pictures Happy Bot made (src/happy_bot/pictures.py): under the chat's `make_picture` step
@@ -63,7 +64,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: Kirigami.Units.gridUnit * 24
                 Layout.preferredHeight: status === Image.Ready ? width * implicitHeight / Math.max(1, implicitWidth) : 0
-                source: shown.modelData.file ? "file://" + encodeURI(shown.modelData.file) : ""
+                source: shown.modelData.file ? LocalPaths.url(shown.modelData.file) : ""
                 sourceSize.width: Kirigami.Units.gridUnit * 48
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
@@ -117,7 +118,7 @@ ColumnLayout {
                     objectName: "pictureOpen"
                     text: Messages.i18n("Open")
                     icon.name: "document-open"
-                    onClicked: Qt.openUrlExternally("file://" + encodeURI(shown.modelData.file))
+                    onClicked: Qt.openUrlExternally(LocalPaths.url(shown.modelData.file))
                 }
                 ThemedControls.Button {
                     objectName: "pictureDelete"

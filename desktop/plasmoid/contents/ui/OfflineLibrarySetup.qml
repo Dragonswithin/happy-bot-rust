@@ -11,6 +11,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * The setup wizard's Offline library step (FirstRunSetup.qml) and the web
@@ -199,7 +200,7 @@ ColumnLayout {
         title: Messages.i18n("Choose an archive")
         nameFilters: [Messages.i18n("Offline archives (*.zim)")]
         onAccepted: {
-            const path = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
+            const path = LocalPaths.path(selectedFile);
             library.call("/library/use", {choice: "archive:" + path, auto_update: false}, "archive");
         }
     }

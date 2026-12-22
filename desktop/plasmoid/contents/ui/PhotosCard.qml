@@ -6,6 +6,7 @@ import "messages.js" as Messages
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * The photos a chat answer found (the `search_photos` tool,
@@ -32,10 +33,10 @@ Flow {
         return [taken, photo.place, photo.title].filter(part => !!part).join(" · ");
     }
     function open(photo) {
-        Qt.openUrlExternally(photo.immich_url || "file://" + encodeURI(photo.location));
+        Qt.openUrlExternally(photo.immich_url || LocalPaths.url(photo.location));
     }
     function folderOf(path) {
-        return "file://" + encodeURI(path.substring(0, path.lastIndexOf("/")) || "/");
+        return LocalPaths.url(LocalPaths.folder(path));
     }
 
     Repeater {
@@ -123,7 +124,7 @@ Flow {
                     text: Messages.i18n("Open file")
                     icon.name: "document-open"
                     enabled: !!tile.modelData.location
-                    onTriggered: Qt.openUrlExternally("file://" + encodeURI(tile.modelData.location))
+                    onTriggered: Qt.openUrlExternally(LocalPaths.url(tile.modelData.location))
                 }
                 ThemedControls.MenuItem {
                     text: Messages.i18n("Show in folder")

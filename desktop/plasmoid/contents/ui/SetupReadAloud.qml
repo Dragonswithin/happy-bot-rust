@@ -6,6 +6,7 @@ import "messages.js" as Messages
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * Read aloud's settings, the setup wizard's Read aloud step
@@ -36,7 +37,7 @@ SettingsSection {
     // A voice that can speak now: the Piper voice that was set up, or a system voice with a synthesizer.
     readonly property bool ready: usingPiper ? !!voice.piper_model : system.ready
     readonly property string readyName: !usingPiper ? Messages.i18n("the system voice")
-        : String(voice.piper_model || "").split("/").pop().replace(/\.onnx$/, "")
+        : LocalPaths.name(voice.piper_model).replace(/\.onnx$/, "")
           + (voice.piper_speaker > 0 ? " " + Messages.i18n("(speaker %1)", voice.piper_speaker + 1) : "")
     signal voiceReady()
     readonly property bool setupBusy: working

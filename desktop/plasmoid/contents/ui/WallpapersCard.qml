@@ -6,6 +6,7 @@ import "messages.js" as Messages
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * The wallpaper picker under a chat's `wallpaper_choices` step (TranscriptEntry.qml; the tool and its card
@@ -81,7 +82,7 @@ ColumnLayout {
                         Image {
                             id: picture
                             anchors.fill: parent
-                            source: tile.modelData.preview ? "file://" + encodeURI(tile.modelData.preview) : ""
+                            source: tile.modelData.preview ? LocalPaths.url(tile.modelData.preview) : ""
                             sourceSize.width: Kirigami.Units.gridUnit * 14
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true

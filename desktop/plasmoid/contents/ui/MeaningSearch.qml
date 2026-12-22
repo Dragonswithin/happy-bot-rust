@@ -7,6 +7,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 import QtCore
 import org.kde.kirigami as Kirigami
+import "localPaths.js" as LocalPaths
 
 /**
  * The document meaning index's form (src/happy_bot/semantic_search.py, through
@@ -132,8 +133,7 @@ ColumnLayout {
             maxChars = data.max_chars ?? 5000000;
             if (guided && !folders.length) {
                 // The whole home folder: what is not the user's to search is skipped when indexing.
-                const home = decodeURIComponent(String(StandardPaths.writableLocation(StandardPaths.HomeLocation))
-                                                .replace(/^file:\/\//, ""));
+                const home = LocalPaths.path(StandardPaths.writableLocation(StandardPaths.HomeLocation));
                 if (home) folders = [home];
             }
         }
@@ -187,7 +187,7 @@ ColumnLayout {
         id: pick
         title: Messages.i18n("Choose a folder to search")
         onAccepted: {
-            const path = decodeURIComponent(String(selectedFolder).replace(/^file:\/\//, ""));
+            const path = LocalPaths.path(selectedFolder);
             form.editing = true;
             if (!form.folders.includes(path)) form.folders = form.folders.concat([path]);
         }

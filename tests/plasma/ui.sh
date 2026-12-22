@@ -21,6 +21,7 @@ python3 -IB "$root/tests/plasma/theme_coverage.py" "$tmp/plasmoid"
 ui="$tmp/plasmoid/io.github.dragonswithin.happybot/contents/ui"
 cp "$root/tests/plasma/ui/"{tst_*.qml,touchTargets.js} "$tmp/tests/"
 # Run the sensor editing scenarios in the staged System info page.
+cp "$root/tests/assistant/AssistantTestCase.qml" "$tmp/tests/"
 sed 's|import "../ui" as Happy|import "../plasmoid/io.github.dragonswithin.happybot/contents/ui" as Happy|' \
     "$root/tests/assistant/tst_SensorAlerts.qml" > "$tmp/tests/tst_SensorAlerts.qml"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state"
