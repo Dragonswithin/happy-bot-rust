@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Install one immutable user-local build and switch all clients together.
+# The build before it stays for `--rollback`; an update removes older ones.
 # `--uninstall [--purge] [--dry-run]` runs scripts/uninstall.sh instead.
 # Inside an archive from scripts/package.sh (release.txt beside scripts/), the
 # default installs its app/ tree instead of building, once this system's Qt and
@@ -296,4 +297,30 @@ start_app() {
 }
 if ((start)) && [[ ${XDG_SESSION_TYPE:-} == wayland ]]; then
     start_app || echo 'Could not start the Happy Bot app. Run: happy-bot app start' >&2
+fi
+
+# A rollback reaches one build back, so older ones would only pile up. Keep a
+# build that a program still has open: the panel reads its widget's files until
+# it restarts, which an update without panel changes does not cause. Keep one
+# whose files no longer match its name too, because someone changed it.
+prune_releases() {
+    local path release previous open count=0
+    previous=$(readlink "$store/previous") || previous=
+    open=$(grep -hosE '/releases/[0-9a-f]{20}/' /proc/[0-9]*/maps | sort -u) || true
+    for path in "$store"/releases/*; do
+        release=releases/${path##*/}
+        if [[ "$release" == "$next" || "$release" == "$previous" ]] ||
+            ! valid_release "$release" || [[ "$open" == *"/$release/"* ]] ||
+            [[ $(release_name "$path") != "$release" ]]; then
+            continue
+        fi
+        # The exit trap deletes the stage. Unlike deleting in place, a move
+        # cannot leave half a build under a valid name.
+        mv -T "$path" "$stage/old-${path##*/}" || return 1
+        count=$((count + 1))
+    done
+    ((count == 0)) || echo "Removed older builds: $count"
+}
+if [[ $mode != rollback ]]; then
+    prune_releases || echo 'Could not remove older builds.' >&2
 fi

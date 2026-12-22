@@ -205,5 +205,53 @@ alternate=$(readlink "$store/current")
 diff -qr "$packed/app" "$store/current"
 "$archive_installer" --uninstall >/dev/null
 [[ ! -e "$store" && ! -L "$HOME/.local/bin/happy-bot" && ! -e "$units/app-$id.service" ]]
-echo 'PASS collision refusal, install, update, rollback, failed update recovery, unit, installed session, uninstall and release archive'
+
+# Updates remove older builds, except what a rollback can reach, what a program
+# still has open and what someone changed.
+rm -r /tmp/unpacked /tmp/newer
+(
+    export HOME=/tmp/other/home XDG_CONFIG_HOME=/tmp/other/config XDG_DATA_HOME=/tmp/other/data
+    export XDG_RUNTIME_DIR=/tmp/other/runtime
+    mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR" /tmp/other/session
+    store=$HOME/.local/lib/happy-bot-rust
+    update() {
+        echo "# build $1" >> "desktop/share/applications/$id.desktop"
+        "$installer" --from-build --no-start > /tmp/output
+        release=$(readlink "$store/current")
+    }
+    kept() { diff <(ls "$store/releases") <(printf '%s\n' "${@#releases/}" | sort); }
+    update 1
+    used=$release
+    XDG_RUNTIME_DIR=/tmp/other/session "$store/$used/bin/happy-bot-daemon" --foreground --port 0 &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true' EXIT
+    for ((i=0; i<100; ++i)); do
+        [[ -s /tmp/other/session/happy-bot/daemon.json ]] && break
+        sleep .03
+    done
+    update 2
+    changed=$release
+    echo 'my notes' > "$store/$changed/notes"
+    update 3
+    plain=$release
+    update 4
+    fourth=$release
+    kept "$used" "$changed" "$plain" "$fourth"
+    if grep -q 'Removed' /tmp/output; then exit 1; fi
+    update 5
+    fifth=$release
+    kept "$used" "$changed" "$fourth" "$fifth"
+    grep -qx 'Removed older builds: 1' /tmp/output
+    # A rollback removes nothing, so it can be taken back.
+    "$installer" --rollback --no-start
+    [[ $(readlink "$store/current") == "$fourth" && $(readlink "$store/previous") == "$fifth" ]]
+    kept "$used" "$changed" "$fourth" "$fifth"
+    kill "$pid"
+    wait "$pid"
+    trap - EXIT
+    update 6
+    kept "$changed" "$fourth" "$release"
+    grep -qx 'my notes' "$store/$changed/notes"
+)
+echo 'PASS collision refusal, install, update, rollback, failed update recovery, unit, installed session, uninstall, release archive and removal of older builds'
 CHECK

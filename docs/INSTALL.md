@@ -54,7 +54,9 @@ Removing the original app also removes its own login entry, so turn this on agai
 switching.
 
 Running `scripts/install.sh` alone builds a release first. The installer keeps builds
-under `~/.local/lib/happy-bot-rust/releases` and switches the `current` symlink. Commands
+under `~/.local/lib/happy-bot-rust/releases` and switches the `current` symlink. An update
+removes older builds. It keeps the one before it for `--rollback`, any that a running
+program still has open, and any whose files were changed. Commands
 go in `~/.local/bin`. The application entry, hicolor app icon and Plasma package use the
 XDG data directory. The app icon links to the same Happy Bot SVG used by the widget.
 The user unit lives under the XDG config directory in `systemd/user`. It starts with
