@@ -41,7 +41,7 @@ Item {
             pictures: [{cost: null}, {cost: 0}, {cost: 0.125}]
         }
     }
-    TestCase {
+    AssistantTestCase {
         name: "Pictures"
         when: windowShown
 
@@ -58,7 +58,7 @@ Item {
             const control = findChild(parent, name)
             verify(!!control, name)
             tryVerify(() => control.visible && control.enabled, 4000, name)
-            mouseClick(control)
+            clickWhenSettled(control)
         }
 
         function test_1_connect_own_generator() {

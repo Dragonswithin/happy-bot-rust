@@ -1,3 +1,8 @@
+// Drive AssistantPage.qml and its session against the isolated Rust daemon:
+// calculations in the finder and on the start screen, the calendar and world
+// clocks, a model's choice buttons, web results and pinned sites, the quick
+// settings, tasks, the message length limit and a chat. model.py answers for
+// the model and the web search, and smoke.sh supplies a fake wpctl.
 import QtQuick
 import QtTest
 import "../ui" as Happy
@@ -8,7 +13,7 @@ Item {
     height: 740
     Happy.AssistantSession { id: session }
     Happy.AssistantPage { id: page; session: session }
-    TestCase {
+    AssistantTestCase {
         name: "AssistantPage"
         when: windowShown
         function initTestCase() {
@@ -77,8 +82,7 @@ Item {
             tryVerify(() => !!findChild(page, "choice-1"))
             const amber = findChild(page, "choice-1")
             tryVerify(() => amber.enabled && amber.visible && amber.width > 0 && amber.height > 0)
-            waitForRendering(amber)
-            mouseClick(amber)
+            clickWhenSettled(amber)
             tryCompare(session.entries, "count", 4, 5000)
             tryCompare(session, "busy", false)
             compare(session.entries.get(2).text, "Amber")
@@ -113,9 +117,8 @@ Item {
             const mute = findChild(page, "quickMute")
             verify(mute.visible && mute.enabled && !mute.checked)
             const controls = findChild(page, "assistantQuickSettings")
-            waitForRendering(mute)
             tryVerify(() => mute.width > 0 && mute.height > 0 && controls.state.volume?.percent === 42)
-            mouseClick(mute)
+            clickWhenSettled(mute)
             tryVerify(() => !controls.writes && controls.state.volume?.muted === true)
             tryCompare(mute, "checked", true)
             const original = session.ui
@@ -141,7 +144,7 @@ Item {
             const id = tasks.tasks[0].id
             const done = findChild(tasks, "taskDone-" + id)
             verify(done.visible && !done.checked)
-            mouseClick(done)
+            clickWhenSettled(done)
             tryVerify(() => !tasks.busy && tasks.tasks[0].done)
             session.stopFinding()
             session.showTasks()
@@ -174,7 +177,7 @@ Item {
             verify(!page.welcomeVisible)
             verify(page.conversationVisible)
             const handle = findChild(page, "drawerHandle")
-            mouseClick(handle)
+            clickWhenSettled(handle)
             tryCompare(page, "sidebarVisible", true)
             keyClick(Qt.Key_Escape)
             tryCompare(page, "sidebarVisible", false)

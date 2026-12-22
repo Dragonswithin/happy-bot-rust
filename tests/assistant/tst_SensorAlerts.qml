@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: MIT
+// Drive the alert settings of sensors and drives on the System information page
+// of AssistantPage.qml. The session answers from memory instead of the daemon, so
+// a test can hold an answer back, refuse it or change the readings meanwhile:
+// limits, notes and offsets, resets, refused and late saves, a drag and typing
+// during a refresh, drive access, a narrow page, scrolling and legible digits.
 import QtQuick
 import QtTest
 import "../ui" as Happy
@@ -63,7 +68,7 @@ Item {
         }
     }
 
-    TestCase {
+    AssistantTestCase {
         name: "SensorAlerts"
         when: windowShown
         function item(name) {
@@ -83,8 +88,7 @@ Item {
             verify(!findChild(page, "sensorSlider-high"));
             clickVisible(header);
             const editor = "sensorEnabled-" + (id.startsWith("smart:") ? "smart" : "high");
-            // One CI run lost this click for no known reason. If it happens again, say what the click met.
-            tryVerify(() => !!findChild(page, editor), 5000, findChild(page, editor) ? "" : describe(header));
+            tryVerify(() => !!findChild(page, editor), 5000, editor);
             waitForRendering(page);
             const first = item("sensorEnabled-" + (id.startsWith("smart:") ? "smart" : "low"));
             tryVerify(() => inView(first));
@@ -116,31 +120,14 @@ Item {
             const y = control.mapToItem(flick, 0, 0).y;
             return control.height > 0 && y >= 0 && y + control.height <= flick.height + 1;
         }
-        // Where `control` is, how the page scrolls and every item on its middle, the topmost last.
-        function describe(control) {
-            const flick = item("systemScroll");
-            const root = page.Window.contentItem;
-            const at = control.mapToItem(root, control.width / 2, control.height / 2);
-            const items = [];
-            const walk = parent => {
-                for (const child of parent.children) {
-                    if (!child.visible) continue;
-                    if (child.contains(root.mapToItem(child, at.x, at.y)))
-                        items.push(child.objectName || String(child).split(/[_(]/)[0]);
-                    walk(child);
-                }
-            };
-            walk(root);
-            return JSON.stringify({x: at.x, y: at.y, width: control.width, height: control.height,
-                                   focus: control.activeFocus, contentY: flick.contentY,
-                                   velocity: flick.verticalVelocity, items});
-        }
+        // Click `control`, after giving it the focus if the page has to scroll to it.
         function clickVisible(control) {
+            settle(control);
             if (!inView(control)) {
                 control.forceActiveFocus(Qt.TabFocusReason);
                 tryVerify(() => inView(control), 1600, control.objectName);
             }
-            mouseClick(control);
+            clickWhenSettled(control);
         }
         function test_sensorOptions() {
             open("temperatures", "zone");
@@ -347,7 +334,7 @@ Item {
             value.selectAll();
             keyClick(Qt.Key_8);
             keyClick(Qt.Key_1);
-            mouseClick(item("assistantBack"));
+            clickWhenSettled(item("assistantBack"));
             tryVerify(() => !findChild(page, "sensorValue-high"));
             compare(api.ui.sensor_rules.zone.high, 81);
         }

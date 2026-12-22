@@ -7,6 +7,10 @@
 #
 # Requires the debug build and desktop/build.sh. The temporary folder is
 # removed on exit.
+#
+# To see whether a test waits for the layout before it clicks, let every frame
+# come late, as on a busy computer (milliseconds, Qt's default is 5):
+#   QT_QPA_UPDATE_IDLE_TIME=200 tests/assistant/smoke.sh
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -121,7 +125,7 @@ export HAPPY_BOT_KIWIX_BASE=http://127.0.0.1:9/zim
 # Place names for the own photo index come from a closed loopback port, never GeoNames.
 export HAPPY_BOT_GEONAMES_MIRROR=http://127.0.0.1:9/
 unset HAPPY_BOT_DAEMON_URL DBUS_SESSION_BUS_ADDRESS WAYLAND_SOCKET SWAYSOCK
-cp "$root/tests/assistant"/tst_*.qml "$tmp/qml/"
+cp "$root/tests/assistant"/{AssistantTestCase,tst_*}.qml "$tmp/qml/"
 package="$bin/desktop/share/plasma/plasmoids/io.github.dragonswithin.happybot.rust/contents"
 cp -R "$package/${1:-ui}" "$tmp/ui"
 cp -R "$package/images" "$tmp/"

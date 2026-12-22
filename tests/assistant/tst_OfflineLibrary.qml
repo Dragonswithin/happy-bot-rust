@@ -24,7 +24,7 @@ Item {
         width: 680
         page: store
     }
-    TestCase {
+    AssistantTestCase {
         name: "OfflineLibrary"
         when: windowShown
 
@@ -50,7 +50,7 @@ Item {
 
             const find = button(library, "Find archives and downloads…");
             verify(!!find);
-            mouseClick(find);
+            clickWhenSettled(find);
             tryVerify(() => library.choosing && !library.loadingChoices, 15000);
             compare(library.offer.found.length, 1, JSON.stringify(library.offer));
             compare(library.offer.found[0].archives[0].title, "ArchWiki");
@@ -58,7 +58,7 @@ Item {
 
             const use = button(library, "Use this");
             verify(!!use);
-            mouseClick(use);
+            clickWhenSettled(use);
             tryVerify(() => library.info.set_up === true, 15000);
             tryCompare(library, "busyId", "");
             verify(store.message.indexOf("ArchWiki is ready.") === 0, store.message);
@@ -70,7 +70,7 @@ Item {
             store.settings = { ui: { robot_mascot: false, robot_style: "rivet" } };
             verify(library.nativeLook);
 
-            mouseClick(stop);
+            clickWhenSettled(stop);
             tryVerify(() => library.info.set_up === false, 8000);
             verify(store.message.indexOf("The offline library is off.") === 0, store.message);
             compare(library.info.books.length, 0);

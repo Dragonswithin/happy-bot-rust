@@ -20,7 +20,7 @@ Item {
         kind: "pictures"
     }
     SignalSpy { id: moved; target: folder; signalName: "moved" }
-    TestCase {
+    AssistantTestCase {
         name: "StorageMove"
         when: windowShown
         function test_move() {
@@ -43,7 +43,7 @@ Item {
             compare(folder.pending.folder, drive)
             const use = findChild(folder, "useDownloadFolder")
             tryVerify(() => use.visible && use.enabled)
-            mouseClick(use)
+            clickWhenSettled(use)
             tryVerify(() => moved.count === 1, 8000)
             tryCompare(folder, "moving", false)
             compare(folder.info.folder, drive)

@@ -24,7 +24,7 @@ Item {
         Happy.HomeSetup { id: home; width: 700; page: store }
         Happy.PimSetup { id: pim; width: 700; page: store }
     }
-    TestCase {
+    AssistantTestCase {
         name: "ServiceSetup"
         when: windowShown
 
@@ -39,11 +39,11 @@ Item {
             photos.mode = "folders"
             // Its own folder: tst_Pictures.qml saves into ~/Pictures earlier.
             photos.pictures = [home + "/Pictures/Trip"]
-            mouseClick(findChild(photos, "useFolders"))
+            clickWhenSettled(findChild(photos, "useFolders"))
             tryVerify(() => photos.info?.source === "folders" && photos.info?.index?.state === "done", 8000)
             compare(photos.info.index.photos, 1)
             verify(findChild(photos, "photosOn").visible)
-            mouseClick(findChild(photos, "turnOffPhotos"))
+            clickWhenSettled(findChild(photos, "turnOffPhotos"))
             tryVerify(() => photos.info.enabled === false, 4000)
         }
 
@@ -54,10 +54,10 @@ Item {
             verify(office.installed.some(item => item.id === "onlyoffice"))
             const use = findChild(office, "useOffice-libreoffice")
             verify(use)
-            mouseClick(use)
+            clickWhenSettled(use)
             tryVerify(() => office.info.suite === "libreoffice", 4000)
             tryVerify(() => findChild(office, "officeTurnOff").visible)
-            mouseClick(findChild(office, "officeTurnOff"))
+            clickWhenSettled(findChild(office, "officeTurnOff"))
             tryVerify(() => office.info.suite === "", 4000)
             compare(office.problem, "")
         }
@@ -85,7 +85,7 @@ Item {
             findChild(pim, "mailAddress").text = "me@gmail.com"
             const guess = findChild(pim, "mailGuess")
             tryVerify(() => guess.visible && guess.enabled)
-            mouseClick(guess)
+            clickWhenSettled(guess)
             tryCompare(findChild(pim, "imapHost"), "text", "imap.gmail.com", 4000)
             verify(pim.gmail)
             verify(pim.note.length > 0)

@@ -1,10 +1,15 @@
+// Open the settings window through the application's entry point (App.qml)
+// against the isolated Rust daemon: the narrow and the wide layout, every
+// section, readable status texts, changing from the Rivet mascot to Native and
+// Orbit and back while the page is open, and the links that leave the window
+// for System information and for a setup step.
 import QtQuick
 import QtTest
 import "../ui" as Happy
 
 Item {
     Happy.App { id: app }
-    TestCase {
+    AssistantTestCase {
         name: "SettingsEntry"
         when: windowShown
         function test_settings() {
@@ -44,29 +49,29 @@ Item {
             tryVerify(() => rivetButton.checked && animate.enabled)
             nativeButton.forceActiveFocus(Qt.TabFocusReason)
             tryCompare(nativeButton, "activeFocus", true)
-            mouseClick(nativeButton)
+            clickWhenSettled(nativeButton)
             tryCompare(page, "nativeLook", true)
             verify(nativeButton.checked && !rivetButton.checked)
             verify(!animate.enabled)
             tryVerify(() => findChild(dialog.navigator, "settings-Appearance")?.highlighted === true)
-            mouseClick(findChild(dialog.currentPage, "robot-orbit"))
+            clickWhenSettled(findChild(dialog.currentPage, "robot-orbit"))
             tryCompare(page, "robotStyle", "orbit")
             verify(!page.nativeLook && animate.enabled)
             compare(page.accent.toString(), "#829de7")
-            mouseClick(rivetButton)
+            clickWhenSettled(rivetButton)
             tryCompare(page, "robotStyle", "rivet")
             tryVerify(() => !Happy.SharedUiPreferences.pending.length)
             dialog.category = 3
             tryVerify(() => !!findChild(dialog.currentPage, "openSystemInfo")?.visible)
             verify(!findChild(dialog.currentPage, "configureSensors"))
-            mouseClick(findChild(dialog.currentPage, "openSystemInfo"))
+            clickWhenSettled(findChild(dialog.currentPage, "openSystemInfo"))
             tryVerify(() => page.systemVisible && !page.settingsVisible)
             app.session.closeSystemInfo()
             page.settingsRequested()
             tryVerify(() => page.settingsVisible)
             dialog.category = 0
             tryVerify(() => !!findChild(dialog.currentPage, "openSetupStep-chat")?.visible)
-            mouseClick(findChild(dialog.currentPage, "openSetupStep-chat"))
+            clickWhenSettled(findChild(dialog.currentPage, "openSetupStep-chat"))
             tryVerify(() => page.firstRunWizardOpen && !page.settingsVisible)
             compare(page.setupStep, "chat")
             wait(350)

@@ -27,7 +27,7 @@ Item {
         active: store.ready
         sourceComponent: Happy.HandsFreeSetup { page: store }
     }
-    TestCase {
+    AssistantTestCase {
         name: "SpeechControls"
         when: windowShown
         function saved(change) {
@@ -41,7 +41,7 @@ Item {
             compare(handsFree.item.info.installed, false)
             const toggle = findChild(handsFree.item, "handsFree")
             verify(toggle.enabled)
-            mouseClick(toggle)
+            clickWhenSettled(toggle)
             tryVerify(() => handsFree.item.problem.length > 0, 4000)
             compare(handsFree.item.problem, "Set up voice typing first: it hears what you ask.")
             tryVerify(() => !toggle.checked)
@@ -60,13 +60,13 @@ Item {
             tryVerify(() => ready.visible)
             const preview = findChild(aloud.item, "previewVoice")
             const button = preview.children[0]
-            mouseClick(button)
+            clickWhenSettled(button)
             tryVerify(() => preview.job.length > 0, 4000)
             tryVerify(() => preview.job === "", 6000)
             compare(preview.failure, "")
-            mouseClick(button)
+            clickWhenSettled(button)
             tryVerify(() => preview.job.length > 0, 4000)
-            mouseClick(button)
+            clickWhenSettled(button)
             tryVerify(() => preview.job === "", 3000)
             compare(preview.failure, "")
         }
