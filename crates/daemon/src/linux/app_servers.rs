@@ -13,7 +13,9 @@
 //!   (`tools::sandbox::application`). One that can confine its file access is
 //!   given the home folder; some refuse to start without that limit.
 //!
-//! Approval is decided before a call reaches this module (`tools::Connected`).
+//! Approval is decided before a call is made: `tools::Connected` asks
+//! `needs_approval`, whose rules are in `consent`.
+mod consent;
 mod installed;
 mod session;
 
@@ -205,28 +207,23 @@ async fn command(app: &App) -> Vec<String> {
 fn key(server: &ToolServer, local_only: bool) -> String {
     store::hash(format!("{local_only}:{}:{:?}", json!(server), server.env).as_bytes())
 }
-/// Whether any text in `value` names a location `test` accepts, read as the
-/// application would: it starts in the home folder.
-fn names(value: &Value, test: fn(&Path) -> bool) -> bool {
-    match value {
-        Value::String(text) => {
-            let text = text.strip_prefix("file://").unwrap_or(text);
-            test(&platform::home().join(text.strip_prefix("~/").unwrap_or(text)))
-        }
-        Value::Array(list) => list.iter().any(|v| names(v, test)),
-        Value::Object(map) => map.values().any(|v| names(v, test)),
-        _ => false,
-    }
-}
-/// Whether a call to an application names an existing file, which it could
-/// replace. Other stdio servers cannot write, so this is false for them.
-pub(super) fn touches_file(server: &ToolServer, args: &Value) -> bool {
-    parts(server).is_some() && names(args, Path::is_file)
-}
 /// Whether an argument names a private Happy Bot store or another process's
 /// view of the files, which the sandbox's covers cannot hide.
 fn protected(args: &Value) -> bool {
-    names(args, files::protected)
+    match args {
+        Value::String(text) => {
+            let text = text.strip_prefix("file://").unwrap_or(text);
+            files::protected(&platform::home().join(text.strip_prefix("~/").unwrap_or(text)))
+        }
+        Value::Array(list) => list.iter().any(protected),
+        Value::Object(map) => map.values().any(protected),
+        _ => false,
+    }
+}
+/// Whether a call to `server` needs the user first; `None` when it is not an
+/// application's own server.
+pub(super) fn needs_approval(server: &ToolServer, tool: &str, args: &Value) -> Option<bool> {
+    parts(server).map(|_| consent::needed(tool, args))
 }
 /// Run one of the application's tools (`params` of `tools/call`) in its kept session.
 pub(super) async fn call(
@@ -352,27 +349,6 @@ mod tests {
         assert!(protected(&json!("file:///proc/self/environ")));
         assert!(!protected(
             &json!({"path":"/tmp/deck.pptx","text":"/ or proc"})
-        ));
-    }
-    #[test]
-    fn an_existing_file_is_noticed_however_it_is_written() {
-        let app = server("/usr/bin/deckcraft-cli", &["mcp"]);
-        let file = std::env::current_exe().unwrap();
-        let up = "../".repeat(platform::home().components().count());
-        let relative = format!("{up}{}", file.strip_prefix("/").unwrap().display());
-        for path in [
-            file.display().to_string(),
-            format!("file://{}", file.display()),
-            format!("~/{relative}"),
-            relative,
-        ] {
-            let args = json!({"steps":[{"path":path}]});
-            assert!(touches_file(&app, &args), "{path}");
-            assert!(!touches_file(&server("/usr/bin/python", &["mcp"]), &args));
-        }
-        assert!(!touches_file(
-            &app,
-            &json!({"path":"no such file","count":3})
         ));
     }
 }

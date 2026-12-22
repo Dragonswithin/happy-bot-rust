@@ -246,7 +246,7 @@ ColumnLayout {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: Messages.i18n("These installed apps have their own AI tools. Once added, Happy Bot can create, edit and save files with them. It asks first when a step names a file that already exists.")
+                text: Messages.i18n("These installed apps have their own AI tools. Once added, Happy Bot can open, create and edit files with them. It asks before it saves over a file that already exists.")
                 opacity: 0.8
             }
 

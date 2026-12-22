@@ -14,22 +14,24 @@ if "--help" in sys.argv:
     sys.exit()
 print("sketch: ready", file=sys.stderr)
 roots = sys.argv[2:]
-drawing = None
+drawing = opened = None
 def run(name, a):
-    global drawing
+    global drawing, opened
     if name == "new": drawing = []; return "opened"
+    if name == "open_file": opened = a["path"]; drawing = open(opened).read().split(","); return "opened"
+    if name == "run": a = {"path": opened}
     if name == "die": os._exit(3)
     if name == "roots": return " ".join(roots) + " " + os.environ.get("SKETCH_KEY", "") + os.environ.get("OUTSIDE", "")
     if name == "read": return open(a["place"].replace("CONFIG", os.environ["XDG_CONFIG_HOME"])).read()
     if drawing is None: raise ValueError("no drawing open")
     if name == "draw": drawing.append(a["shape"]); return "%d shapes" % len(drawing)
-    with open(a["path"], "w") as f: f.write(",".join(drawing))
+    with open(a.get("path") or opened, "w") as f: f.write(",".join(drawing))
     return "saved"
 for line in sys.stdin:
     m = json.loads(line)
     if "id" not in m: continue
     if m["method"] == "initialize": r = {"protocolVersion": "2025-06-18", "capabilities": {}, "instructions": "Call new first."}
-    elif m["method"] == "tools/list": r = {"tools": [{"name": n, "description": n, "inputSchema": {"type": "object", "properties": {}}} for n in ("new", "draw", "save", "die", "roots", "read")]}
+    elif m["method"] == "tools/list": r = {"tools": [{"name": n, "description": n, "inputSchema": {"type": "object", "properties": {}}} for n in ("new", "open_file", "draw", "save", "run", "die", "roots", "read")]}
     else:
         try: r = {"content": [{"type": "text", "text": run(m["params"]["name"], m["params"]["arguments"])}]}
         except Exception as e: r = {"isError": True, "content": [{"type": "text", "text": str(e)}]}
@@ -129,7 +131,18 @@ fn an_installed_app_is_found_and_keeps_its_document_between_turns() {
     for path in ["drawing.txt", "~/drawing.txt"] {
         assert!(!step("save", json!({"path":path}), Some("deny")).0);
     }
+    // Opening it does not ask. Writing back to it does, however it is asked for.
+    assert_eq!(
+        step("open_file", json!({"path":"drawing.txt"}), None).1,
+        "opened"
+    );
+    assert_eq!(step("draw", json!({"shape":"dot"}), None).1, "2 shapes");
+    for (tool, args) in [("save", json!({})), ("run", json!({"command":"file.save"}))] {
+        assert!(!step(tool, args, Some("deny")).0, "{tool}");
+    }
     assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
+    assert_eq!(step("save", json!({}), Some("allow")).1, "saved");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "mine,dot");
 
     // The app is confined to the home folder and gets no other environment.
     let home = r.join("home").display().to_string();

@@ -68,6 +68,7 @@ pub(in crate::linux) fn alias(server: &str, tool: &str) -> String {
         })
         .collect()
 }
+/// Whether a call to a server that is not an application needs approval.
 fn dangerous(args: &Value) -> bool {
     match args {
         Value::String(s) => Path::new(s).is_absolute() && Path::new(s).is_file(),
@@ -371,13 +372,17 @@ impl Connected {
             .flatten()
     }
     pub fn risk(&self, name: &str, args: &Value) -> Option<(&'static str, bool)> {
-        let (server, _) = self.binding(name, args)?;
+        let (server, tool) = self.binding(name, args)?;
         let entry = &self.snapshot.as_ref()?.value.tool_servers.get(server)?;
+        let inner = if name == "use_app_tool" {
+            &args["arguments"]
+        } else {
+            args
+        };
         Some(if entry.read_only {
             ("read", entry.approve_each_call)
         } else if entry.approve_each_call
-            || dangerous(args)
-            || app_servers::touches_file(entry, args)
+            || app_servers::needs_approval(entry, tool, inner).unwrap_or_else(|| dangerous(args))
         {
             ("danger", true)
         } else {
