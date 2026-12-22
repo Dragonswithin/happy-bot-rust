@@ -108,13 +108,22 @@ pub fn ask(client: &Client, args: &[String]) -> Result<()> {
         return Err(err.into());
     }
     if data["notify"] == true && !text.is_empty() {
-        std::process::Command::new("notify-send")
-            .args([
-                "--",
-                "Happy Bot",
-                &text.chars().take(800).collect::<String>(),
-            ])
-            .status()?;
+        notify(&text)?;
     }
     Ok(())
+}
+#[cfg(unix)]
+fn notify(text: &str) -> Result<()> {
+    std::process::Command::new("notify-send")
+        .args([
+            "--",
+            "Happy Bot",
+            &text.chars().take(800).collect::<String>(),
+        ])
+        .status()?;
+    Ok(())
+}
+#[cfg(windows)]
+fn notify(text: &str) -> Result<()> {
+    Ok(happy_bot_platform::notice::show("Happy Bot", text, false)?)
 }

@@ -3,7 +3,7 @@
 use super::{
     Session,
     api::{Fault, Input, Result},
-    platform, process, sounds, store,
+    notify, platform, sounds, store,
 };
 use chrono::{DateTime, Duration, Local, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -112,7 +112,7 @@ pub(super) fn run(name: &str, a: &Value) -> Result<String> {
             if items.len() >= 4096 {
                 return Err(Fault::invalid("Too many reminders are scheduled."));
             }
-            process::command("notify-send")?;
+            notify::ready()?;
             let id = store::random_id()?[..8].to_owned();
             let heading = if kind == "alarm" { "Alarm" } else { "Reminder" };
             let item = Item {
@@ -215,18 +215,7 @@ pub(super) async fn deliver(s: &Session, kind: &str, text: &str) -> Result<()> {
     } else {
         "Happy Bot reminder"
     };
-    process::text(
-        "notify-send",
-        &[
-            "--app-name=Happy Bot",
-            "--hint=boolean:suppress-sound:true",
-            "--urgency=critical",
-            "--",
-            title,
-            text,
-        ],
-    )
-    .await?;
+    notify::show(title, text, true).await?;
     sounds::cue(&s.settings().value.ui, kind).await;
     Ok(())
 }

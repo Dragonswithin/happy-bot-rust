@@ -9,11 +9,12 @@ a document of its own below the user's Documents folder, a program and a setting
 page. It needs a desktop session nobody else is using, because it takes the
 keyboard and the clipboard. Only the standard library is used.
 
-Happy Bot keeps its files in a temporary folder here (`LOCALAPPDATA`), and no
-model is contacted. Two things belong to the real user account: the login entry
+Happy Bot keeps its files in a temporary folder here (`LOCALAPPDATA`). Its model
+is a small server in this script (`Model`), so nothing leaves the computer. Two things belong to the real user account: the login entry
 and the light or dark appearance. The script refuses to run where Happy Bot
 starts at login already, and puts both back at the end, also after a failure. Its
-document is deleted. Windows keeps an entry for it in its list of recent files.
+document is deleted. Windows keeps an entry for it in its list of recent files,
+and Happy Bot's name among the programs that may show notifications.
 
 `--pictures` keeps a picture of the screen for each stage, for a person to look
 at. Prints PASS or FAIL per check and exits with 1 if one failed. SKIP names what
@@ -24,12 +25,14 @@ import argparse
 import contextlib
 import ctypes
 from ctypes import wintypes
+import http.server
 import json
 import os
 from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 import traceback
 import urllib.error
@@ -221,8 +224,41 @@ def appearance(value):
 
 # --- Happy Bot ---------------------------------------------------------------
 
+class Model(http.server.ThreadingHTTPServer):
+    """Answers like a model service. A request with "remind" makes it set a reminder in one minute."""
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), ModelAnswer)
+        self.asked = []
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+
+class ModelAnswer(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_error(404)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        last = body["messages"][-1]
+        self.server.asked.append(str(last.get("content")))
+        if last["role"] == "user" and "remind" in str(last["content"]):
+            function = {"name": "set_reminder", "arguments": json.dumps({"text": "Feed the quokka", "in_minutes": 1})}
+            choice = {"delta": {"tool_calls": [{"index": 0, "id": "one", "function": function}]},
+                      "finish_reason": "tool_calls"}
+        else:
+            choice = {"delta": {"content": "The quokka is well."}, "finish_reason": "stop"}
+        row = json.dumps({"choices": [choice], "usage": {"prompt_tokens": 9, "completion_tokens": 9}})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(f"data: {row}\n\ndata: [DONE]\n\n".encode())
+
+    def log_message(self, *_):
+        pass
+
+
 class App:
-    def __init__(self, folder, storage):
+    def __init__(self, folder, storage, model):
         self.ui = folder / "libexec" / "happy-bot-ui.exe"
         self.client = folder / "bin" / "happy-bot.exe"
         self.session = storage / "Happy Bot" / "Session"
@@ -232,7 +268,7 @@ class App:
         settings.mkdir(parents=True)
         (settings / "config.json").write_text(json.dumps({
             "ui": {"first_run_skipped": True, "robot_mascot": False},
-            "models": {"none": {"model": "none", "provider": "openai_compatible", "base_url": "http://127.0.0.1:9/v1"}},
+            "models": {"test": {"model": "test", "provider": "openai_compatible", "base_url": f"http://127.0.0.1:{model.server_port}/v1"}},
         }), encoding="utf-8")
 
     def start(self, **extra):
@@ -375,7 +411,8 @@ def finding(app, check):
         return
     word = program.lower()
     rows = quick(word)
-    check("programs of the Start menu are found", any(row["title"] == program for row in rows), (program, rows))
+    check("programs of the Start menu are found", any(row["title"] == program for row in rows),
+          (program, rows, [name for name in listed if quick(name.lower())]))
     enter(word, lambda: quick(word))
     opened(check, "Enter starts the program in front", lambda w: program in w.title)
     until(lambda: opens("ctrl+alt+space"))
@@ -388,7 +425,50 @@ def finding(app, check):
     opened(check, "a settings page opens in front", lambda w: w.kind == "ApplicationFrameWindow")
 
 
-def scenario(app, check):
+def notifications():
+    """The texts of Happy Bot's notifications that Windows still lists."""
+    listing = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+                              "[Console]::OutputEncoding = [Text.Encoding]::UTF8;"
+                              "$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications,"
+                              " ContentType = WindowsRuntime];"
+                              "[Windows.UI.Notifications.ToastNotificationManager]::History"
+                              ".GetHistory('HappyBot.Assistant') | ForEach-Object { $_.Content.GetXml() }"],
+                             capture_output=True, encoding="utf-8", timeout=60,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+    return listing.stdout
+
+
+def alone(app, model, check):
+    """What Happy Bot does by itself: reminders, and routines by time and by folder."""
+    check("no search asked the model", not model.asked, model.asked)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        settings = app.ask("GET", "/settings")["settings"]
+        settings["routines"] = {
+            "By time": {"request": "Look after it on time", "schedule": "*:*:0/20"},
+            "By folder": {"request": "Look after the folder", "watch_folder": str(Path(folder).resolve())}}
+        saved = app.ask("PUT", "/settings", {"settings": settings})
+        check("routines can be saved", saved.get("ok") is True and not saved.get("warning"), saved)
+        done = app.command("ask", "Please remind me of the quokka")
+        check("the assistant answers in a terminal", "The quokka is well." in done.stdout, (done.stdout, done.stderr))
+        check("a reminder waits", len(app.ask("GET", "/reminders").get("reminders", [])) == 1, app.ask("GET", "/reminders"))
+        check("a routine starts on time", until(lambda: any("on time" in text for text in model.asked), 60), model.asked)
+        time.sleep(6)
+        check("a folder without a change starts nothing", not any("the folder" in t for t in model.asked), model.asked)
+        Path(folder, "new.txt").write_text("new", encoding="utf-8")
+        check("a changed one starts its routine", until(lambda: any("the folder" in t for t in model.asked), 30), model.asked)
+        if "WINEPREFIX" in os.environ:
+            print("SKIP Wine has no notifications", flush=True)
+        else:
+            check("the result comes as a notification", until(lambda: "The quokka is well." in notifications(), 20),
+                  notifications())
+            check("the reminder arrives", until(lambda: "Feed the quokka" in notifications(), 90), notifications())
+            picture(check.pictures, "reminder")
+            check("and is done", until(lambda: app.ask("GET", "/reminders").get("reminders") == []), app.ask("GET", "/reminders"))
+        settings["routines"] = {}
+        app.ask("PUT", "/settings", {"settings": settings})
+
+
+def scenario(app, model, check):
     before = {w.handle for w in windows() if w.kind in CONSOLES}
     button = app.start()
     if not check("starting shows the floating button", bool(button), [w.title for w in windows()]):
@@ -426,6 +506,7 @@ def scenario(app, check):
               until(lambda: not shown(SETTINGS)) and app.process.poll() is None and bool(shown(BUTTON)))
 
     finding(app, check)
+    alone(app, model, check)
 
     app.ask("POST", "/ui", {"changes": {"search_shortcut": "Ctrl+Shift+F9"}})
     check("a changed shortcut works", until(lambda: opens("ctrl+shift+f9"), 20))
@@ -475,9 +556,10 @@ def main():
     theme = registry(THEME, "AppsUseLightTheme")
     appearance((1, winreg.REG_DWORD))
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as storage:
-        app = App(options.app, Path(storage).resolve())
+        model = Model()
+        app = App(options.app, Path(storage).resolve(), model)
         try:
-            scenario(app, check)
+            scenario(app, model, check)
         except Exception:
             check("the scenario ran to its end", False, traceback.format_exc())
         finally:

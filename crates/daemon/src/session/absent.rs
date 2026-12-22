@@ -44,14 +44,14 @@ pub(super) fn later<T>() -> Result<T> {
     ))
 }
 
-/// Volume, brightness, media, radios and the color scheme. Changes to files can
-/// be undone, and nothing else is recorded here.
+/// Volume, brightness, media, radios and the color scheme. Notifications can be
+/// shown and changes to files undone. Nothing else is recorded here.
 pub(super) mod controls {
     use super::{
-        super::{Session, tools, undo},
+        super::{Session, notify, tools, undo},
         *,
     };
-    pub(in crate::session) const NAMES: &[&str] = &["undo_change"];
+    pub(in crate::session) const NAMES: &[&str] = &["send_notification", "undo_change"];
     /// Asked for every tool. None of those that this module would judge exist.
     pub(in crate::session) fn danger(_: &str, _: &Value) -> bool {
         false
@@ -65,7 +65,14 @@ pub(super) mod controls {
     pub(in crate::session) async fn route(_: &Session, _: &Input) -> Result {
         later()
     }
-    pub(in crate::session) async fn run(s: &Session, _: &str, a: &Value) -> Result<String> {
+    pub(in crate::session) async fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
+        if name == "send_notification" {
+            let title = a["title"]
+                .as_str()
+                .ok_or_else(|| Fault::invalid("Enter a title."))?;
+            notify::show(title, a["body"].as_str().unwrap_or(""), false).await?;
+            return Ok("Notification shown.".into());
+        }
         let entry = undo::target(a["id"].as_str().unwrap_or(""))?;
         match tools::reversal::undo(s, &entry).await {
             Some(result) => result,

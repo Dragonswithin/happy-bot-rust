@@ -9,7 +9,7 @@ mod state;
 use super::{
     Session,
     api::{Fault, Input, Result},
-    bus, permissions, process, reminders, tools, undo,
+    bus, notify, permissions, process, reminders, tools, undo,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -171,7 +171,7 @@ pub(super) async fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
         "send_notification" => {
             let title = change::text(a, "title")?;
             let body = a["body"].as_str().unwrap_or("");
-            process::text("notify-send", &["--app-name=Happy Bot", "--", title, body]).await?;
+            notify::show(title, body, false).await?;
             "Notification shown.".into()
         }
         _ => {

@@ -40,6 +40,7 @@ mod jobs;
 mod meaning;
 mod models;
 mod network;
+mod notify;
 mod office;
 mod permissions;
 mod pim;
@@ -434,6 +435,8 @@ async fn serve() -> Result<()> {
         session.monitor.icon.start();
         tokio::spawn(reminders::watch(session.clone()));
         tokio::spawn(meaning::refresh(session.clone()));
+        #[cfg(windows)]
+        tokio::spawn(routines::keeper::watch(session.clone()));
         #[cfg(target_os = "linux")]
         {
             tokio::spawn(routines::events::watch(session.clone()));

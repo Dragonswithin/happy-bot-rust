@@ -305,7 +305,11 @@ fn entry(kind: ActionType, target: String, title: &str, icon: String, words: &st
 
 pub(crate) fn catalog() -> Vec<Entry> {
     let _com = com::Apartment::enter();
-    let applications = applications().unwrap_or_default().into_iter();
+    let applications = applications().unwrap_or_else(|e| {
+        eprintln!("The Start menu could not be read. {e}");
+        Vec::new()
+    });
+    let applications = applications.into_iter();
     let applications = applications.map(|(name, id)| {
         let icon = format!("{APPLICATIONS}{id}");
         entry(ActionType::Launch, id, &name, icon, "")
@@ -375,19 +379,50 @@ mod tests {
         assert!(display.words.contains("brightness"));
     }
 
-    /// Wine has no list of applications.
+    /// Set for the copy of this test that runs with another folder for its files.
+    const MOVED: &str = "HAPPY_BOT_TEST_MOVED";
+
+    /// The list must be the one Windows itself gives, also for a program whose
+    /// own files are elsewhere. Wine has no list of applications.
     #[test]
     fn the_start_menu_lists_applications() {
         if std::env::var_os("WINEPREFIX").is_some() {
             return;
         }
-        let entries = catalog();
-        let apps: Vec<_> = entries
-            .iter()
-            .filter(|e| e.result.action.kind == ActionType::Launch)
-            .map(|e| (&e.result.title, &e.result.action.target))
+        let _com = com::Apartment::enter();
+        let names: Vec<String> = applications()
+            .unwrap()
+            .into_iter()
+            .map(|(n, _)| n)
             .collect();
-        println!("{apps:#?}");
-        assert!(!apps.is_empty());
+        let listed = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command"])
+            .arg("[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | Where-Object AppID -NotLike '*://*' | ForEach-Object Name")
+            .output()
+            .unwrap();
+        let listed = String::from_utf8(listed.stdout).unwrap();
+        let missing: Vec<&str> = listed
+            .lines()
+            .filter(|name| !name.is_empty() && !names.iter().any(|n| n == name))
+            .collect();
+        assert!(
+            !names.is_empty() && missing.is_empty(),
+            "missing {missing:?} in {names:?}"
+        );
+        if std::env::var_os(MOVED).is_some() {
+            return;
+        }
+        let elsewhere = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("the_start_menu_lists_applications")
+            .env("LOCALAPPDATA", elsewhere.path())
+            .env(MOVED, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
     }
 }

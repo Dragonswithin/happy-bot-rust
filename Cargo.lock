@@ -631,6 +631,7 @@ dependencies = [
  "happy-bot-core",
  "happy-bot-platform",
  "nix",
+ "oncalendar",
  "regex",
  "reqwest",
  "roxmltree",

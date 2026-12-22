@@ -4,7 +4,8 @@
 //! as their Linux counterparts. `applications` lists the Start menu, `index` asks
 //! Windows Search, `recent` reads the documents opened lately, `recycle` uses the
 //! Recycle Bin, `usage` measures drives and folders, `origin` reads the mark of a
-//! download, and `com` holds what these share. The user is identified by the
+//! download, `notice` shows notifications, `sound` plays a cue, `surroundings`
+//! tells what is connected, and `com` holds what these share. The user is identified by the
 //! security identifier (SID) of this process. `Native` reports no desktop
 //! integration that could be controlled. Everything Happy Bot stores lies below
 //! one folder, `%LOCALAPPDATA%\Happy Bot`, so one rule can keep programs out.
@@ -33,11 +34,14 @@ pub mod disk;
 mod index;
 pub(crate) mod launch;
 pub mod login;
+pub mod notice;
 pub mod origin;
 pub mod process;
 pub mod recent;
 pub mod recycle;
 mod session;
+pub mod sound;
+pub mod surroundings;
 pub mod usage;
 pub use session::SessionDir;
 

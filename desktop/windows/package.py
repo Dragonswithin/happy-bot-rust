@@ -85,6 +85,8 @@ def package(programs, output, cache):
     subprocess.run([toolkit / "bin" / "windeployqt.exe", "--release", "--no-translations", "--no-opengl-sw",
                     "--no-compiler-runtime", "--qmldir", contents / "portable", output / "libexec" / "happy-bot-ui.exe",
                     bridge, "--dir", output / "libexec"], check=True)
+    # Windows shows this picture beside notifications. It is `happy-bot.svg` at 256 pixels.
+    shutil.copy2(DESKTOP / "windows" / "happy-bot.png", output / "share")
     (output / "bin").mkdir()
     for program in ("happy-bot.exe", "happy-bot-daemon.exe"):
         shutil.copy2(programs / program, output / "bin")

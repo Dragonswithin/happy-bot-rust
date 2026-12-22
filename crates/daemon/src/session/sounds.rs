@@ -5,15 +5,18 @@
 //! on Bluetooth headsets, HDMI screens and power-saving codecs alike. When
 //! `pactl` reports the default sink suspended, or cannot tell, the cue is
 //! piped to the player with `LEAD_IN` of silence in front; an awake sink plays
-//! the file as is.
+//! the file as is. Windows tells nothing about its output, so a cue always has
+//! the silence there, and the system plays it itself.
 //!
 //! `AUDIO` serializes cues and previews with voice recording: the listener
 //! holds it while it records (`speech::listen`), so `/sound/play` stays quiet
 //! and a preview reports busy meanwhile.
+#[cfg(target_os = "linux")]
+use super::process;
 use super::{
     Session,
     api::{self, Fault, Input, Result},
-    platform, process,
+    platform,
 };
 use happy_bot_core::schema::Ui;
 use std::path::PathBuf;
@@ -53,6 +56,7 @@ fn asset(theme: &str, event: &str) -> Option<PathBuf> {
 /// Silence put before a cue while the output wakes, in milliseconds.
 const LEAD_IN: u32 = 500;
 /// Whether the default output is asleep; unknown counts as asleep.
+#[cfg(target_os = "linux")]
 async fn asleep() -> bool {
     let (Ok(name), Ok(sinks)) = (
         process::text("pactl", &["get-default-sink"]).await,
@@ -89,9 +93,23 @@ fn lead_in(wav: &[u8], ms: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 async fn play(theme: &str, event: &str) -> bool {
-    let Some(path) = asset(theme, event) else {
-        return false;
-    };
+    match asset(theme, event) {
+        Some(path) => start(path).await,
+        None => false,
+    }
+}
+#[cfg(windows)]
+async fn start(path: PathBuf) -> bool {
+    tokio::task::spawn_blocking(move || {
+        let wave = std::fs::read(path).ok();
+        wave.and_then(|wave| lead_in(&wave, LEAD_IN))
+            .is_some_and(|wave| happy_bot_platform::sound::play(&wave))
+    })
+    .await
+    .unwrap_or(false)
+}
+#[cfg(target_os = "linux")]
+async fn start(path: PathBuf) -> bool {
     let padded = match asleep().await {
         true => std::fs::read(&path).ok().and_then(|w| lead_in(&w, LEAD_IN)),
         false => None,
@@ -151,7 +169,11 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
         if !play(theme, &event).await {
             return Err(Fault::new(
                 "audio_unavailable",
-                "Could not play this sound. Check the audio output and that pw-play, paplay or aplay is available.",
+                if cfg!(windows) {
+                    "Could not play this sound. Check the audio output."
+                } else {
+                    "Could not play this sound. Check the audio output and that pw-play, paplay or aplay is available."
+                },
             ));
         }
     } else if let Some(theme) = choice(&s.settings().value.ui, &event).map(str::to_owned)

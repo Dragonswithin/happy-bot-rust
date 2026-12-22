@@ -43,6 +43,9 @@ isolation. Linux tests must give the same results after every move.
 | Application list for the assistant (`applications`) | desktop entries | the list behind the Start menu, started by ID |
 | Trash | `gio` and the freedesktop trash | Recycle Bin (`recycle`) |
 | Origin of a download | extended attributes of the browser | the mark Windows keeps on the file (`origin`) |
+| Notifications | `notify-send` | Windows notifications under the name "Happy Bot" (`notice`) |
+| Sounds | `pw-play`, `paplay` or `aplay` | `PlaySoundW` (`sound`) |
+| Starting routines | systemd units, UPower, BlueZ | the daemon itself (`routines/keeper.rs`), with `surroundings` telling what is connected |
 | Space and folder sizes | `df` and `du` | the drive's own numbers and a walk through the folder (`usage`) |
 
 Happy Bot stores everything for a user in `%LOCALAPPDATA%\Happy Bot` (`Settings`, `Data`, `Session`), so that one
@@ -99,6 +102,17 @@ the few tool descriptions that name something of Linux. Nothing else in the cata
 `crates/daemon/tests/session/tools.rs` lets a scripted model use the tools through the running daemon and then looks at
 the disk. Both systems run it. The Recycle Bin has a scenario of its own on Windows.
 
+### Reminders and routines
+
+Reminders wait in the daemon on both systems. Windows shows them until the user closes them. If the user turned
+notifications off, setting a reminder says so, and one that is due waits until they are on again.
+
+Routines use the same schedules as on Linux. The daemon starts them, because the Task Scheduler cannot express every
+schedule, shows a console window and keeps its entries after an uninstall. It runs from sign-in on when the app starts
+at login; the setup check says when that is off. A time missed while the computer was off counts once at the next
+start. A folder counts when it has been quiet for five seconds, and what a routine changes in its own folder does not
+start it again. Bluetooth devices that only speak Low Energy are not noticed.
+
 ### App window
 
 The app is the portable Qt Quick build that Linux desktops without Plasma use. `desktop/stage-portable.py --windows`
@@ -113,7 +127,7 @@ adds the parts from `desktop/windows`, and `desktop/bridge` holds the little nat
 
 `desktop/windows/package.py` puts programs, app, Qt and icons into one folder on Windows. It pins every download by
 its checksum. `tests/windows/app.py` then uses that folder as a person would: it presses the shortcut, types, and
-checks windows, clipboard, appearance, scale and login entry. Both run in the native GitHub job, which keeps pictures
+checks windows, clipboard, appearance, scale, login entry, routines and notifications. Both run in the native GitHub job, which keeps pictures
 of the screen for a week.
 
 A look on Linux is possible with Qt's MinGW build under Wine. Wine ignores the `QT_` variables of its caller unless
