@@ -52,7 +52,10 @@ impl Drop for Owned {
 
 /// A started program with all of its children. Dropping it ends them at once.
 #[derive(Debug)]
-pub struct Tree(Owned);
+pub struct Tree {
+    job: Owned,
+    released: bool,
+}
 impl Tree {
     /// Own the program with this process ID, which `prepare` made ready, and
     /// let it run. On an error the program has been ended without running.
@@ -66,9 +69,12 @@ impl Tree {
                 pid,
             )?);
             let start = || -> io::Result<Self> {
-                let tree = Self(Owned(CreateJobObjectW(None, None)?));
+                let tree = Self {
+                    job: Owned(CreateJobObjectW(None, None)?),
+                    released: false,
+                };
                 tree.limit(true)?;
-                AssignProcessToJobObject(tree.0.0, process.0)?;
+                AssignProcessToJobObject(tree.job.0, process.0)?;
                 resume(pid)?;
                 Ok(tree)
             };
@@ -85,7 +91,7 @@ impl Tree {
         // SAFETY: `info` is the structure this information class expects.
         unsafe {
             SetInformationJobObject(
-                self.0.0,
+                self.job.0,
                 JobObjectExtendedLimitInformation,
                 (&raw const info).cast(),
                 size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
@@ -100,11 +106,20 @@ impl Tree {
     }
     pub fn kill(&self) {
         // SAFETY: the job handle is open.
-        let _ = unsafe { TerminateJobObject(self.0.0, 1) };
+        let _ = unsafe { TerminateJobObject(self.job.0, 1) };
     }
     /// The program ended by itself. Leave alone what it started on purpose.
-    pub fn release(self) {
-        let _ = self.limit(false);
+    pub fn release(mut self) {
+        self.released = self.limit(false).is_ok();
+    }
+}
+impl Drop for Tree {
+    fn drop(&mut self) {
+        // Closing the handle would end the programs too, but with the exit
+        // code of a success.
+        if !self.released {
+            self.kill();
+        }
     }
 }
 

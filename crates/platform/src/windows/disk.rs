@@ -43,6 +43,8 @@ pub struct Facts {
     pub file: u128,
     /// More than one name means another path reaches the same content.
     pub links: u64,
+    /// This user owns it, or the administrators do: Windows names their group
+    /// as the owner of whatever a program with administrator rights creates.
     pub mine: bool,
     /// Nobody else can read or change it, apart from the administrators.
     pub private: bool,
@@ -132,7 +134,8 @@ pub fn facts(file: &File) -> io::Result<Facts> {
             volume: id.VolumeSerialNumber,
             file: u128::from_le_bytes(id.FileId.Identifier),
             links: standard.NumberOfLinks.into(),
-            mine: EqualSid(owner, me).is_ok(),
+            mine: EqualSid(owner, me).is_ok()
+                || IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool(),
             private,
             guarded,
         })

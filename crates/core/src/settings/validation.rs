@@ -393,7 +393,7 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
         )?;
         r.watch_folder = path(&r.watch_folder, home, false);
         valid(
-            r.watch_folder.is_empty() || r.watch_folder.starts_with('/'),
+            r.watch_folder.is_empty() || Path::new(&r.watch_folder).is_absolute(),
             format!("routine '{name}': 'watch_folder' must be empty or an absolute path"),
         )?;
         valid(
@@ -441,7 +441,7 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
         *v = v.trim_end_matches('/').into();
     }
     valid(
-        s.photos.library_folder.is_empty() || s.photos.library_folder.starts_with('/'),
+        s.photos.library_folder.is_empty() || Path::new(&s.photos.library_folder).is_absolute(),
         "photos.library_folder must be an absolute folder",
     )?;
     for (key, price) in [
@@ -473,7 +473,7 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
     }
     let p = &mut s.photos;
     valid(
-        p.folders.len() <= 20 && p.folders.iter().all(|f| f.starts_with('/')),
+        p.folders.len() <= 20 && p.folders.iter().all(|f| Path::new(f).is_absolute()),
         "photos.folders must be a list of at most 20 absolute folders",
     )?;
     for f in &mut p.folders {
@@ -565,7 +565,7 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
         "pim.dav.url must be a web address",
     )?;
     valid(
-        d.certificate.is_empty() || d.certificate.starts_with('/'),
+        d.certificate.is_empty() || Path::new(&d.certificate).is_absolute(),
         "pim.dav.certificate must be an absolute file path",
     )?;
     valid(
@@ -616,7 +616,7 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
     valid(
         idx.folders
             .iter()
-            .all(|p| p.starts_with('/') && !p.contains('\0'))
+            .all(|p| Path::new(p).is_absolute() && !p.contains('\0'))
             && (idx.model.is_empty() && idx.folders.is_empty()
                 || c.index_models.contains(&idx.model) && !idx.folders.is_empty()),
         "Choose document folders and a supported file search model.",

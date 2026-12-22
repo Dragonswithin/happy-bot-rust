@@ -167,7 +167,7 @@ impl Config {
             library.auto_update = false
         }
         valid(
-            library.folders.iter().all(|p| p.starts_with('/')),
+            library.folders.iter().all(|p| Path::new(p).is_absolute()),
             "'library.folders' must be absolute paths",
         )?;
         valid(
