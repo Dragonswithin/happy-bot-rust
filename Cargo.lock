@@ -637,6 +637,7 @@ dependencies = [
  "roxmltree",
  "rusqlite",
  "rustix",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2",

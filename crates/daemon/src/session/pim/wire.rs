@@ -7,7 +7,8 @@
 //! never crosses the network in plain text. Certificates are checked against
 //! the system trust bundle (`SSL_CERT_FILE`, then the Debian/Arch, Fedora and
 //! openSUSE locations) with rustls on the AWS-LC provider already used by the
-//! HTTP clients; the server name must match the configured host.
+//! HTTP clients; the server name must match the configured host. Windows has no
+//! such bundle: it judges the certificates itself, as it does for the HTTP clients.
 //!
 //! `upgrade` refuses when the server sent anything after its STARTTLS reply
 //! and before the handshake, which would otherwise let an attacker inject
@@ -29,16 +30,19 @@ use tokio::{
     net::TcpStream,
     time::timeout,
 };
+#[cfg(any(target_os = "linux", test))]
+use tokio_rustls::rustls::{
+    RootCertStore,
+    pki_types::{CertificateDer, pem::PemObject},
+};
 use tokio_rustls::{
     TlsConnector,
-    rustls::{
-        ClientConfig, RootCertStore,
-        pki_types::{CertificateDer, ServerName, pem::PemObject},
-    },
+    rustls::{ClientConfig, ConfigBuilder, WantsVerifier, pki_types::ServerName},
 };
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_LINE: usize = 1024 * 1024;
+#[cfg(target_os = "linux")]
 const BUNDLES: [&str; 4] = [
     "/etc/ssl/certs/ca-certificates.crt",
     "/etc/pki/tls/certs/ca-bundle.crt",
@@ -51,6 +55,7 @@ trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
 /// The system's trusted roots, read once.
+#[cfg(target_os = "linux")]
 fn roots() -> RootCertStore {
     let mut store = RootCertStore::empty();
     let file = std::env::var_os("SSL_CERT_FILE")
@@ -67,18 +72,31 @@ fn roots() -> RootCertStore {
     }
     store
 }
+fn builder() -> ConfigBuilder<ClientConfig, WantsVerifier> {
+    ClientConfig::builder_with_provider(Arc::new(
+        tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("AWS-LC supports the default TLS versions")
+}
+#[cfg(any(target_os = "linux", test))]
 fn config(roots: RootCertStore) -> Arc<ClientConfig> {
     Arc::new(
-        ClientConfig::builder_with_provider(Arc::new(
-            tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .expect("AWS-LC supports the default TLS versions")
-        .with_root_certificates(roots)
-        .with_no_client_auth(),
+        builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
     )
 }
+#[cfg(target_os = "linux")]
 static SYSTEM: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| config(roots()));
+#[cfg(windows)]
+static SYSTEM: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
+    use rustls_platform_verifier::BuilderVerifierExt;
+    let judged = builder()
+        .with_platform_verifier()
+        .expect("Windows can judge certificates");
+    Arc::new(judged.with_no_client_auth())
+});
 
 fn plaintext_allowed(host: &str) -> bool {
     std::env::var("HAPPY_BOT_MAIL_PLAINTEXT_LOOPBACK").as_deref() == Ok("1")
@@ -301,20 +319,26 @@ mod tests {
         let port = listener.local_addr().unwrap().port().into();
         let acceptor = server();
         tokio::spawn(async move {
-            let (tcp, _) = listener.accept().await.unwrap();
-            let _ = acceptor.accept(tcp).await;
+            for _ in 0..2 {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let _ = acceptor.accept(tcp).await;
+            }
         });
-        let empty = config(RootCertStore::empty());
-        let refused = Wire::connect_with("localhost", port, "ssl", empty).await;
-        assert!(
-            refused
-                .err()
-                .unwrap()
-                .message
-                .contains("did not prove its identity")
-        );
+        for tls in [config(RootCertStore::empty()), SYSTEM.clone()] {
+            let refused = Wire::connect_with("localhost", port, "ssl", tls).await;
+            let why = refused.err().unwrap().message;
+            assert!(why.contains("did not prove its identity"), "{why}");
+        }
         let plain = Wire::connect_with("localhost", port, "none", trusting()).await;
         assert_eq!(plain.err().unwrap().code, "invalid");
+    }
+
+    /// Needs the internet, so it runs only when asked for. Nobody signs in.
+    #[tokio::test]
+    #[ignore = "needs the internet"]
+    async fn a_public_mail_server_is_trusted() {
+        let mut wire = Wire::connect("imap.gmail.com", 993, "ssl").await.unwrap();
+        assert!(wire.line().await.unwrap().starts_with("* OK"));
     }
 
     #[tokio::test]

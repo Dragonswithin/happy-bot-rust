@@ -7,6 +7,7 @@ use super::{
     platform, process, search, store,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use happy_bot_core::paths::is_local;
 use happy_bot_platform::disk;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -16,7 +17,7 @@ fn failure(text: &str) -> Fault {
 }
 pub(super) fn checked_path(raw: &str) -> Result<PathBuf> {
     let src = Path::new(raw);
-    if !src.is_absolute() || raw.chars().any(char::is_control) {
+    if !is_local(src) {
         return Err(failure("Choose a local file or folder."));
     }
     let file = disk::canonicalize(src)

@@ -99,8 +99,21 @@ the few tool descriptions that name something of Linux. Nothing else in the cata
 - **Without other programs.** `differences.rs` compares texts and `scan.rs` searches a project, where Linux runs `diff`
   and `rg`. `scan.rs` does not read `.gitignore`; it leaves out hidden folders and the usual build folders.
 
+Files that a program reads for Linux cannot be read yet: PDF pages (`pdftotext`) and text on pictures (`tesseract`).
+Attaching a PDF says so, and a mail lists such a file without its text.
+
 `crates/daemon/tests/session/tools.rs` lets a scripted model use the tools through the running daemon and then looks at
 the disk. Both systems run it. The Recycle Bin has a scenario of its own on Windows.
+
+### Mail, calendars, documents and tool servers
+
+These are the same code on both systems. Windows judges the certificates of mail servers itself, as it does for web
+addresses. Tool servers work at a web address; one that is a program of this computer waits for the protection of
+step 8. Happy Bot's own calendar server, Home Assistant and photo server need Linux containers or services, so Windows
+connects to existing ones only.
+
+`crates/daemon/tests/session/services.rs` runs them on both systems against small servers in the test: a calendar with
+contacts, a mailbox, a tool server, documents, attachments, lists and notes.
 
 ### Reminders and routines
 

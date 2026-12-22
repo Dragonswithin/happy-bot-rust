@@ -5,63 +5,9 @@
 //! disk itself. Linux and Windows run the same steps. Only the Recycle Bin and
 //! the rules about Windows paths have tests of their own; the Linux trash is in
 //! `contract/file_tools.rs`.
-use super::harness::{Daemon, Model, Used, home};
-use serde_json::{Value, json};
-use std::{fs, path::PathBuf};
-
-struct Desk {
-    daemon: Daemon,
-    model: Model,
-    docs: PathBuf,
-}
-impl Desk {
-    fn new() -> Self {
-        let (model, config) = Model::new();
-        let root = home();
-        // The long form of the name, which the answers use on Windows.
-        let docs = happy_bot_platform::disk::canonicalize(root.path())
-            .unwrap()
-            .join("Documents");
-        fs::create_dir(&docs).unwrap();
-        Self {
-            daemon: Daemon::start(root, &config),
-            model,
-            docs,
-        }
-    }
-    /// Use a tool that nobody has to be asked about.
-    fn quiet(&self, name: &str, args: Value) -> String {
-        let used = self.daemon.tool(&self.model, name, &args, "deny");
-        assert!(used.ok, "{name} {used:?}");
-        assert_eq!(used.asked, "", "{name} asked");
-        used.text
-    }
-    /// Use a tool after a person allowed it.
-    fn allowed(&self, name: &str, args: Value) -> String {
-        let used = self.daemon.tool(&self.model, name, &args, "allow");
-        assert!(used.ok && !used.asked.is_empty(), "{name} {used:?}");
-        used.text
-    }
-    fn refused(&self, name: &str, args: Value) -> String {
-        let used: Used = self.daemon.tool(&self.model, name, &args, "allow");
-        assert!(!used.ok, "{name} {used:?}");
-        used.text
-    }
-    /// Undo the latest change. Only what removes something is asked about.
-    fn undo(&self) {
-        let used = self
-            .daemon
-            .tool(&self.model, "undo_change", &json!({}), "allow");
-        assert!(used.ok, "{used:?}");
-    }
-    fn at(&self, name: &str) -> PathBuf {
-        name.split('/')
-            .fold(self.docs.clone(), |path, part| path.join(part))
-    }
-    fn read(&self, name: &str) -> String {
-        fs::read_to_string(self.at(name)).unwrap()
-    }
-}
+use super::harness::Desk;
+use serde_json::json;
+use std::fs;
 
 #[test]
 fn text_is_written_edited_and_undone() {
@@ -245,6 +191,9 @@ fn paths_with_a_meaning_to_windows_are_refused() {
         );
         d.refused("open_location", json!({"location":path}));
         d.refused("open_folder", json!({"path":path}));
+        let attached = json!({"paths":[path]});
+        let (status, _) = d.daemon.send("POST", "/attachments/preview", &attached);
+        assert_ne!(status, 200, "{path}");
     }
     assert!(start.elapsed().as_secs() < 30, "a server was asked");
     assert_eq!(fs::read_dir(&d.docs).unwrap().count(), 1);

@@ -179,6 +179,7 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - The daemon persists alarms and reminders with chrono's serde support. notify-send delivers alerts. The bundled KDE sounds use pw-play, paplay or aplay in order, sharing an audio lock with recording.
 - zip with deflate also writes the Office Open XML files the office tools make; flate2 compresses Immich database backups; rusqlite keeps the own photo index; roxmltree also reads mail autoconfig documents.
 - tokio-rustls (approved 18 December 2026, already locked through reqwest) encrypts IMAP and SMTP with implicit TLS or STARTTLS on the same AWS-LC provider. Certificates come from the system trust bundle, parsed with rustls' bundled PEM reader, and must name the configured host.
+- rustls-platform-verifier (Windows only, already locked through reqwest) lets Windows judge the certificates of mail servers, because it has no trust bundle to read. The HTTP clients use it on both systems.
 - roxmltree parses bounded CalDAV and CardDAV XML responses with document types disabled. Accounts use the existing HTTPS client. Server-provided links and redirects must remain on the configured origin.
 - chrono formats local request times, calendar dates and usage periods. sha2 checks attachment and settings snapshots for changes before use.
 - axum routes authenticated loopback requests and supports streaming response bodies.

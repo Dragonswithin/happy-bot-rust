@@ -3,7 +3,8 @@
 //! `Daemon` starts the real program below a temporary home, talks to it as the
 //! app does, and ends it when dropped. `Model` is a small server that answers
 //! the requests of the daemon with what a test says. `Daemon::tool` lets this
-//! model use one tool and reports what happened. Linux and Windows share all of it.
+//! model use one tool and reports what happened. `Desk` joins both with a folder
+//! of documents. Linux and Windows share all of it.
 use happy_bot_platform::disk;
 use serde_json::{Value, json};
 use std::{
@@ -45,6 +46,8 @@ pub(super) fn daemon(root: &Path) -> Command {
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_RUNTIME_DIR", root.join("runtime"))
         .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/happy-bot-test/none")
+        // The mail servers of the tests are on this computer and speak plain text.
+        .env("HAPPY_BOT_MAIL_PLAINTEXT_LOOPBACK", "1")
         .env_remove("WAYLAND_DISPLAY");
     // No program of this computer may answer, least of all one that opens files.
     #[cfg(unix)]
@@ -119,7 +122,11 @@ impl Daemon {
     }
     /// Send a message to the assistant. The events of the answer arrive in turn.
     pub(super) fn ask(&self, message: &str) -> mpsc::Receiver<Value> {
-        let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .http_status_as_error(false)
+            .build()
+            .into();
         let request = agent
             .post(format!("http://{}/ask", self.address))
             .header("Authorization", format!("Bearer {}", self.token))
@@ -127,7 +134,11 @@ impl Daemon {
         let body = json!({"message":message}).to_string();
         let (send, events) = mpsc::channel();
         std::thread::spawn(move || {
-            let reply = request.send(body).unwrap();
+            let mut reply = request.send(body).unwrap();
+            let status = reply.status();
+            if status != 200 {
+                panic!("{status} {:?}", reply.body_mut().read_to_string());
+            }
             BufReader::new(reply.into_body().into_reader())
                 .lines()
                 .map_while(Result::ok)
@@ -202,6 +213,66 @@ pub(super) fn home() -> TempDir {
     tempfile::tempdir().unwrap()
 }
 
+/// A daemon, its model and a Documents folder with nothing in it.
+pub(super) struct Desk {
+    pub(super) daemon: Daemon,
+    pub(super) model: Model,
+    pub(super) docs: PathBuf,
+}
+impl Desk {
+    pub(super) fn new() -> Self {
+        Self::with(|_, _| ())
+    }
+    /// `change` completes the settings. It also gets the Documents folder.
+    pub(super) fn with(change: impl FnOnce(&mut Value, &Path)) -> Self {
+        let (model, mut config) = Model::new();
+        let root = home();
+        // The long form of the name, which the answers use on Windows.
+        let docs = happy_bot_platform::disk::canonicalize(root.path())
+            .unwrap()
+            .join("Documents");
+        fs::create_dir(&docs).unwrap();
+        change(&mut config, &docs);
+        Self {
+            daemon: Daemon::start(root, &config),
+            model,
+            docs,
+        }
+    }
+    /// Use a tool that nobody has to be asked about.
+    pub(super) fn quiet(&self, name: &str, args: Value) -> String {
+        let used = self.daemon.tool(&self.model, name, &args, "deny");
+        assert!(used.ok, "{name} {used:?}");
+        assert_eq!(used.asked, "", "{name} asked");
+        used.text
+    }
+    /// Use a tool after a person allowed it.
+    pub(super) fn allowed(&self, name: &str, args: Value) -> String {
+        let used = self.daemon.tool(&self.model, name, &args, "allow");
+        assert!(used.ok && !used.asked.is_empty(), "{name} {used:?}");
+        used.text
+    }
+    pub(super) fn refused(&self, name: &str, args: Value) -> String {
+        let used = self.daemon.tool(&self.model, name, &args, "allow");
+        assert!(!used.ok, "{name} {used:?}");
+        used.text
+    }
+    /// Undo the latest change. Only what removes something is asked about.
+    pub(super) fn undo(&self) {
+        let used = self
+            .daemon
+            .tool(&self.model, "undo_change", &json!({}), "allow");
+        assert!(used.ok, "{used:?}");
+    }
+    pub(super) fn at(&self, name: &str) -> PathBuf {
+        name.split('/')
+            .fold(self.docs.clone(), |path, part| path.join(part))
+    }
+    pub(super) fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.at(name)).unwrap()
+    }
+}
+
 /// What came of one tool.
 #[derive(Debug, Default)]
 pub(super) struct Used {
@@ -242,7 +313,7 @@ impl Model {
                 continue;
             };
             stream.set_nonblocking(false).unwrap();
-            let (head, body) = request(&mut stream);
+            let (head, body) = received(&mut stream);
             // The daemon first asks whether the service is busy.
             if head.starts_with("GET ") {
                 let none =
@@ -258,11 +329,12 @@ impl Model {
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {row}\r\n\r\ndata: [DONE]\r\n\r\n"
             )
             .unwrap();
-            return body;
+            return serde_json::from_slice(&body).unwrap();
         }
     }
 }
-fn request(stream: &mut TcpStream) -> (String, Value) {
+/// The head and the body of one HTTP request.
+pub(super) fn received(stream: &mut TcpStream) -> (String, Vec<u8>) {
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
@@ -281,5 +353,5 @@ fn request(stream: &mut TcpStream) -> (String, Value) {
     }
     let mut body = vec![0; size];
     reader.read_exact(&mut body).unwrap();
-    (head, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    (head, body)
 }

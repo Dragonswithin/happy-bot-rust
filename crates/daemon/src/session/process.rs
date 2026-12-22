@@ -1,9 +1,8 @@
 //! Run desktop utilities without a shell. Drain both pipes concurrently, bound
 //! output and end the whole process tree on cancellation, timeout or overflow.
-use super::{
-    api::{Fault, Result},
-    platform::files,
-};
+use super::api::{Fault, Result};
+#[cfg(target_os = "linux")]
+use super::platform::files;
 use happy_bot_platform::process::{Tree, prepare};
 use std::{ffi::OsStr, io, process::Stdio, time::Duration};
 use tokio::{
@@ -11,6 +10,13 @@ use tokio::{
     process::{Child, Command},
 };
 
+/// A program of the desktop, by name. Windows has none of those that Happy Bot
+/// uses, and nothing there may run without its protection (docs/WINDOWS.md).
+#[cfg(windows)]
+pub(super) fn command(_: &str) -> Result<Command> {
+    super::absent::later()
+}
+#[cfg(target_os = "linux")]
 pub(super) fn command(name: &str) -> Result<Command> {
     let binary = files::program(name).ok_or_else(|| {
         Fault::new(

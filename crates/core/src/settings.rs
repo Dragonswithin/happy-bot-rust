@@ -146,7 +146,7 @@ impl Config {
                 format!("unknown folder '{name}'"),
             )?;
             valid(
-                v.starts_with(['/', '~']),
+                validation::rooted(v),
                 format!("'folders': {name} must be an absolute path or start with ~"),
             )?;
             *v = validation::path(v, home, false);

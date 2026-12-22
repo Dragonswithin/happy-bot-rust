@@ -217,7 +217,7 @@ pub(super) fn registry(
                 || software::NAMES.contains(&n)
                 || updates::NAMES.contains(&n)
                 || phone::NAMES.contains(&n)
-                || n == "browser_bookmarks" => {}
+                || n == "browser_bookmarks" && cfg!(target_os = "linux") => {}
             // Public services stay out of the request while Local Only is on.
             n if (places::NAMES.contains(&n) || n == "read_web_page") && !c.agent.local_only => {}
             n if desktop::offered(n) => (),

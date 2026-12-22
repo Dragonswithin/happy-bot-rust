@@ -4,7 +4,8 @@
 //! as the app does and ends it. Linux and Windows run the same scenarios. The
 //! Linux desktop, tools and services are in `contract.rs`. The model is a small
 //! server in the test itself; nothing leaves this computer. `session/harness.rs`
-//! starts both, and `session/tools.rs` holds the scenarios of the file tools.
+//! starts both. `session/tools.rs` holds the scenarios of the file tools, and
+//! `session/services.rs` those of mail, calendars, documents, lists and tool servers.
 use happy_bot_platform::{SessionDir, disk};
 use serde_json::{Value, json};
 use std::{
@@ -17,6 +18,8 @@ use std::{
 
 #[path = "session/harness.rs"]
 mod harness;
+#[path = "session/services.rs"]
+mod services;
 #[path = "session/tools.rs"]
 mod tools;
 use harness::{Daemon, Model, SECRET, daemon, folder, home};

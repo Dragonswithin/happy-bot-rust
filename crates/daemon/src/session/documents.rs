@@ -4,6 +4,7 @@ use super::{
     api::{Fault, Result},
     attachments, platform, store, undo,
 };
+use happy_bot_core::paths::is_local;
 use happy_bot_platform::disk;
 use serde_json::{Value, json};
 use std::{
@@ -26,11 +27,7 @@ fn problem() -> Fault {
     Fault::failed("The document could not be saved. Check the path and its permissions.")
 }
 pub(super) fn destination(raw: &Path) -> Result<PathBuf> {
-    if !raw.is_absolute()
-        || raw.to_str().is_none_or(|s| s.chars().any(char::is_control))
-        || raw.components().any(|v| v == Component::ParentDir)
-        || raw.is_symlink()
-    {
+    if !is_local(raw) || raw.components().any(|v| v == Component::ParentDir) || raw.is_symlink() {
         return Err(Fault::invalid(
             "Choose an absolute document path without links or parent traversal.",
         ));

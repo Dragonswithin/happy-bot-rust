@@ -10,7 +10,7 @@ use crate::session::{
     api::{Fault, Result},
     platform,
 };
-use happy_bot_core::schema::SemanticSearch;
+use happy_bot_core::{paths::is_local, schema::SemanticSearch};
 use happy_bot_platform::disk;
 use std::{
     collections::BTreeSet,
@@ -20,16 +20,13 @@ use std::{
 };
 
 fn hidden(path: &Path) -> bool {
-    !path.is_absolute()
+    !is_local(path)
         || path.parent().is_none()
         || platform::files::system_view(path)
         || path.starts_with("/run/user")
         || path
             .components()
             .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
-        || path
-            .to_str()
-            .is_none_or(|v| v.chars().any(char::is_control))
 }
 pub(super) fn folder(path: &str) -> Result<PathBuf> {
     let p = Path::new(path);

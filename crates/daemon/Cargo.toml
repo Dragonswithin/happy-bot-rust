@@ -38,6 +38,9 @@ zip = { version = "8", default-features = false, features = ["deflate-flate2-zli
 tar = { version = "0.4", default-features = false }
 zstd = { version = "0.13", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+rustls-platform-verifier = "0.7"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.31", features = ["signal", "fs", "user", "poll"] }
 rustix = { version = "1", features = ["param","process","fs"] }
