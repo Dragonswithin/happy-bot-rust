@@ -328,3 +328,19 @@ fn a_folder_holds_what_the_disk_says() {
         ));
     }
 }
+
+/// A script that reads the output of `happy-bot start` must not wait for the daemon.
+#[test]
+fn an_independent_program_does_not_keep_the_output_open() {
+    let (_dir, path) = place();
+    let mut launcher = role("launcher", &path);
+    launcher.stdout(Stdio::piped());
+    let (send, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let launcher = launcher.spawn().unwrap();
+        send.send(launcher.wait_with_output().unwrap().status.success())
+    });
+    let ended = ended.recv_timeout(Duration::from_secs(20));
+    assert_eq!(ended, Ok(true), "the output stayed open");
+    wait_for_beat(&path);
+}
