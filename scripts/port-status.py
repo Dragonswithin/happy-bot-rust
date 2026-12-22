@@ -11,7 +11,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DAEMON = ROOT / "crates/daemon/src/linux"
+DAEMON = ROOT / "crates/daemon/src/session"
 DOC = (ROOT / "docs/PORTING-INVENTORY.md").read_text()
 # Tools this rewrite added; the original never had them.
 ADDED = {"app_commands", "run_app_command"}

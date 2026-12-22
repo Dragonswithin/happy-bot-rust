@@ -1240,7 +1240,7 @@ mod mail;
 mod office;
 #[path = "contract/phone_tools.rs"]
 mod phone_tools;
-#[path = "../src/linux/photos/samples.rs"]
+#[path = "../src/session/photos/samples.rs"]
 mod photo_samples;
 #[path = "contract/photos.rs"]
 mod photos;
@@ -1270,7 +1270,7 @@ mod system_tools;
 mod turns;
 #[path = "contract/wallpapers.rs"]
 mod wallpapers;
-#[path = "../src/linux/library/fixture.rs"]
+#[path = "../src/session/library/fixture.rs"]
 mod zim_fixture;
 
 #[test]

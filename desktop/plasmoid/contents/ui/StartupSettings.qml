@@ -13,7 +13,7 @@ import QtQuick.Layouts
  * Happy Bot app (tray icon and floating Happy Bot) starts at login.
  *
  * The daemon owns the login entry (`GET`/`POST /app` with `autostart`,
- * crates/daemon/src/linux/desktop.rs), so this section only reads its state
+ * crates/daemon/src/session/desktop.rs), so this section only reads its state
  * and asks for a change. It reads again every two seconds while shown, so a
  * change made elsewhere, such as an install or the System Settings Autostart
  * page, appears here; a refused change is undone by the next read.

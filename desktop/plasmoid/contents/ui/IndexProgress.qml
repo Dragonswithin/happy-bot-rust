@@ -10,7 +10,7 @@ import org.kde.kirigami as Kirigami
 /**
  * How the document index is doing, under Search my documents
  * (MeaningSearch.qml), from its status (`GET /search/meaning/setup`, kept
- * fresh by the owner while indexing; crates/daemon/src/linux/meaning.rs
+ * fresh by the owner while indexing; crates/daemon/src/session/meaning.rs
  * `Index`):
  *
  * - While indexing: a progress bar and "N of M documents" once the documents

@@ -71,10 +71,10 @@ cancellation, error shapes and side effects before marking a route complete. Rus
 | Streaming | 1 | — | `/ask` |
 
 The original search preview handled `GET /health`, `GET /settings`, `GET /search`, `GET /quick`, `GET /quick/recent`,
-`POST /open` and `POST /quick/activate`. Compare the [read handlers](../crates/daemon/src/linux.rs)
-and [action handlers](../crates/daemon/src/linux/actions.rs) before depending on a reference field.
+`POST /open` and `POST /quick/activate`. Compare the [read handlers](../crates/daemon/src/session.rs)
+and [action handlers](../crates/daemon/src/session/actions.rs) before depending on a reference field.
 The assistant checkpoints also support app, icon and conversation polling. Inspect
-[the extended dispatch table](../crates/daemon/src/linux/api.rs) for the current routes.
+[the extended dispatch table](../crates/daemon/src/session/api.rs) for the current routes.
 
 ## Command line
 

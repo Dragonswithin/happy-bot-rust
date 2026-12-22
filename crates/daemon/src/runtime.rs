@@ -1,6 +1,6 @@
 //! Own the session directory lock and atomically publish two private files.
 //! All operations stay relative to the opened directory even if it moves.
-use super::linux::Result;
+use super::session::Result;
 use happy_bot_platform as platform;
 use nix::{
     fcntl::{OFlag, openat, renameat},

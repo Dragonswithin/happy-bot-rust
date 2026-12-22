@@ -3,7 +3,7 @@
 //! `eval.rs`.
 //!
 //! Units written by Happy Bot KDE (and routine units written by the Rust daemon,
-//! `crates/daemon/src/linux/routines.rs`) call these with fixed arguments, so
+//! `crates/daemon/src/session/routines.rs`) call these with fixed arguments, so
 //! the argument forms and exit codes follow the reference CLI. They run without
 //! a terminal. Notifications go through `notify-send`. The alarm or reminder
 //! cue, the task list and the routine settings come from the logged-in daemon

@@ -42,7 +42,7 @@ A planned feature has an owning stage in the roadmap. Its absence alone is not a
 
 | Component | Observed behavior | Limit of the evidence |
 |---|---|---|
-| [Daemon](../crates/daemon/src/linux.rs) | Requires `--foreground`. Binds IPv4 loopback, checks host, origin and bearer credentials, returns JSON with cache and length headers, handles SIGINT and SIGTERM. | Only authenticated `GET /health` and `GET /settings` dispatch. The stream/control exercise is compiled for tests only. |
+| [Daemon](../crates/daemon/src/session.rs) | Requires `--foreground`. Binds IPv4 loopback, checks host, origin and bearer credentials, returns JSON with cache and length headers, handles SIGINT and SIGTERM. | Only authenticated `GET /health` and `GET /settings` dispatch. The stream/control exercise is compiled for tests only. |
 | [Discovery](../crates/daemon/src/runtime.rs) | Locks an owned directory, publishes private token and state files, checks prior owners and preserves replaced files on exit. | Uses Linux `/proc` and a UID-derived default port. Ambiguous prior state deliberately stops startup. |
 | [Core settings](../crates/core/src/settings.rs) | Reads v1/v2 JSON once, applies defaults and legacy conversion, ranks model aliases, keeps arbitrary role arguments and masks recognized secrets. | No reload or writer. Editing a copied file while the process ran left the original snapshot active through the next read. See R1–R8. |
 | [Linux discovery](../crates/platform/src/linux.rs) | Reports identity, configured UI, folders, terminal candidates, broker metadata and per-model spending flags. | Presence of a role, binary or broker path does not establish that a service works or an action is allowed. |
@@ -150,7 +150,7 @@ and hold the writer open without sending data. Settings still returned successfu
 the process and state file remained for the 1.5-second observation window. Closing the writer
 released the health request and the daemon exited cleanly. This also happened with no models.
 
-[daemon/linux.rs:77–101, 138–168](../crates/daemon/src/linux.rs) schedules blocking discovery
+[daemon/session.rs:77–101, 138–168](../crates/daemon/src/session.rs) schedules blocking discovery
 and waits for the server to drain. [platform/linux.rs:133](../crates/platform/src/linux.rs)
 unconditionally reads the ledger. [contract.rs:472](../crates/daemon/tests/contract.rs) tests
 another request during a stall, then releases the read before teardown. Config and folder reads

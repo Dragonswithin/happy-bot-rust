@@ -5,12 +5,12 @@
 //! and returns failure to the caller. Windows currently reports its unsupported session
 //! backend without opening any listener or creating discovery files.
 #[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
 mod runtime;
 #[cfg(target_os = "linux")]
+mod session;
+#[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
-    match linux::run() {
+    match session::run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("happy-bot-daemon: {e}");
