@@ -141,6 +141,20 @@ the result. No secrets appear in responses, errors, logs or exports.
 - [ ] Add clipboard, selection, notifications, audio, media, power, screens, network, Bluetooth,
   autostart and hardware readback. Add window and workspace control, browser actions, AT-SPI,
   permissioned capture and input. Test password privacy, stale window references and loss of focus.
+- [x] Make installed applications usable by the assistant the way the Craft suite is.
+  Applications whose own command line serves tools (`<app>-cli mcp`) are found from the
+  application menu, added together from Settings, and keep their document open between steps.
+  Other applications get the same two steps, list the commands and run one by name, from
+  their menus and the actions KDE and GTK applications publish. Neither moves the pointer,
+  opens a menu or takes focus. See
+  [the owners](ARCHITECTURE.md#applications-as-tools).
+- [ ] Extend that to what it does not reach yet:
+  - Work in the Craft window the user already has open. Today a step edits the file in a
+    separate session, because the switch that shares a window belongs to ArtCraft Launcher.
+  - Give a model with vision the pictures an application returns, such as a rendered slide.
+  - Applications that publish neither menus nor actions: most Electron and some GNOME ones.
+    They still need `ui_snapshot` and the keyboard.
+  - Check a Flatpak application's tool server on a real installation.
 - [ ] Keep Plasma panel operations, KWin scripts, KDE Connect and other desktop-specific behavior
   behind capability checks. Provide an equivalent where the desktop supports it and a clear
   explanation elsewhere. Never claim success from a helper's exit code alone.

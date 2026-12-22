@@ -99,6 +99,18 @@ Give the shortcut an independent window lifetime. When its surface closes, wait 
 
 For the native UI acceptance test, disconnect the only display, wait several seconds, reconnect it and repeat. Also unplug one display with another connected. In both docked and free-floating modes, verify that exactly one shortcut returns, responds to a click and survives closing the chat. The app and daemon must keep their original process IDs. Use `tests/plasma/ui/tst_FloatingDock.qml` as the reference for the hidden host case.
 
+## Applications as tools
+
+The assistant can operate an installed application in two ways. Both appear to a model as listing what the application can do and running one of those things, and both use the ordinary approval rules.
+
+**Applications with their own tool server.** `app_servers` recognizes a stdio server whose command is `<program>-cli … mcp` (or its Flatpak form) and whose program has an application menu entry. It is decided from the command each time and never stored, so existing settings and older releases keep working. `app_servers::find` offers such applications to `/tools/scan`, `/tools/discover` and `/tools/import`, after asking each command line only for `--help` in a read-only sandbox without network.
+
+- `app_servers::session` keeps one process for each server while it is in use, for up to 30 idle minutes. An application holds its document in memory, so one process for each call would lose it. Calls to one application run one at a time. If the process ends, the next reply says that unsaved work is gone.
+- `tools::sandbox::application` gives it the user's files and session, as when the user opens it, without Linux capabilities, other environment variables or Happy Bot's private stores. Local Only removes the network. An application that can confine its file access is confined to the home folder.
+- A call that names an existing file, absolute or relative to the home folder, needs approval, because it could replace that file. Every other stdio server still runs once per call in the read-only search sandbox (`search::stdio`).
+
+**Every other application.** `app_commands` and `run_app_command` (`tools::app_commands`) merge the window's menus, read while closed from the accessibility tree (`atspi::menu_commands`), with the actions KDE and GTK applications publish on the session bus (`app_bus`). `app_bus` asks only connections the application already owns, so it never starts a service. Names are resolved again when a command runs, and an ambiguous or unavailable one is refused. Destructive labels need approval by the same words as a button press. The bus does not say which window an action belongs to, so window actions are left out when an application has several windows.
+
 ## Parity evidence
 
 The first row has development evidence. The other rows describe future Rust integration scenarios for the owning phase. Use a controlled provider and seeded tool fixtures for deterministic checks. Repeat the real action in an isolated installed desktop for release acceptance.

@@ -23,12 +23,14 @@ An unverified operation may still be offered in the UI.
 | Mail, calendar and contacts | Configured accounts, reply drafts and confirmations, DAV events and address books | Local mail and DAV fixtures, recipient selection, cancelled events and account removal | Earlier calendar reads | No real mail sent. An unconfigured calendar offers setup |
 | Voice | Dictation, read aloud, hands-free controls and samples | Synthetic microphone, stalled capture, repeated Stop, player, speech engines and wizard | Speakers, headset microphone, Piper and whisper.cpp on 19 December 2026 | Live Speech Dispatcher and hands-free remain unverified |
 | Tools and optional services | Connected servers, offline library, desktop actions, home and office tools | Local tool servers, permission checks, simulated devices, desktop programs and service failures | Earlier library and office reads | Real device changes, fresh service provisioning, GUI automation and package changes need separate validation |
+| [Applications as tools](ARCHITECTURE.md#applications-as-tools) | Installed applications with their own tool server, found and added from Settings. Menu, KDE and GTK commands of any open application, listed and run by name | A stand-in application that keeps a document between turns, private files, replacement approval, restart. Mock menus and actions. All 13 Craft apps, Kate, KCalc, Konsole, Dolphin and Meld in a private nested desktop | 21 December 2026: the installed daemon started all 13 Craft apps and listed their tools. Three open windows without commands got the fallback answer | A step edits files in a separate session, not in a Craft window that is already open. Pictures an app returns are not shown to the model. Electron and some GNOME applications publish no commands. Flatpak tool servers untested |
 | Distribution | Per-user install, update, rollback, removal, archives and release checks | Collision refusal, active work, failed updates, archive rehearsal and offline optimized tests | Plasma on one Linux desktop | No cross-distribution release certification. Windows compile check only |
 
 ## What the counts measure
 
 - `python3 scripts/port-status.py --brief` finds 179 method and path pairs,
-  29 CLI groups and 214 static tool names. The two remaining fixture names,
+  29 CLI groups and 214 static tool names from the original. This rewrite adds
+  `app_commands` and `run_app_command`. The two remaining fixture names,
   `index__search` and `web__search`, depend on configured servers. The
   [connected-app test](../tests/assistant/connected.py) calls each and checks its destination.
 - The wire and screen comparisons against the Python daemon were retired with
