@@ -15,6 +15,7 @@ use super::{
     confirm, input, ledger, pictures,
     routes::{Call, allowed, not_allowed},
     store::Phone,
+    uploads,
 };
 use axum::{
     body::Body,
@@ -66,13 +67,18 @@ pub(super) async fn ask(session: &Arc<Session>, phone: &Phone, call: &Call) -> R
         });
     }
     // Refuse before the request counts as used: the phone sends it again later.
+    let sums = match call.body.get("uploads") {
+        Some(ids) => uploads::checked(phone, ids)?,
+        None => vec![],
+    };
     session.archive.free(call.arg("conversation_id"))?;
     drop(crate::runtime::hold_update().map_err(|_| super::super::updating())?);
     let id = super::files::random_id()?;
     ledger::add(&phone.id, request, &id)?;
     let body = json!({"message":message,"buttons":true,
         "conversation_id":call.arg("conversation_id"),"model":call.arg("model"),
-        "temporary":call.flag("temporary"),"dry_run":call.flag("dry_run")});
+        "temporary":call.flag("temporary"),"dry_run":call.flag("dry_run"),
+        "uploads":call.body["uploads"],"attachment_digests":sums});
     let running = assistant::start(session.clone(), body, client, request, id);
     drop(order);
     let mut progress = running.progress();
@@ -193,6 +199,10 @@ pub(super) fn approvals(session: &Session, phone: &Phone) -> Vec<Value> {
             event["conversation_id"] = turn.conversation().into();
             event["title"] = turn.title().into();
             event["asked_by"] = turn.client.phone().into();
+            // A grant belongs to whoever asked, so only that phone can give one.
+            if turn.client.key() != phone.id {
+                event["can_remember"] = false.into();
+            }
             let danger = event["risk"] == "danger";
             event["may_answer"] = if danger {
                 phone.permissions.danger

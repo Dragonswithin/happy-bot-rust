@@ -106,7 +106,13 @@ fn fingerprint(root: &Path) -> Result<String> {
     Ok(store::hex(&hash.finalize()))
 }
 
-pub(super) fn record(kind: &str, summary: &str, mut data: Value, item: &Path) -> Result<()> {
+/// Adds a change of `item` to the journal, with what is needed to check it before undoing.
+pub(in crate::session) fn record(
+    kind: &str,
+    summary: &str,
+    mut data: Value,
+    item: &Path,
+) -> Result<()> {
     data["fingerprint"] = fingerprint(item)?.into();
     undo::record(kind, summary, data)
 }

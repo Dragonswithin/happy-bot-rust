@@ -140,6 +140,37 @@ impl FakePhone {
     pub fn call(&self, method: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
         let (mut stream, _) = self.connect()?;
         send(&mut stream, method, path, body, "close").map_err(|e| e.to_string())?;
+        let (status, _, body) = Self::reply(stream)?;
+        let body = String::from_utf8(body).map_err(|e| e.to_string())?;
+        Ok((
+            status,
+            serde_json::from_str(&body).map_err(|e| format!("{e}: {body}"))?,
+        ))
+    }
+    /// Sends plain bytes, or the first `sent` of them before hanging up.
+    pub fn bytes(&self, method: &str, path: &str, body: &[u8], sent: usize) -> (u16, Value) {
+        let (mut stream, _) = self.connect().unwrap();
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: happybot.link\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        stream.write_all(&body[..sent.min(body.len())]).unwrap();
+        stream.flush().unwrap();
+        if sent < body.len() {
+            return (0, Value::Null);
+        }
+        let (status, _, body) = Self::reply(stream).unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+    /// The status, the headers and the bytes of a call that answers with a file.
+    pub fn file(&self, path: &str, body: &Value) -> (u16, String, Vec<u8>) {
+        let (mut stream, _) = self.connect().unwrap();
+        send(&mut stream, "POST", path, body, "close").unwrap();
+        Self::reply(stream).unwrap()
+    }
+    fn reply(mut stream: Secure) -> Result<(u16, String, Vec<u8>), String> {
         let mut reply = vec![];
         // A closed connection without a TLS goodbye still delivers its bytes.
         if let Err(e) = stream.read_to_end(&mut reply)
@@ -147,12 +178,13 @@ impl FakePhone {
         {
             return Err(e.to_string());
         }
-        let text = String::from_utf8(reply).unwrap();
-        let (head, body) = text.split_once("\r\n\r\n").ok_or("no reply")?;
-        Ok((
-            head.split_whitespace().nth(1).unwrap().parse().unwrap(),
-            serde_json::from_str(body).map_err(|e| format!("{e}: {body}"))?,
-        ))
+        let end = reply
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or("no reply")?;
+        let head = String::from_utf8_lossy(&reply[..end]).to_lowercase();
+        let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+        Ok((status, head, reply[end + 4..].to_vec()))
     }
     pub fn get(&self, path: &str) -> Value {
         let (status, body) = self.call("GET", path, &Value::Null).unwrap();
@@ -286,7 +318,10 @@ pub fn free_port() -> u16 {
 }
 /// An isolated daemon with the folder index and some files to find.
 pub fn phone_daemon(config: Value) -> Daemon {
-    let root = make_root();
+    phone_daemon_in(make_root(), config)
+}
+/// The same on a root that already holds what the test needs.
+pub fn phone_daemon_in(root: TempDir, config: Value) -> Daemon {
     let home = root.path().join("home");
     fs::create_dir_all(home.join("Documents")).unwrap();
     fs::write(home.join("Documents/Harbour plan.pdf"), "fixture").unwrap();

@@ -133,13 +133,18 @@ async fn wait(s: &Session, seen: &str) -> Result {
     }
     view(s).await
 }
-fn folders(value: &Value) -> Result<Vec<String>> {
+/// Checks the folders someone chose. One that is already `kept` stays allowed while its
+/// drive is away, so that the others can still be changed.
+fn folders(value: &Value, kept: &[String]) -> Result<Vec<String>> {
     let list = value
         .as_array()
         .filter(|l| l.len() <= 32)
         .ok_or_else(|| Fault::invalid("Choose up to 32 folders."))?;
     list.iter()
         .map(|item| {
+            if let Some(same) = kept.iter().find(|k| item == k.as_str()) {
+                return Ok(same.clone());
+            }
             let path = super::super::attachments::checked_path(item.as_str().unwrap_or_default())?;
             if !path.is_dir() || path.parent().is_none() {
                 return Err(Fault::invalid("Choose a folder, not the whole computer."));
@@ -230,8 +235,11 @@ pub(in crate::session) async fn route(s: &Session, r: &Input) -> Result {
                 Some(name) => Some(store::clean_name(name.as_str().unwrap_or_default())?),
                 None => None,
             };
-            let read = r.body.get("read_folders").map(folders).transpose()?;
-            let write = r.body.get("write_folders").map(folders).transpose()?;
+            let now = hub.book()?.by_id(r.arg("id"))?.clone();
+            let chosen =
+                |key: &str, kept: &[String]| r.body.get(key).map(|v| folders(v, kept)).transpose();
+            let read = chosen("read_folders", &now.read_folders)?;
+            let write = chosen("write_folders", &now.write_folders)?;
             hub.edit(|book| {
                 let phone = book.by_id(r.arg("id"))?;
                 if let Some(change) = r.body.get("permissions") {

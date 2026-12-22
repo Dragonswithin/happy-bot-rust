@@ -4,20 +4,22 @@
 //! behind the connection's key again each time, so a removal or a changed permission
 //! counts from the next request on. The table in `kept` names the permission that
 //! each call needs. The wire format is the phone app's link contract. `chat` carries
-//! out everything about conversations.
+//! out everything about conversations, `uploads` and `saves` receive files, and `direct`
+//! does what needs no model. Bodies are JSON, except that a file or a recording comes as
+//! plain bytes (`raw`), which its owner reads under its own limit.
 use super::{
     super::{
         Session, api,
         api::{Fault, Result},
-        engine, search,
+        engine, platform, search, speech,
     },
-    LINK_VERSION, Peer, Who, chat, computer_name, outbox,
+    LINK_VERSION, Peer, Who, chat, computer_name, direct, outbox,
     pairing::Stage,
-    pictures, push, store,
+    pictures, push, saves, store, uploads,
 };
 use axum::{
     body::Body,
-    http::{Method, Request, Response, StatusCode},
+    http::{HeaderValue, Method, Request, Response, StatusCode},
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -32,7 +34,8 @@ pub(super) struct Call {
     pub body: Value,
 }
 impl Call {
-    async fn read(request: Request<Body>) -> Result<Self> {
+    /// The request, and its body when that is not JSON and still to be read.
+    async fn read(request: Request<Body>) -> Result<(Self, Option<Body>)> {
         let (parts, body) = request.into_parts();
         let mut query = BTreeMap::new();
         for (key, value) in
@@ -40,7 +43,15 @@ impl Call {
         {
             query.entry(key.into_owned()).or_insert(value.into_owned());
         }
+        let plain = parts
+            .headers
+            .get("content-type")
+            .is_some_and(|v| v == "application/octet-stream");
+        let mut raw = None;
         let body = if parts.method == Method::GET {
+            json!({})
+        } else if plain {
+            raw = Some(body);
             json!({})
         } else {
             let bytes = tokio::time::timeout(
@@ -55,12 +66,13 @@ impl Call {
                 .filter(Value::is_object)
                 .ok_or_else(|| Fault::invalid("A JSON object is required."))?
         };
-        Ok(Self {
+        let call = Self {
             method: parts.method,
             path: parts.uri.path().to_owned(),
             query,
             body,
-        })
+        };
+        Ok((call, raw))
     }
     pub fn flag(&self, key: &str) -> bool {
         self.body[key] == true || self.query.get(key).is_some_and(|v| v == "true")
@@ -105,17 +117,17 @@ pub(super) async fn answer(
     let path = request.uri().path();
     let result = if path.starts_with("/v1/pair/") {
         match Call::read(request).await {
-            Ok(call) => pair(&session, peer, &call, &app).await.map(json_reply),
+            Ok((call, _)) => pair(&session, peer, &call, &app).await.map(json_reply),
             Err(e) => Err(e),
         }
     } else {
         match session.phones.who(&peer.0) {
             Who::Phone(phone) => match Call::read(request).await {
-                Ok(call) => kept(session, *phone, &call).await,
+                Ok((call, raw)) => kept(session, *phone, &call, raw).await,
                 Err(e) => Err(e),
             },
             Who::Trial(candidate) => match Call::read(request).await {
-                Ok(call) => trial(session, &candidate, &call).await.map(json_reply),
+                Ok((call, _)) => trial(session, &candidate, &call).await.map(json_reply),
                 Err(e) => Err(e),
             },
             Who::Stranger => Err(Fault::new("not_paired", "This phone is not paired.")),
@@ -197,7 +209,7 @@ async fn pair(session: &Arc<Session>, peer: Peer, call: &Call, app: &str) -> Res
             }
         }
         ("POST", "/v1/pair/keep") => {
-            let phone = hub.keep(&peer.0, app)?;
+            let phone = hub.keep(&peer.0, app, saves::usual(session))?;
             let port = hub.book()?.port;
             Ok(
                 json!({"ok":true,"phone_id":phone.id,"computer":computer_name(),
@@ -225,11 +237,18 @@ async fn trial(
 }
 
 /// The calls of a paired phone, with the permission that each one needs.
-async fn kept(session: Arc<Session>, phone: store::Phone, call: &Call) -> Result<Response<Body>> {
+async fn kept(
+    session: Arc<Session>,
+    phone: store::Phone,
+    call: &Call,
+    raw: Option<Body>,
+) -> Result<Response<Body>> {
     let path = call.path.strip_prefix("/v1/").ok_or_else(unknown)?;
     let parts: Vec<&str> = path.split('/').collect();
     let may = phone.permissions;
     let chat_allowed = || allowed(may.chat, "Chat");
+    let change_allowed = || allowed(may.approve, "Approve changes");
+    let bytes = || raw.ok_or_else(|| Fault::invalid("Send the bytes as application/octet-stream."));
     // An update waits for changes that have begun. A turn holds its own guard.
     let _change =
         if call.method == Method::POST && !matches!(parts[0], "ask" | "approvals" | "turns") {
@@ -242,6 +261,7 @@ async fn kept(session: Arc<Session>, phone: store::Phone, call: &Call) -> Result
         ("GET", ["search"]) => files(session, call).await?,
         ("GET", ["feed"]) => return Ok(chat::feed(session, &phone, call)),
         ("POST", ["unpair"]) => {
+            *super::lock(&session.phones.leaving) = Some(phone.pin);
             super::remove(&session, &phone.id)?;
             api::ok()
         }
@@ -271,13 +291,64 @@ async fn kept(session: Arc<Session>, phone: store::Phone, call: &Call) -> Result
             chat::conversations(&session, &phone, &call.method, rest, call).await?
         }
         ("POST", ["models", "restart"]) => {
-            allowed(may.approve, "Approve changes")?;
+            change_allowed()?;
             let path = "/models/local-engine/restart";
             engine::route(&session, &super::input(path, json!({}))).await?
         }
         ("GET", ["context"]) => {
             chat_allowed()?;
             chat::meter(&session, call).await?
+        }
+        ("POST", ["uploads"]) => {
+            chat_allowed()?;
+            uploads::begin(&phone, &call.body).await?
+        }
+        ("POST", ["uploads", id, "cancel"]) => {
+            chat_allowed()?;
+            uploads::cancel(&phone, id)?
+        }
+        ("POST", ["uploads", id, "text"]) => {
+            chat_allowed()?;
+            uploads::text(&phone, id).await?
+        }
+        ("POST", ["uploads", id, "save"]) => {
+            change_allowed()?;
+            saves::save(&session, &phone, id, call).await?
+        }
+        ("PUT", ["uploads", id]) => {
+            chat_allowed()?;
+            uploads::append(&phone, id, call.arg("at"), bytes()?).await?
+        }
+        ("GET", ["folders"]) => saves::folders(&phone),
+        ("POST", ["voice", "text"]) => {
+            chat_allowed()?;
+            direct::heard(&session, bytes()?).await?
+        }
+        ("POST", ["voice", "speak"]) => {
+            chat_allowed()?;
+            let part = call.body["part"].as_u64().unwrap_or(0) as usize;
+            let (sound, count) = speech::remote::say(&session, call.arg("text"), part).await?;
+            let mut reply = bytes_reply(sound, "audio/wav");
+            reply
+                .headers_mut()
+                .insert("happy-bot-parts", HeaderValue::from(count));
+            return Ok(reply);
+        }
+        ("POST", ["rewrite"]) => {
+            chat_allowed()?;
+            direct::rewritten(&session, call).await?
+        }
+        ("POST", ["notes"]) => {
+            change_allowed()?;
+            direct::add(&session, &phone, call, "add_note").await?
+        }
+        ("POST", ["tasks"]) => {
+            change_allowed()?;
+            direct::add(&session, &phone, call, "add_todo").await?
+        }
+        ("POST", ["open"]) => {
+            change_allowed()?;
+            direct::open(&session, &phone, call).await?
         }
         ("GET", ["outbox"]) => {
             json!({"ok":true,"items":outbox::view(&session.phones.waiting(&phone.id))})
@@ -310,7 +381,7 @@ fn bytes_reply(bytes: Vec<u8>, kind: &str) -> Response<Body> {
 }
 
 fn link() -> Value {
-    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify"]})
+    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct"]})
 }
 
 /// What the phone's status line shows. No path, address, key or user name.
@@ -321,11 +392,13 @@ pub(super) async fn status(session: &Session, phone: &str, permissions: Vec<&str
             let settings = session.settings();
             let c = &settings.value;
             let busy = session.stopping.receiver_count() > 0;
+            let (hears, speaks) = speech::remote::abilities(c);
             (
                 if busy { "busy" } else { "idle" },
                 json!({"robot_mascot":c.ui.robot_mascot,"robot_style":c.ui.robot_style}),
                 json!({"model":!c.models.is_empty(),"file_search":c.roles.contains_key("file_search"),
-                    "history":c.history_days > 0}),
+                    "history":c.history_days > 0,"hear":hears,"speak":speaks,
+                    "read_pictures":platform::files::program("tesseract").is_some()}),
                 models(session)?,
             )
         }

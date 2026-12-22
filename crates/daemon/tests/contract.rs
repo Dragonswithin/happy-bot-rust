@@ -1242,6 +1242,8 @@ mod office;
 mod phone_access;
 #[path = "contract/phone_chat.rs"]
 mod phone_chat;
+#[path = "contract/phone_files.rs"]
+mod phone_files;
 #[path = "contract/phone_fixture.rs"]
 mod phone_fixture;
 #[path = "contract/phone_tools.rs"]

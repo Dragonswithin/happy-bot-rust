@@ -3,6 +3,7 @@
 //! A phone gives every request its own id and sends it again when the reply was lost.
 //! The id is written to `phones/requests.json` before the turn starts, so it holds
 //! across a restart: a request that was interrupted by one is reported, never repeated.
+//! A direct change (`direct`) is listed the same way, without a turn.
 //! Entries hold ids and times only, no text. They live for a week. Blocking, but small;
 //! `Hub::asking` keeps callers in order.
 use super::{super::api::Result, files, store};
@@ -62,6 +63,10 @@ pub(super) fn add(phone: &str, request: &str, turn: &str) -> Result<()> {
             at: files::now(),
         })
     })
+}
+/// Forgets a request that failed before it changed anything, so it may come again.
+pub(super) fn take_back(phone: &str, request: &str) -> Result<()> {
+    edit(|list| list.retain(|e| e.phone != phone || e.request != request))
 }
 /// Remembers where a request's answer is saved.
 pub(super) fn note(turn: &str, conversation: &str) -> Result<()> {

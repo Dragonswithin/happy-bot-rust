@@ -294,7 +294,8 @@ async fn serve(
     let files = if let Some(paths) = r.body.get("attachments") {
         attachments::load(&session, paths).await?
     } else {
-        Files::default()
+        // Only a phone's own turn can name uploads, and only its own.
+        super::phone::attached(&session, &tx.running.client, &r.body["uploads"]).await?
     };
     if !files.matches(&r.body["attachment_digests"]) {
         return Err(Fault::new(

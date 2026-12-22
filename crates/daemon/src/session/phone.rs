@@ -14,6 +14,7 @@ mod ask_here;
 mod chat;
 mod confirm;
 pub(super) mod desk;
+mod direct;
 mod ledger;
 mod listener;
 mod news;
@@ -22,13 +23,17 @@ mod pairing;
 mod pictures;
 mod push;
 mod routes;
+mod saves;
 mod store;
 mod tls;
+mod uploads;
 
 use super::{
     Session,
     api::{Fault, Input, Result},
+    attachments::Files,
     process, store as files,
+    turns::Client,
 };
 pub(super) use ask_here::ask_here;
 pub(super) use news::{nudge, tell_approval, tell_reminder, tell_result};
@@ -85,6 +90,8 @@ pub(super) struct Hub {
     changes: watch::Sender<u64>,
     /// Keeps requests in order while `ledger` decides whether one is new.
     asking: tokio::sync::Mutex<()>,
+    /// The last phone that unpaired itself, which still gets its answer.
+    leaving: Mutex<Option<Pin>>,
     outbox: Mutex<outbox::Outbox>,
 }
 impl Default for Hub {
@@ -97,6 +104,7 @@ impl Default for Hub {
             status: Mutex::new(Status::Off),
             changes: watch::Sender::default(),
             asking: Default::default(),
+            leaving: Mutex::default(),
             outbox: Default::default(),
         }
     }
@@ -200,7 +208,7 @@ impl Hub {
         }
     }
     /// Puts a tested pairing on record.
-    fn keep(&self, pin: &Pin, app: &str) -> Result<Phone> {
+    fn keep(&self, pin: &Pin, app: &str, write_folders: Vec<String>) -> Result<Phone> {
         let mut held = lock(&self.pairing);
         let Some(pairing) = held.as_mut().filter(|p| !p.expired()) else {
             return Err(Fault::new("pairing_closed", "The pairing ran out of time."));
@@ -220,7 +228,7 @@ impl Hub {
             confirm_key: candidate.confirm_key.clone(),
             permissions: candidate.permissions,
             read_folders: vec![],
-            write_folders: vec![],
+            write_folders,
             notify: Default::default(),
             added: now,
             seen: now,
@@ -283,6 +291,13 @@ impl Hub {
     }
 }
 
+/// The files of a phone's question. The computer's own clients have no uploads.
+pub(super) async fn attached(session: &Session, client: &Client, ids: &Value) -> Result<Files> {
+    match client {
+        Client::Computer => Ok(Files::default()),
+        Client::Phone { id, .. } => uploads::attach(session, id, ids).await,
+    }
+}
 /// Ends a pairing: its connections, running turns, session grants and records.
 fn remove(session: &Session, id: &str) -> Result<()> {
     session.phones.remove(id)?;
@@ -291,6 +306,7 @@ fn remove(session: &Session, id: &str) -> Result<()> {
     session.phones.drop_outbox(id);
     // Only ids are left in there, and they expire by themselves.
     let _ = ledger::forget(id);
+    uploads::forget(id);
     Ok(())
 }
 /// The computer's name as the person knows it.
@@ -344,6 +360,7 @@ async fn addresses() -> Vec<String> {
 /// Keeps the listener in step with the switch until the session ends.
 pub(super) async fn run(session: Arc<Session>) {
     tokio::spawn(push::run(session.clone()));
+    tokio::spawn(uploads::run());
     let hub = session.phones.clone();
     let mut changes = hub.changes();
     let mut open: Option<(u16, listener::Listener, Option<announce::Announcement>)> = None;

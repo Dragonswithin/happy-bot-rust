@@ -276,6 +276,16 @@ ColumnLayout {
                     }
                 }
             }
+            PhoneFolders {
+                objectName: "phoneSaves"
+                Layout.fillWidth: true
+                visible: row.modelData.permissions.approve
+                enabled: !phones.busy
+                title: Messages.i18n("It may save files into these folders and the ones inside them. It never replaces a file.")
+                none: Messages.i18n("None yet, so it cannot save files on this computer.")
+                folders: row.modelData.write_folders
+                onChanged: folders => phones.send("/phones/update", {id: row.modelData.id, write_folders: folders})
+            }
             Flow {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing

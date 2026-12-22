@@ -1,0 +1,183 @@
+//! Saving a phone's file into a folder on this computer, whole or not at all.
+//!
+//! A phone may save only inside the folders that were opened for it at the computer
+//! (`Phone::write_folders`), and it never replaces a file: a taken name gets a number.
+//! The bytes come from `uploads`. They are copied into the folder under a hidden name,
+//! checked against the phone's checksum and then renamed, so nobody sees half a file.
+//! The place is recorded before the file appears there. A save that a crash or a lost
+//! reply interrupted is therefore found again instead of being done twice. Each one is
+//! in the action history under the phone's name and can be undone, which moves the file
+//! to the trash. Copying blocks and runs to its end on Tokio's blocking pool.
+use super::{
+    super::{
+        Session, actions,
+        api::{Fault, Result},
+        attachments, documents, permissions,
+        platform::{self, DesktopPlatform},
+        store as files,
+        tools::reversal,
+    },
+    chat,
+    routes::Call,
+    store::Phone,
+    uploads::{Hold, Upload, clean_name, digest, gone, key, room, split},
+};
+use happy_bot_core::search::{Action, ActionType};
+use happy_bot_platform::disk;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::ErrorKind,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
+
+/// `GET /v1/folders`: where this phone may save, and where it may read.
+pub(super) fn folders(phone: &Phone) -> Value {
+    let list = |folders: &[String]| -> Vec<Value> {
+        folders
+            .iter()
+            .filter(|f| Path::new(f).is_dir())
+            .map(|f| {
+                let name = Path::new(f).file_name().unwrap_or_default();
+                json!({"path":f,"name":name.to_string_lossy()})
+            })
+            .collect()
+    };
+    json!({"ok":true,"write":list(&phone.write_folders),"read":list(&phone.read_folders)})
+}
+/// What a new phone may save into: the person's Downloads folder.
+pub(super) fn usual(session: &Session) -> Vec<String> {
+    if session.settings.is_err() {
+        return vec![];
+    }
+    let folders = platform::Native.folders(&session.settings().value.folders);
+    folders
+        .get("Downloads")
+        .and_then(|f| attachments::checked_path(f).ok())
+        .filter(|f| f.is_dir())
+        .and_then(|f| f.to_str().map(str::to_owned))
+        .into_iter()
+        .collect()
+}
+/// The folder for a save, when it lies in one that was opened for this phone.
+fn target(phone: &Phone, raw: &str) -> Result<PathBuf> {
+    let path = documents::destination(Path::new(raw))?;
+    let open = phone.write_folders.iter().any(|allowed| {
+        disk::canonicalize(Path::new(allowed)).is_ok_and(|root| disk::within(&path, &root))
+    });
+    if !open {
+        return Err(Fault::new(
+            "not_allowed",
+            "This phone may not save there. Allow the folder for it in Happy Bot's settings on the computer.",
+        ));
+    }
+    if !path.is_dir() {
+        return Err(Fault::missing("That folder is no longer on the computer."));
+    }
+    Ok(path)
+}
+/// `POST /v1/uploads/ID/save`. Never replaces a file: a taken name gets a number.
+///
+/// `open` also shows it on the computer, once.
+pub(super) async fn save(session: &Session, phone: &Phone, id: &str, call: &Call) -> Result {
+    if let Some(done) = Upload::find(&phone.id, id)?.saved {
+        return Ok(done);
+    }
+    let folder = target(phone, call.arg("folder"))?;
+    let hold = Hold::take(&key(&phone.id, id))?;
+    let mut upload = Upload::find(&phone.id, id)?;
+    let client = chat::client(phone);
+    if !call.arg("name").is_empty() {
+        upload.name = clean_name(call.arg("name"));
+    }
+    // A started copy runs to its end, whoever still listens.
+    let done = tokio::task::spawn_blocking(move || -> Result {
+        let _hold = hold;
+        if let Some(done) = upload.saved {
+            return Ok(done);
+        }
+        let path = match finished(&upload) {
+            Some(path) => path,
+            None => {
+                Upload::whole(&upload.phone, &upload.id)?;
+                place(&mut upload, &folder)?
+            }
+        };
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let summary = format!("Saved {name} from {}", client.phone().unwrap_or("a phone"));
+        let undo = json!({"tool":"save_from_phone","copy":path});
+        let undoable = reversal::record("output_created", &summary, undo, &path).is_ok();
+        let note = json!({"name":"save_from_phone","arguments":{"path":path}});
+        permissions::audit_for(&note, "change", "ran without asking", &client, None)?;
+        let done = json!({"ok":true,"name":name,"path":path,"folder":folder,
+            "size":upload.size,"sha256":upload.sha256,"undo":undoable});
+        upload.saved = Some(done.clone());
+        upload.write()?;
+        let _ = fs::remove_file(upload.bytes());
+        Ok(done)
+    })
+    .await
+    .map_err(|_| files::storage())??;
+    if call.flag("open") {
+        let action = Action {
+            kind: ActionType::Open,
+            target: done["path"].as_str().unwrap_or_default().to_owned(),
+        };
+        // The file is safe. Whether a program could show it is another matter.
+        let shown = actions::quick_action(session, action).await.is_ok();
+        let mut done = done;
+        done["opened"] = shown.into();
+        return Ok(done);
+    }
+    Ok(done)
+}
+/// Where an interrupted save already put the whole file.
+fn finished(upload: &Upload) -> Option<PathBuf> {
+    let path = upload.planned.clone()?;
+    let mut file = disk::open_plain(fs::OpenOptions::new().read(true), &path).ok()?;
+    let right = file.metadata().ok()?.len() == upload.size
+        && digest(&mut file, &mut std::io::sink()).ok()? == upload.sha256;
+    right.then_some(path)
+}
+/// Copies the upload next to its place under a hidden name, checks it and renames it.
+fn place(upload: &mut Upload, folder: &Path) -> Result<PathBuf> {
+    let problem = || Fault::failed("The file could not be saved in that folder.");
+    room(folder, upload.size)?;
+    let mut hidden = tempfile::Builder::new()
+        .prefix(".happy-bot-")
+        // The person's umask decides, as for any file they save.
+        .permissions(fs::Permissions::from_mode(0o666))
+        .tempfile_in(folder)
+        .map_err(|_| problem())?;
+    let mut source = fs::File::open(upload.bytes()).map_err(|_| gone())?;
+    if digest(&mut source, &mut hidden)? != upload.sha256 {
+        return Err(Fault::new(
+            "checksum",
+            "The file was damaged on the computer. Send it again.",
+        ));
+    }
+    hidden.as_file().sync_all().map_err(|_| problem())?;
+    let name = upload.name.clone();
+    let (stem, end) = split(&name);
+    for number in 1..10_000 {
+        let path = folder.join(match number {
+            1 => name.clone(),
+            n => format!("{stem} {n}{end}"),
+        });
+        if path.symlink_metadata().is_ok() {
+            continue;
+        }
+        upload.planned = Some(path.clone());
+        upload.write()?;
+        match hidden.persist_noclobber(&path) {
+            Ok(_) => {
+                let _ = disk::sync_dir(folder);
+                return Ok(path);
+            }
+            Err(e) if e.error.kind() == ErrorKind::AlreadyExists => hidden = e.file,
+            Err(_) => return Err(problem()),
+        }
+    }
+    Err(problem())
+}

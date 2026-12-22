@@ -29,6 +29,8 @@ use tokio::{
 };
 use tokio_rustls::TlsAcceptor;
 
+/// How long the answer to a phone's own goodbye may take to leave.
+const LAST_WORDS: Duration = Duration::from_millis(250);
 const HANDSHAKE: Duration = Duration::from_secs(10);
 const MAX_CONNECTIONS: usize = 96;
 /// Streams of one phone on one connection.
@@ -151,8 +153,13 @@ where
         tokio::select! {
             _ = &mut connection => return,
             changed = changes.changed() => {
-                // Removed, or the pairing it came for is over: hang up at once.
+                // Removed, or the pairing it came for is over: hang up at once. Only a
+                // phone that said goodbye itself still gets the answer to that.
                 if changed.is_err() || hub.admission(&pin) != Admission::Yes {
+                    if *super::lock(&hub.leaving) == Some(pin) {
+                        connection.as_mut().graceful_shutdown();
+                        let _ = timeout(LAST_WORDS, &mut connection).await;
+                    }
                     return;
                 }
             }

@@ -65,10 +65,15 @@ that can do nearly the same. The boundary is in the code:
 | `phone/confirm.rs` | The text of a dangerous action and the check of its signature |
 | `phone/ask_here.rs` | The desktop notification for what a phone may not approve |
 | `phone/pictures.rs` | Pictures of an answer, by reference and in a small size |
+| `phone/uploads.rs` | Files on their way from a phone: pieces, checksums, limits, clean-up |
+| `phone/saves.rs` | Saving such a file into a folder that was opened for the phone |
+| `phone/direct.rs` | What needs no conversation: notes, tasks, links, rewriting, being heard |
 | `phone/news.rs` | What phones are told, in words |
 | `phone/outbox.rs` | `outbox.json`: what waits for each phone |
 | `phone/push.rs` | Encrypted wake-ups through the push service that the phone chose |
 
+`session/speech/remote.rs` turns sound from a phone into text and text into sound,
+with the engines and the "local only" rule of the desktop's own voice settings.
 `session/turns.rs` is shared: it numbers the events of every running turn, so a
 phone can come back after a lost connection and carry on where it was. The state
 feed says "still here" every 15 seconds, or as seldom as every five minutes for an
@@ -86,6 +91,15 @@ turn still ends when its reader hangs up. A phone's turn runs to its end.
 - `phones/outbox.json` holds the text of notifications that are not delivered yet,
   for three days at most. Deleting a chat deletes them, and a temporary chat, or
   any chat while history is off, is told without its text.
+- A phone's files wait in `phones/uploads` until a question, a save or a text
+  recognition has used them: 4 GB for one file, 64 files and 8 GB for one phone, and
+  512 MB of the disk stay free. What nobody used is deleted after two days, and at
+  once when the phone is removed. A question deletes its files when it has read them.
+- A phone saves only inside the folders listed for it in Settings, with `approve`.
+  A new phone gets the Downloads folder. A save never replaces a file, happens once
+  however often it is asked for, and can be undone, which moves the file to the trash.
+- Speech from a phone is held in memory, or in a private file while a program on this
+  computer reads it, and never kept. Approvals cannot be spoken.
 - A push goes to a public `https` address only, encrypted for the phone
   (RFC 8291). The service sees an address, a size and a time.
   `phones/push.key` identifies the sender to it and opens nothing.

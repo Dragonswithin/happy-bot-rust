@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // PhoneSetup.qml, the "Phone access" settings page: the switch, the pairing from the code to the
-// confirmed words, permissions that rest on each other, and removal in two presses. Runs in a mascot
+// confirmed words, permissions that rest on each other, the folders a phone may save into, and removal in two presses. Runs in a mascot
 // look and in Native. The daemon is a fake `client` whose long poll answers when the test says so.
 import QtQuick
 import QtTest
@@ -76,7 +76,7 @@ Item {
             compare([last().path, last().body.accept], ["/phones/pair/answer", true]);
             store.change({pairing: {state: "done", id: "ab"}, phones: [{id: "ab", name: "Pocket", model: "M", added: 1, seen: 0,
                 app: "1", connected: false, permissions: {chat: true, approve: true, danger: false, tools: true},
-                read_folders: [], write_folders: []}]});
+                read_folders: [], write_folders: ["/home/user/Downloads"]}]});
             tryVerify(() => part("phone-ab") !== null);
             verify(part("phonesOutcome").text.startsWith("Paired"));
 
@@ -86,9 +86,20 @@ Item {
             compare(last().body, {id: "ab", permissions: {chat: false, approve: false, danger: false}});
             compare(part("phone-chat").checked, true, "shows what the daemon says until it changes");
 
+            // Folders: a chosen one is added to the list, a repeated one changes nothing.
+            const saves = part("phoneSaves");
+            verify(!findChild(saves, "phoneNoFolders").visible);
+            saves.add("/home/user/Scans");
+            compare(last(), {path: "/phones/update", body: {id: "ab", write_folders: ["/home/user/Downloads", "/home/user/Scans"]}});
             const before = store.sent.length;
+            saves.add("/home/user/Downloads");
+            compare(store.sent.length, before);
+            mouseClick(findChild(saves, "phoneFolderRemove"));
+            compare(last().body, {id: "ab", write_folders: []});
+
+            const asked = store.sent.length;
             mouseClick(part("phoneRemove"));
-            compare(store.sent.length, before, "one press only asks");
+            compare(store.sent.length, asked, "one press only asks");
             waitForRendering(setup);
             mouseClick(part("phoneRemove"));
             compare(last(), {path: "/phones/remove", body: {id: "ab"}});
