@@ -14,8 +14,8 @@ DOCS = Path("paths").read_text().splitlines()
 APP_ID = "io.github.dragonswithin.happybot.rust"
 
 
-def wait_for(probe):
-    for _ in range(120):
+def wait_for(probe, tries=120):
+    for _ in range(tries):
         if value := probe():
             return value
         time.sleep(.05)
@@ -88,7 +88,8 @@ def check_icon():
 
 def verify_search(config):
     with daemon(config):
-        wait_for(window)
+        # The first start reads Qt from disk and compiles the QML. That took over 6 s on a busy computer.
+        wait_for(window, tries=600)
         time.sleep(.4)
         check_icon()
         type_keys("tax return", "-s", "500", "-k", "Down", "-k", "Return")
