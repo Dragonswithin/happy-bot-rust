@@ -174,6 +174,14 @@ impl Chat {
             &serde_json::to_value(self).map_err(|_| store::storage())?,
         )
     }
+    /// Names the files that came with the question that was just recorded.
+    pub fn with_files(&mut self, names: Vec<Value>) {
+        if let Some(question) = self.events.last_mut().filter(|e| e["type"] == "user")
+            && !names.is_empty()
+        {
+            question["files"] = names.into();
+        }
+    }
     pub fn record(&mut self, mut event: Value) {
         match event["type"].as_str().unwrap_or_default() {
             "context_usage" => {

@@ -77,6 +77,7 @@ pub(super) mod phone {
     use super::{
         super::{
             Session,
+            attachments::Files,
             turns::{Client, Running},
         },
         *,
@@ -100,6 +101,10 @@ pub(super) mod phone {
         _: bool,
     ) -> Option<()> {
         None
+    }
+    /// Only a paired phone sends files along with a question.
+    pub(in crate::session) async fn attached(_: &Session, _: &Client, _: &Value) -> Result<Files> {
+        Ok(Files::default())
     }
     pub(in crate::session) fn tell_approval(_: &Session, _: &Value, _: &Running) {}
     pub(in crate::session) fn tell_reminder(_: &Session, _: &str, _: &str, _: &str) {}

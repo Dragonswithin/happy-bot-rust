@@ -202,9 +202,14 @@ fn a_question_takes_its_files_along_once() {
         phone.post("/v1/ask", question("ask-0001", json!(["file-1", "file-2"]))),
         turn
     );
-    // Without a model that sees pictures, the refusal says so.
-    let id = d.get("/settings")["settings"].clone();
-    assert!(id.is_object());
+    let chat = format!(
+        "/v1/conversations/{}",
+        turn["conversation_id"].as_str().unwrap()
+    );
+    assert_eq!(
+        phone.get(&chat)["events"][0],
+        json!({"type":"user","text":"What is this?","files":["Boat.png","List.txt"]})
+    );
 }
 
 #[test]

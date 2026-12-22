@@ -326,6 +326,7 @@ async fn serve(
     let request = message.to_owned();
     let (mut chat, claim) =
         api::blocking(move || owner.archive.claim(&id, &request, ephemeral)).await?;
+    chat.with_files(files.previews.iter().map(|f| f["name"].clone()).collect());
     chat.temporary |= config.history_days <= 0;
     if r.flag("temporary") {
         chat.temporary = true;
