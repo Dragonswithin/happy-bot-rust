@@ -1,7 +1,8 @@
 //! Windows adapter for the session daemon and command line.
 //!
 //! `disk`, `process`, `session`, `launch` and `catalog` offer the same functions
-//! as their Linux counterparts. `applications` lists the Start menu, `index` asks
+//! as their Linux counterparts. `app` tells whether the app window runs and ends
+//! it. `applications` lists the Start menu, `index` asks
 //! Windows Search, `recent` reads the documents opened lately, `recycle` uses the
 //! Recycle Bin, `usage` measures drives and folders, `origin` reads the mark of a
 //! download, `notice` shows notifications, `sound` plays a cue, `surroundings`
@@ -27,6 +28,7 @@ use ::windows::Win32::{
     },
 };
 use std::{mem::size_of, sync::OnceLock};
+pub mod app;
 pub mod applications;
 pub(crate) mod catalog;
 mod com;

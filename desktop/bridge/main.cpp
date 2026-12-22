@@ -106,6 +106,9 @@ int main(int argc, char **argv) {
         return QProcess::execute(client, {QStringLiteral("app"), QStringLiteral("--activate"),
                                          action == QStringLiteral("window") ? QStringLiteral("open") : action});
     }
+#ifdef Q_OS_WIN
+    winhost::joinDesktop();
+#endif
     DesktopControl controls(action);
     QQmlApplicationEngine engine;
     const auto contents = app.applicationDirPath() + QStringLiteral(

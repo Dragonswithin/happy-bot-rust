@@ -58,7 +58,8 @@ started after the session files were written therefore does not count as the dae
 The daemon and the command line build for Windows from the same source. Modules that need Linux desktop services
 are left out there, and `session/absent.rs` stands in for the ones shared code calls: a lookup finds nothing, and a
 request a person made is answered with "This is not available on Windows yet." No tool that starts a program is
-offered to a model. `/health` lists what is missing, and no page of the app offers it.
+offered to a model. `/health` lists what is missing (`MISSING` in `session/absent.rs`), and no page of the app offers
+it. Some names there stand for a part of a page, such as setting up a calendar server of one's own.
 
 There is no user service manager either. The app runs `happy-bot start`, which starts the daemon without a window
 unless one answers. `happy-bot stop` asks it through an authorized request to end, and returns when its program has
@@ -138,15 +139,36 @@ adds the parts from `desktop/windows`, and `desktop/bridge` holds the little nat
   the text around them. The tray icon follows the taskbar's own light or dark setting.
 - All controls use Qt's Fusion style, because Windows' own style cannot take the mascot's colors.
 
-`desktop/windows/package.py` puts programs, app, Qt and icons into one folder on Windows. It pins every download by
-its checksum. `tests/windows/app.py` then uses that folder as a person would: it presses the shortcut, types, and
-checks windows, clipboard, appearance, scale, login entry, routines and notifications. Both run in the native GitHub job, which keeps pictures
-of the screen for a week.
+`desktop/windows/package.py` puts programs, app, Qt, icons and licences into one folder on Windows. It pins every
+download by its checksum. `tests/windows/app.py` then uses that folder as a person would: it presses the shortcut,
+types, and checks windows, clipboard, appearance, scale, login entry, routines and notifications. Both run in the
+native GitHub job, which keeps pictures of the screen for a week. The check uses the account's real folders. Windows
+leaves most of the Start menu out for a program that was started with another `LOCALAPPDATA`.
 
 A look on Linux is possible with Qt's MinGW build under Wine. Wine ignores the `QT_` variables of its caller unless
 they are in its registry (`HKCU\Environment`), and Qt's windows freeze there without `QT_QPA_UPDATE_IDLE_TIME=5` and
 `QT_D3D_NO_VBLANK_THREAD=1`. Its black window corners, and session files that stay after `happy-bot stop`, are
 Wine's own. A result under Wine is never the evidence for a step.
+
+### Setup
+
+`desktop/windows/installer.py` makes one file of that folder, `HappyBot-VERSION-COMMIT.exe`, with Inno Setup.
+`setup.iss` holds what it does. It needs no administrator rights and installs for one user in
+`%LOCALAPPDATA%\Programs\Happy Bot`.
+
+- **Update:** run the newer Setup. It first asks `happy-bot quit` to end app and daemon. That refuses while an answer, a
+  background job or typed text is unfinished, and then nothing changes. The app holds the same lock as the daemon's
+  work for this (`UpdateGuard`). Setup opens the app again afterwards.
+- **Back to the build before:** run the older of the two Setups in `setups` in the program folder. Setup does this by
+  itself when the new daemon does not answer.
+- **Uninstall:** in Windows' settings. It takes the login entry and Happy Bot's name among the senders of notifications
+  along. It asks before it deletes conversations and settings, and keeps them if nobody answers.
+- **Scripts:** `/VERYSILENT /SUPPRESSMSGBOXES`. The exit code is 10 when the new build did not start. The uninstaller
+  deletes conversations and settings with `/PURGE`.
+
+The programs contain Microsoft's C runtime, and the app has the C++ runtime beside it, so nothing else has to be
+installed. `tests/windows/setup.py` goes through all of this with the real Setup, including a build that cannot start.
+Setup is not signed yet, so Windows warns about it.
 
 ## Steps
 
@@ -158,9 +180,10 @@ Wine's own. A result under Wine is never the evidence for a step.
 5. [ ] App window, tray, shortcut with search bar, floating button. They work, and the native GitHub job uses them. The
    run in the test machine is open.
 6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
-7. [ ] Chat and everyday tools.
+7. [ ] Chat and everyday tools. Written, and tested by the native GitHub job. The run in the test machine is open.
 8. [ ] Protected commands and tool programs.
-9. [ ] Installer: per user, without administrator rights, with update, rollback and removal.
+9. [ ] Installer: per user, without administrator rights, with update, rollback and removal. Written, and used by the
+   native GitHub job. The run in the test machine is open.
 
 ## Test machine
 

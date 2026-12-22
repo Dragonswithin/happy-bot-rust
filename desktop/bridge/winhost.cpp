@@ -8,6 +8,7 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QWinEventNotifier>
 #include <objbase.h>
 #include <shobjidl.h>
 
@@ -24,6 +25,15 @@ void startSession() {
     client.setStandardErrorFile(QProcess::nullDevice());
     client.start(qEnvironmentVariable(variable, QStringLiteral("happy-bot")), {QStringLiteral("start")});
     client.waitForFinished(20000);
+}
+
+void joinDesktop() {
+    SetCurrentProcessExplicitAppUserModelID(L"HappyBot.Assistant");
+    // `end` in crates/platform/src/windows/app.rs sets it. Windows closes it with the app.
+    if (const HANDLE asked = CreateEventW(nullptr, FALSE, FALSE, L"Local\\HappyBot.Quit")) {
+        auto *notifier = new QWinEventNotifier(asked, qApp);
+        QObject::connect(notifier, &QWinEventNotifier::activated, qApp, &QCoreApplication::quit);
+    }
 }
 
 QString lockFile() {

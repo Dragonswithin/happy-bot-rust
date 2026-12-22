@@ -7,8 +7,9 @@
 //! itself crashes. A program cannot leave the job.
 use std::{io, mem::size_of, os::windows::process::CommandExt, process::Command};
 use windows::Win32::{
-    Foundation::{CloseHandle, HANDLE},
+    Foundation::{CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation},
     System::{
+        Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
         Diagnostics::ToolHelp::{
             CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
         },
@@ -31,8 +32,19 @@ pub fn prepare(command: &mut Command) -> &mut Command {
     command.creation_flags((CREATE_SUSPENDED | CREATE_NO_WINDOW).0)
 }
 /// Let `command` start as an independent program that outlives this process.
-/// Replaces the creation flags.
+/// Replaces the creation flags. The program also keeps nothing open for whoever
+/// waits for the output of this process: Windows would pass that on unasked.
+/// Programs that are meant to share the output still get it from the library.
 pub fn detach(command: &mut Command) -> &mut Command {
+    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: plain calls about a handle of this process, which stays open.
+        // A process without the stream has nothing to pass on.
+        unsafe {
+            if let Ok(handle) = GetStdHandle(stream) {
+                let _ = SetHandleInformation(handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0));
+            }
+        }
+    }
     command.creation_flags((CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW).0)
 }
 

@@ -15,8 +15,9 @@ use serde_json::Value;
 pub(super) use services::*;
 
 /// What the app leaves out, by id: setup steps (FirstRunSetup.qml), start tiles
-/// (AssistantWelcome.qml) and groups of tools (SetupBehavior.qml). `/health`
-/// reports them.
+/// (AssistantWelcome.qml) and groups of tools (SetupBehavior.qml). The last four
+/// are parts of pages: tool programs and plugins, text in PDF files and pictures,
+/// and servers that Happy Bot runs itself. `/health` reports them.
 pub(super) const MISSING: &[&str] = &[
     "storage",
     "voice",
@@ -35,6 +36,10 @@ pub(super) const MISSING: &[&str] = &[
     "notifications",
     "browser",
     "shell",
+    "programs",
+    "scans",
+    "own_home",
+    "own_calendar",
 ];
 
 pub(super) fn later<T>() -> Result<T> {

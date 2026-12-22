@@ -54,6 +54,7 @@ ColumnLayout {
     // How documents are read (src/happy_bot/semantic_search.py DEFAULTS): text in pictures and scans,
     // the largest file to read (MB, 0 = no limit) and the text read per document (characters).
     property bool ocr: true
+    readonly property bool scansOffered: !SharedUiPreferences.missing.includes("scans")
     property int maxFileMb: 0
     property int maxChars: 5000000
     // The sliders' steps. Sizes in MB, the last (0) meaning no limit; text in characters (~2,000 a page).
@@ -318,6 +319,7 @@ ColumnLayout {
             // How documents are read. Each note says what the choice costs in indexing time and index size.
             SetupCheckBox {
                 objectName: "documentsOcr"
+                visible: form.scansOffered
                 Layout.fillWidth: true
                 text: Messages.i18n("Read text in pictures and scans")
                 checked: form.ocr
@@ -325,6 +327,7 @@ ColumnLayout {
                 onToggled: { form.editing = true; form.ocr = checked; }
             }
             QQC2.Label {
+                visible: form.scansOffered
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont

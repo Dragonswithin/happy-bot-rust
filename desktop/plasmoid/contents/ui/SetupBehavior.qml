@@ -70,6 +70,8 @@ ColumnLayout {
         { name: "home", label: Messages.i18n("Control your Home Assistant (locks and alarms always ask first)") },
     ].filter(group => !SharedUiPreferences.missing.includes(group.name))
     readonly property bool typingOffered: !SharedUiPreferences.missing.includes("gui")
+    readonly property bool commandsOffered: !SharedUiPreferences.missing.includes("shell")
+    readonly property bool programsOffered: !SharedUiPreferences.missing.includes("programs")
 
     property bool typingAllowed: false
     property bool askingTyping: false
@@ -352,8 +354,8 @@ ColumnLayout {
     SettingsSection {
         appearance: section.page.settings?.ui
         Layout.fillWidth: true
-        title: Messages.i18n("Request limits and terminal")
-        iconName: "utilities-terminal"
+        title: section.commandsOffered ? Messages.i18n("Request limits and terminal") : Messages.i18n("Request limits")
+        iconName: section.commandsOffered ? "utilities-terminal" : "configure"
 
         Kirigami.FormLayout {
             Layout.fillWidth: true
@@ -379,6 +381,7 @@ ColumnLayout {
 
             ThemedControls.SpinBox {
                 id: commandTimeBox
+                visible: section.commandsOffered
                 wheelEnabled: false  // scrolling the page must not change it (KDE's style turns the wheel on)
                 Kirigami.FormData.label: Messages.i18n("Commands may run for:")
                 from: 5
@@ -391,16 +394,20 @@ ColumnLayout {
             }
             NumberPresets {
                 objectName: "commandTimePresets"
+                visible: section.commandsOffered
                 values: [[60, Messages.i18n("1 minute")], [300, Messages.i18n("5 minutes")], [1800, Messages.i18n("30 minutes")]]
                 onChosen: value => { commandTimeBox.value = value; section.setAgent("command_timeout_seconds", value); }
             }
 
             Hint {
+                visible: section.commandsOffered
                 text: Messages.i18n("A command can request more time. Installs run in the terminal with no time limit.")
             }
 
             AssistantComboBox {
                 id: terminal
+                objectName: "terminalChoice"
+                visible: section.commandsOffered
                 Kirigami.FormData.label: Messages.i18n("Open commands in:")
                 Layout.minimumWidth: Kirigami.Units.gridUnit * 12
                 readonly property var choices: {
@@ -417,6 +424,7 @@ ColumnLayout {
             }
 
             Hint {
+                visible: section.commandsOffered
                 text: Messages.i18n("Installs and anything that asks for your password open here, so you can watch and type.")
             }
         }
@@ -425,10 +433,12 @@ ColumnLayout {
     SettingsSection {
         appearance: section.page.settings?.ui
         Layout.fillWidth: true
-        title: Messages.i18n("Tool sharing and plugins")
+        title: section.programsOffered ? Messages.i18n("Tool sharing and plugins") : Messages.i18n("Tool sharing")
         iconName: "plugins"
 
         SetupCheckBox {
+            objectName: "loadPlugins"
+            visible: section.programsOffered
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             text: Messages.i18n("Load my own tools from the plugins folder")
@@ -445,7 +455,9 @@ ColumnLayout {
         }
 
         Hint {
-            text: Messages.i18n("Put Python plugins in ~/.config/happy-bot/plugins. Other programs connect with happy-bot mcp-serve and can only run tools that don’t require approval.")
+            text: section.programsOffered
+                ? Messages.i18n("Put Python plugins in ~/.config/happy-bot/plugins. Other programs connect with happy-bot mcp-serve and can only run tools that don’t require approval.")
+                : Messages.i18n("Other programs connect with happy-bot mcp-serve and can only run tools that don’t require approval.")
         }
     }
 }

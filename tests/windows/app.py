@@ -9,11 +9,12 @@ a document of its own below the user's Documents folder, a program and a setting
 page. It needs a desktop session nobody else is using, because it takes the
 keyboard and the clipboard. Only the standard library is used.
 
-Happy Bot keeps its files in a temporary folder here (`LOCALAPPDATA`). Its model
-is a small server in this script (`Model`), so nothing leaves the computer. Two things belong to the real user account: the login entry
-and the light or dark appearance. The script refuses to run where Happy Bot
-starts at login already, and puts both back at the end, also after a failure. Its
-document is deleted. Windows keeps an entry for it in its list of recent files,
+Happy Bot's model is a small server in this script (`Model`), so nothing leaves
+the computer. Everything else is the real user account's: Happy Bot's folder, the
+login entry and the light or dark appearance. Windows gives a program with a
+folder of its own (`LOCALAPPDATA`) only a part of the Start menu. The script
+refuses to run where Happy Bot has files or starts at login. At the end, also
+after a failure, it deletes its files and its document and puts the rest back. Windows keeps an entry for it in its list of recent files,
 and Happy Bot's name among the programs that may show notifications.
 
 `--pictures` keeps a picture of the screen for each stage, for a person to look
@@ -29,6 +30,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -51,6 +53,7 @@ RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 CHOICE = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 # Programs that change nothing when they open. Servers lack some of them.
 PROGRAMS = ("Notepad", "Paint", "Character Map", "Calculator", "WordPad", "Resource Monitor", "System Information")
+STORAGE = Path(os.environ["LOCALAPPDATA"], "Happy Bot")
 THEME = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 KEYS = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "space": 0x20, "enter": 0x0D, "esc": 0x1B, "f9": 0x78}
 
@@ -225,11 +228,13 @@ def appearance(value):
 # --- Happy Bot ---------------------------------------------------------------
 
 class Model(http.server.ThreadingHTTPServer):
-    """Answers like a model service. A request with "remind" makes it set a reminder in one minute."""
+    """Answers like a model service. A request with "remind" makes it set a reminder in
+    one minute, and one with "patience" waits until `go` is set."""
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), ModelAnswer)
         self.asked = []
+        self.go = threading.Event()
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
 
@@ -241,6 +246,8 @@ class ModelAnswer(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         last = body["messages"][-1]
         self.server.asked.append(str(last.get("content")))
+        if "patience" in str(last.get("content")):
+            self.server.go.wait(120)
         if last["role"] == "user" and "remind" in str(last["content"]):
             function = {"name": "set_reminder", "arguments": json.dumps({"text": "Feed the quokka", "in_minutes": 1})}
             choice = {"delta": {"tool_calls": [{"index": 0, "id": "one", "function": function}]},
@@ -258,13 +265,12 @@ class ModelAnswer(http.server.BaseHTTPRequestHandler):
 
 
 class App:
-    def __init__(self, folder, storage, model):
+    def __init__(self, folder, model):
         self.ui = folder / "libexec" / "happy-bot-ui.exe"
         self.client = folder / "bin" / "happy-bot.exe"
-        self.session = storage / "Happy Bot" / "Session"
-        self.environment = {**os.environ, "LOCALAPPDATA": str(storage)}
+        self.session = STORAGE / "Session"
         self.process = None
-        settings = storage / "Happy Bot" / "Settings"
+        settings = STORAGE / "Settings"
         settings.mkdir(parents=True)
         (settings / "config.json").write_text(json.dumps({
             "ui": {"first_run_skipped": True, "robot_mascot": False},
@@ -272,11 +278,11 @@ class App:
         }), encoding="utf-8")
 
     def start(self, **extra):
-        self.process = subprocess.Popen([self.ui, "start"], env={**self.environment, **extra})
+        self.process = subprocess.Popen([self.ui, "start"], env={**os.environ, **extra})
         return until(lambda: shown(BUTTON), 40)
 
     def open(self, view):
-        return subprocess.run([self.ui, view], env=self.environment, timeout=30).returncode
+        return subprocess.run([self.ui, view], timeout=30).returncode
 
     def quit(self):
         if self.process:
@@ -285,8 +291,7 @@ class App:
             self.process = None
 
     def command(self, *words):
-        return subprocess.run([self.client, *words], env=self.environment, timeout=60,
-                              capture_output=True, text=True)
+        return subprocess.run([self.client, *words], timeout=60, capture_output=True, text=True)
 
     def ask(self, method, path, body=None):
         about = json.loads((self.session / "daemon.json").read_text(encoding="utf-8"))
@@ -418,12 +423,8 @@ def finding(app, check):
         """What Happy Bot finds, by the names Windows gives, for a failure."""
         return [name for name in listed
                 if any(row["title"] == name and row["subtitle"] == "Application" for row in quick(name.lower()))]
-    if not check("programs of the Start menu are found", found(), (program, listed)):
+    if not check("programs of the Start menu are found", found(), (program, len(listed))):
         print(f"     found: {programs()}", flush=True)
-        app.command("stop")
-        until(lambda: app.command("status").returncode != 0)
-        app.command("start")
-        print(f"     by a new daemon: {programs()}", flush=True)
     enter(word, lambda: quick(word))
     opened(check, "Enter starts the program in front", lambda w: program in w.title)
     until(lambda: opens("ctrl+alt+space"))
@@ -546,11 +547,34 @@ def scenario(app, model, check):
 
     consoles = [w.title for w in windows() if w.kind in CONSOLES and w.handle not in before]
     check("no console window opened", not consoles, consoles)
-    app.quit()
+    # What Setup does before it replaces the programs.
+    press("esc")
+    until(lambda: not shown(BAR))
+    until(lambda: opens("ctrl+alt+space"))
+    refused = app.command("quit")
+    check("an open search bar keeps an update away", refused.returncode != 0 and "unfinished" in refused.stderr
+          and app.process.poll() is None, (refused.stdout, refused.stderr))
+    press("esc")
+    until(lambda: not shown(BAR))
+    ended = until(lambda: (done := app.command("quit")).returncode == 0 and done, 10)
+    check("`happy-bot quit` ends app and daemon", ended and json.loads(ended.stdout).get("app") is True
+          and app.process.wait(1) == 0 and app.command("status").returncode != 0, ended)
+    check("and is content when nothing runs", app.command("quit").returncode == 0)
+    app.command("start")
     stopped = app.command("stop")
     check("`happy-bot stop` ends the daemon", stopped.returncode == 0 and app.command("status").returncode != 0,
           stopped.stderr)
     check("and is content when none runs", app.command("stop").returncode == 0)
+
+
+def begin(pictures):
+    """Only where Happy Bot has nothing to lose. Returns the checks."""
+    if STORAGE.exists() or registry(RUN, "Happy Bot") or registry(CHOICE, "Happy Bot"):
+        raise SystemExit("This account uses Happy Bot. Run this on a test account.")
+    if pictures:
+        pictures.mkdir(parents=True, exist_ok=True)
+    user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    return Checks(pictures)
 
 
 def main():
@@ -558,27 +582,23 @@ def main():
     arguments.add_argument("app", type=lambda text: Path(text).resolve(strict=True))
     arguments.add_argument("--pictures", type=Path)
     options = arguments.parse_args()
-    if registry(RUN, "Happy Bot") or registry(CHOICE, "Happy Bot"):
-        raise SystemExit("Happy Bot starts at login for this account. Run this on a test account.")
-    if options.pictures:
-        options.pictures.mkdir(parents=True, exist_ok=True)
-    user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-    check = Checks(options.pictures)
+    check = begin(options.pictures)
     theme = registry(THEME, "AppsUseLightTheme")
     appearance((1, winreg.REG_DWORD))
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as storage:
-        model = Model()
-        app = App(options.app, Path(storage).resolve(), model)
-        try:
-            scenario(app, model, check)
-        except Exception:
-            check("the scenario ran to its end", False, traceback.format_exc())
-        finally:
-            app.quit()
-            app.command("stop")
-            change(CHOICE, "Happy Bot", None)
-            change(RUN, "Happy Bot", None)
-            appearance(theme)
+    model = Model()
+    app = App(options.app, model)
+    try:
+        scenario(app, model, check)
+    except Exception:
+        check("the scenario ran to its end", False, traceback.format_exc())
+    finally:
+        app.quit()
+        app.command("stop")
+        change(CHOICE, "Happy Bot", None)
+        change(RUN, "Happy Bot", None)
+        appearance(theme)
+        # `begin` made sure that this folder is the script's own.
+        shutil.rmtree(STORAGE, ignore_errors=True)
     raise SystemExit(1 if check.failed else 0)
 
 

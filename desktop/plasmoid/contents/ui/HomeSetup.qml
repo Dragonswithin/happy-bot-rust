@@ -19,7 +19,8 @@ import org.kde.kirigami as Kirigami
  * Assistant shows where it is, with Change and Disconnect (`POST /home/remove`). The token never comes
  * back from the daemon: a saved one shows as "Saved" and is kept when left empty for the same address.
  *
- * A user with none is told what Home Assistant is (free, open source, local) and can have Happy Bot set
+ * Where Happy Bot can run one (not in SharedUiPreferences `missing`), a user with none is told what Home
+ * Assistant is (free, open source, local) and can have Happy Bot set
  * it up on this computer (`POST /home/setup` with the password they will sign in with; it runs in the
  * daemon's background, and this page asks for `GET /home` every `pollMs` meanwhile). Once it is Happy
  * Bot's own, "Open Home Assistant" opens it in the browser to add devices, and "Remove Home Assistant"
@@ -113,7 +114,7 @@ ColumnLayout {
     // --- No Home Assistant yet: what it is, and setting one up here -------------------------------
     ColumnLayout {
         objectName: "homeOwnOffer"
-        visible: !!home.info && !home.info.ready && !home.editing
+        visible: !!home.info && !home.info.ready && !home.editing && !SharedUiPreferences.missing.includes("own_home")
         Layout.fillWidth: true
         Kirigami.Heading { level: 3; text: Messages.i18n("Don't have one?") }
         QQC2.Label {

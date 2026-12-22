@@ -24,12 +24,13 @@ fn image(ext: &str) -> bool {
         "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp"
     )
 }
+/// Separate programs read PDF files and pictures. Windows has none of them yet.
 pub fn supported(path: &Path, ocr: bool) -> bool {
     let ext = extension(path);
     matches!(
         ext.as_str(),
-        "txt" | "md" | "markdown" | "rst" | "pdf" | "odt" | "docx"
-    ) || ocr && image(&ext)
+        "txt" | "md" | "markdown" | "rst" | "odt" | "docx"
+    ) || cfg!(target_os = "linux") && (ext == "pdf" || ocr && image(&ext))
 }
 fn extension(path: &Path) -> String {
     path.extension()

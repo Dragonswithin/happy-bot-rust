@@ -16,7 +16,7 @@ add_library(happybotbridge MODULE bridge/client.cpp)
 target_link_libraries(happybotbridge PRIVATE Qt6::Core Qt6::Gui Qt6::Qml)
 if(WIN32)
     # No console window for the app, and the plugin name that qmldir gives.
-    target_sources(happy-bot-ui PRIVATE bridge/winhost.cpp)
+    target_sources(happy-bot-ui PRIVATE bridge/winhost.cpp windows/app.rc)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Quick)
     target_link_libraries(happy-bot-ui PRIVATE Qt6::Quick)
     set_target_properties(happy-bot-ui PROPERTIES WIN32_EXECUTABLE ON)

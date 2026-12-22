@@ -17,7 +17,8 @@ import "commandLine.js" as CommandLine
  * Form on Settings → Advanced (AdvancedTools.qml) for connecting a tool server (an MCP server) that
  * the scan did not find: a name, the command that starts it (one line, split
  * by commandLine.js) or, for one reached over HTTP, its web address, and
- * whether it only looks things up. Its environment, allowed tools and role
+ * whether it only looks things up. Where no tool program can run (`programs`
+ * in SharedUiPreferences `missing`) it takes a web address only. Its environment, allowed tools and role
  * are set afterwards in its own details (ToolServerDetails.qml) and the
  * search rows.
  *
@@ -33,6 +34,7 @@ ColumnLayout {
     readonly property string serverName: name.text.trim()
     readonly property var words: CommandLine.split(commandLine.text)
     readonly property bool remote: /^https?:\/\/\S+$/.test(commandLine.text.trim())
+    readonly property bool programsOffered: !SharedUiPreferences.missing.includes("programs")
     readonly property bool nameTaken: form.page.settings !== null
         && form.page.settings.tool_servers[form.serverName] !== undefined
 
@@ -46,6 +48,7 @@ ColumnLayout {
 
     ThemedControls.TextField {
         id: name
+        objectName: "serverName"
         Layout.fillWidth: true
         placeholderText: Messages.i18n("For example notes-search")
         validator: RegularExpressionValidator { regularExpression: /[A-Za-z0-9_.-]{0,64}/ }
@@ -60,13 +63,15 @@ ColumnLayout {
     }
 
     QQC2.Label {
-        text: Messages.i18n("Start command or web address:")
+        text: form.programsOffered ? Messages.i18n("Start command or web address:") : Messages.i18n("Web address:")
     }
 
     ThemedControls.TextField {
         id: commandLine
+        objectName: "serverCommand"
         Layout.fillWidth: true
-        placeholderText: Messages.i18n("For example npx -y some-mcp-server, or https://example.com/mcp")
+        placeholderText: form.programsOffered ? Messages.i18n("For example npx -y some-mcp-server, or https://example.com/mcp")
+            : Messages.i18n("For example https://example.com/mcp")
     }
 
     SetupCheckBox {
@@ -80,13 +85,17 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font: Kirigami.Theme.smallFont
         opacity: 0.7
-        text: Messages.i18n("The tool's own instructions give this command or address. API keys go in its Environment (or Headers, for an address) after adding it.")
+        text: form.programsOffered
+            ? Messages.i18n("The tool's own instructions give this command or address. API keys go in its Environment (or Headers, for an address) after adding it.")
+            : Messages.i18n("The tool's own instructions give this address. API keys go in its Headers after adding it.")
     }
 
     ThemedControls.Button {
+        objectName: "serverConnect"
         text: Messages.i18n("Connect")
         icon.name: "list-add"
         enabled: form.serverName.length > 0 && !form.nameTaken && form.words.length > 0
+            && (form.remote || form.programsOffered)
         onClicked: {
             const serverName = form.serverName;
             const words = form.words;
