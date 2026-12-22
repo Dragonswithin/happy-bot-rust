@@ -15,7 +15,7 @@ const OLD: &str = "r1";
 const NEW: &str = "r2";
 
 fn bundled() -> Value {
-    serde_json::from_str(include_str!("../../src/linux/pictures/picture_models.json")).unwrap()
+    serde_json::from_str(include_str!("../../../../feeds/picture_models.json")).unwrap()
 }
 fn location(root: &Path) -> PathBuf {
     root.join("data/happy-bot/features/pictures")

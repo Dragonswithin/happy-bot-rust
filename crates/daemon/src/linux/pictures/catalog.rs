@@ -2,8 +2,9 @@
 //! build that "Set it up for me" offers, ported from the reference
 //! `picture_catalog.py`.
 //!
-//! `picture_models.json` is maintained here and is also the published copy
-//! (`FEED`, this file on the project's main branch). `current`
+//! `feeds/picture_models.json` is maintained here and is also the published
+//! copy that installed builds read from the project's main branch (`FEED`), so
+//! that file must keep its path. `current`
 //! returns the newest good list: a copy published by the project and saved in
 //! the runtime folder (`picture-catalog.json`) when its revision is not older
 //! than the bundled one, else the bundled list. `refresh` fetches the published
@@ -23,7 +24,8 @@ use regex::Regex;
 use serde_json::{Value, json};
 use std::{sync::LazyLock, time::Duration};
 
-const FEED: &str = "https://raw.githubusercontent.com/Dragonswithin/happy-bot-rust/main/crates/daemon/src/linux/pictures/picture_models.json";
+const FEED: &str =
+    "https://raw.githubusercontent.com/Dragonswithin/happy-bot-rust/main/feeds/picture_models.json";
 const DAY: f64 = 86400.;
 const MAX_BYTES: usize = 256 * 1024;
 pub(super) const SIZES: [&str; 4] = ["cpu", "small", "middle", "large"];
@@ -38,8 +40,11 @@ const ROLES: [&str; 8] = [
     "llm_vision",
 ];
 static BUNDLED: LazyLock<Value> = LazyLock::new(|| {
-    checked(&serde_json::from_str(include_str!("picture_models.json")).expect("bundled JSON"))
-        .expect("bundled picture model list")
+    checked(
+        &serde_json::from_str(include_str!("../../../../../feeds/picture_models.json"))
+            .expect("bundled JSON"),
+    )
+    .expect("bundled picture model list")
 });
 static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 

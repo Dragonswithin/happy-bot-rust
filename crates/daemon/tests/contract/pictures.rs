@@ -517,8 +517,7 @@ fn the_reference_generator_unit_starts_on_demand_and_is_removed() {
             .unwrap()
             .to_owned();
         let doc: Value =
-            serde_json::from_str(include_str!("../../src/linux/pictures/picture_models.json"))
-                .unwrap();
+            serde_json::from_str(include_str!("../../../../feeds/picture_models.json")).unwrap();
         let release = doc["server"]["release"].as_str().unwrap();
         for kind in ["vulkan", "cpu"] {
             let dir = location.join(format!("sd-{release}-{kind}"));

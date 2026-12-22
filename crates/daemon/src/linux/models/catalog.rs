@@ -1,5 +1,9 @@
 //! Reviewed, hardware-specific choices. Refresh only reads bounded public
 //! metadata from fixed publishers, never a locally supplied mirror or script.
+//!
+//! `feeds/starter_models.json` is the bundled list and also the published copy
+//! that installed builds read from the project's main branch (`FEED`), so that
+//! file must keep its path.
 use super::super::{api, engine, store, system};
 use super::{Fault, Result, Session, installed, network, platform, starter};
 use serde_json::{Value, json};
@@ -13,9 +17,11 @@ use std::{
 use tokio::sync::Mutex;
 
 const GIB: f64 = 1073741824.;
-const FEED: &str = "https://raw.githubusercontent.com/Dragonswithin/happy-bot-rust/main/crates/daemon/src/linux/models/starter_models.json";
-static BUNDLED: LazyLock<Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("starter_models.json")).unwrap());
+const FEED: &str =
+    "https://raw.githubusercontent.com/Dragonswithin/happy-bot-rust/main/feeds/starter_models.json";
+static BUNDLED: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../feeds/starter_models.json")).unwrap()
+});
 static LOCK: Mutex<()> = Mutex::const_new(());
 fn invalid() -> Fault {
     Fault::failed("The published recommendations could not be verified. Using the last good copy.")
