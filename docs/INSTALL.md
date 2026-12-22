@@ -1,5 +1,7 @@
 # Install and update the Rust preview
 
+Windows has a [Setup of its own](WINDOWS.md#setup), which is still being tested. This page is about Linux.
+
 This is a per-user Wayland preview. See [current capabilities](CAPABILITIES.md) for
 tested workflows, live checks and limitations. A saved change or an assistant turn
 can write to the active profile. Back it up separately before switching builds.

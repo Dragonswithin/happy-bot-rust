@@ -9,3 +9,8 @@
 # docs/ARCHITECTURE.md#desktop-prototype-and-integration-tests.
 [env]
 AWS_LC_SYS_USE_SYSTEM = "0"
+
+# The Windows programs contain Microsoft's C runtime, so they start on a computer
+# that lacks it. Setup runs one of them before anything is installed.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

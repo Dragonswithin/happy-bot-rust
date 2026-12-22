@@ -73,6 +73,48 @@ jobs:
       # AWS-LC compiles C for the target even for `cargo check`.
       - run: apt-get update && apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
       - run: cargo check --workspace --locked --target x86_64-pc-windows-gnu
+  # The package people install, optimized as for a release, and its Setup:
+  # install, update, return to the build before and uninstall.
+  windows-setup:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.99 --profile minimal
+      - run: rustup default 1.99
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-release-1.99-${{ hashFiles('Cargo.lock') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/package/*.7z
+            ${{ runner.temp }}/package/*.tar.xz
+            ${{ runner.temp }}/package/innosetup.exe
+          key: windows-package-${{ hashFiles('desktop/windows/package.py', 'desktop/windows/installer.py') }}
+      - run: cargo build --release --workspace --locked
+      - name: Put the app together
+        run: python desktop/windows/package.py target/release "${{ runner.temp }}/happy-bot" --cache "${{ runner.temp }}/package"
+      - name: Make Setup
+        run: python desktop/windows/installer.py "${{ runner.temp }}/happy-bot" "${{ runner.temp }}/setup" --cache "${{ runner.temp }}/package"
+      - name: Install, update and remove it
+        shell: bash
+        run: |
+          python tests/windows/setup.py "$RUNNER_TEMP/happy-bot" --setup "$RUNNER_TEMP"/setup/HappyBot-*.exe \
+            --cache "$RUNNER_TEMP/package" --pictures "$RUNNER_TEMP/pictures"
+      # Unsigned, for the test machine. Nobody should install it for daily use yet.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-setup-test-build
+          path: |
+            ${{ runner.temp }}/setup
+            ${{ runner.temp }}/pictures
+          retention-days: 7
+          if-no-files-found: ignore
   windows:
     runs-on: windows-2025
     timeout-minutes: 45
@@ -95,7 +137,7 @@ jobs:
           path: |
             ${{ runner.temp }}/package/*.7z
             ${{ runner.temp }}/package/*.tar.xz
-          key: windows-package-${{ hashFiles('desktop/windows/package.py') }}
+          key: windows-package-${{ hashFiles('desktop/windows/package.py', 'desktop/windows/installer.py') }}
       - run: cargo build --workspace --locked
       - name: Put the app together
         run: python desktop/windows/package.py target/debug "${{ runner.temp }}/happy-bot" --cache "${{ runner.temp }}/package"
