@@ -49,6 +49,23 @@ pub(super) mod app_actions {
         later()
     }
 }
+/// Paired phones. Nothing listens for them on Windows.
+pub(super) mod phone {
+    use super::{super::Session, *};
+    #[derive(Default)]
+    pub(in crate::session) struct Hub;
+    impl Hub {
+        pub fn check(&self) -> Option<(bool, String, String)> {
+            None
+        }
+    }
+    pub(in crate::session) mod desk {
+        use super::*;
+        pub(in crate::session) async fn route(_: &Session, _: &Input) -> Result {
+            later()
+        }
+    }
+}
 /// Bookmarks and visited pages of the browsers.
 pub(super) mod browsers {
     use super::{super::Session, *};

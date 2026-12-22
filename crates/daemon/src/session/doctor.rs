@@ -3,8 +3,8 @@
 //! Each row names one thing Happy Bot needs, whether it works, what was found
 //! and how to fix it. Rows cover the chosen model, every enabled tool server,
 //! the two search tools, permission to type into other apps, helper programs,
-//! the panel widget (KDE only), the offline library, scheduled routines and the
-//! daemon itself. Models and tools are listed without sending a prompt, invoking
+//! the panel widget (KDE only), the offline library, scheduled routines, phone
+//! access while it is switched on and the daemon itself. Models and tools are listed without sending a prompt, invoking
 //! a tool, probing an unconfigured hosted endpoint or buying tokens. Nothing is
 //! repaired here, except that a local model service Happy Bot manages is started
 //! so that it can answer.
@@ -212,6 +212,9 @@ pub(super) async fn run(s: &Session) -> Result {
             &result.unwrap_or_else(|e| e),
             "Restart the Happy Bot user service, which sets up its routines again.",
         ));
+    }
+    if let Some((ok, detail, fix)) = s.phones.check() {
+        rows.push(check("Phone access", ok, &detail, &fix));
     }
     let mut status = s.state.clone();
     s.runtime_status(&mut status);

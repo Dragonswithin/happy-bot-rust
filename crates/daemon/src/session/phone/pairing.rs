@@ -150,7 +150,10 @@ impl Pairing {
             Stage::Waiting(c) => c.pin == *pin && !self.expired(),
             Stage::Trial(c, _) => c.pin == *pin && !self.expired(),
             // Long enough to tell the phone how it ended.
-            Stage::Declined(p) | Stage::Done(p) => p == pin && !self.expired(),
+            Stage::Declined(p) => p == pin && !self.expired(),
+            // From here on only the list of phones counts. Vouching for the key
+            // here as well would keep a phone in after its removal.
+            Stage::Done(_) => false,
         }
     }
     pub fn hello(&mut self, pin: Pin, name: String, model: String) -> Result<[u8; 32]> {

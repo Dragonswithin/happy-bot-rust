@@ -200,6 +200,28 @@ impl Hub {
             Ok(name)
         })
     }
+    /// The self-check's row, or nothing while phone access is off.
+    pub fn check(&self) -> Option<(bool, String, String)> {
+        let status = lock(&self.status).clone();
+        Some(match status {
+            Status::Off => return None,
+            Status::Paused => (true, "Paused.".into(), String::new()),
+            Status::Listening(port) => {
+                let phones = self.book().map_or(0, |b| b.phones.len());
+                let here = lock(&self.connected).len();
+                (
+                    true,
+                    format!("Port {port} is open. {phones} paired, {here} connected now."),
+                    String::new(),
+                )
+            }
+            Status::Failed(why) => (
+                false,
+                why,
+                "In Settings → Phone access, choose another port or switch it off.".into(),
+            ),
+        })
+    }
     fn set_status(&self, status: Status) {
         let mut held = lock(&self.status);
         if *held != status {

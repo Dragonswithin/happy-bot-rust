@@ -1238,6 +1238,10 @@ mod library;
 mod mail;
 #[path = "contract/office.rs"]
 mod office;
+#[path = "contract/phone_access.rs"]
+mod phone_access;
+#[path = "contract/phone_fixture.rs"]
+mod phone_fixture;
 #[path = "contract/phone_tools.rs"]
 mod phone_tools;
 #[path = "../src/session/photos/samples.rs"]
