@@ -12,9 +12,7 @@ mod absent;
 #[cfg(target_os = "linux")]
 mod app_commands;
 mod approval;
-#[cfg(target_os = "linux")]
 mod apps;
-#[cfg(target_os = "linux")]
 mod archives;
 mod basics;
 #[cfg(target_os = "linux")]
@@ -28,7 +26,8 @@ mod defaults;
 mod desktop;
 #[cfg(target_os = "linux")]
 mod developer;
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, test))]
+mod differences;
 mod files;
 pub(super) mod gate;
 #[cfg(target_os = "linux")]
@@ -37,21 +36,16 @@ mod git;
 mod gui;
 #[cfg(target_os = "linux")]
 mod host;
-#[cfg(target_os = "linux")]
 mod inspect;
 #[cfg(target_os = "linux")]
 mod inventory;
-#[cfg(target_os = "linux")]
 mod listing;
-#[cfg(target_os = "linux")]
 mod moves;
 #[cfg(target_os = "linux")]
 mod notifications;
-#[cfg(target_os = "linux")]
 mod observe;
 mod operations;
 mod order;
-#[cfg(target_os = "linux")]
 mod outputs;
 #[cfg(target_os = "linux")]
 mod package_commands;
@@ -63,12 +57,12 @@ mod paths;
 mod phone;
 mod places;
 mod public;
-#[cfg(target_os = "linux")]
 mod renames;
-#[cfg(target_os = "linux")]
 pub(super) mod reversal;
 #[cfg(target_os = "linux")]
 pub(super) mod sandbox;
+#[cfg(any(windows, test))]
+mod scan;
 #[cfg(target_os = "linux")]
 mod screen;
 #[cfg(target_os = "linux")]
@@ -105,9 +99,7 @@ mod shell_words;
 mod software;
 #[cfg(target_os = "linux")]
 mod terminal;
-#[cfg(target_os = "linux")]
 mod transfer;
-#[cfg(target_os = "linux")]
 mod trash;
 #[cfg(target_os = "linux")]
 mod updates;
@@ -121,6 +113,8 @@ mod widgets;
 mod window_scripts;
 #[cfg(target_os = "linux")]
 mod windows;
+#[cfg(any(windows, test))]
+mod wording;
 #[cfg(target_os = "linux")]
 mod workspace;
 use super::{
@@ -148,7 +142,12 @@ pub(super) use visibility::after_turn;
 // Descriptions and JSON schemas from Happy Bot KDE's MIT-licensed tool catalogue.
 // Only implemented, configured operations are offered for each request.
 static CATALOG: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("tools/catalog.json")).expect("bundled tool catalog")
+    #[cfg_attr(not(windows), expect(unused_mut))]
+    let mut catalog =
+        serde_json::from_str(include_str!("tools/catalog.json")).expect("bundled tool catalog");
+    #[cfg(windows)]
+    wording::apply(&mut catalog);
+    catalog
 });
 pub(super) fn enabled(c: &Config, name: &str) -> bool {
     let group = CATALOG[name]["group"].as_str().unwrap_or_default();
@@ -218,7 +217,7 @@ pub(super) fn registry(
                 || software::NAMES.contains(&n)
                 || updates::NAMES.contains(&n)
                 || phone::NAMES.contains(&n)
-                || n == "browser_bookmarks" => {}
+                || n == "browser_bookmarks" && cfg!(target_os = "linux") => {}
             // Public services stay out of the request while Local Only is on.
             n if (places::NAMES.contains(&n) || n == "read_web_page") && !c.agent.local_only => {}
             n if desktop::offered(n) => (),

@@ -19,7 +19,7 @@ use windows::{
 
 /// Where Windows finds an application by its ID. The app draws the icon of an
 /// entry from the same address (desktop/bridge/winhost.cpp).
-const APPLICATIONS: &str = r"shell:AppsFolder\";
+pub(super) const APPLICATIONS: &str = r"shell:AppsFolder\";
 const SETTINGS: &str = "ms-settings:";
 
 /// Settings pages: title, address, icon, and other words people use for them.
@@ -305,9 +305,14 @@ fn entry(kind: ActionType, target: String, title: &str, icon: String, words: &st
 
 pub(crate) fn catalog() -> Vec<Entry> {
     let _com = com::Apartment::enter();
-    let applications = applications().unwrap_or_default().into_iter().map(|app| {
-        let icon = format!("{APPLICATIONS}{}", app.id);
-        entry(ActionType::Launch, app.id, &app.name, icon, "")
+    let applications = applications().unwrap_or_else(|e| {
+        eprintln!("The Start menu could not be read. {e}");
+        Vec::new()
+    });
+    let applications = applications.into_iter();
+    let applications = applications.map(|(name, id)| {
+        let icon = format!("{APPLICATIONS}{id}");
+        entry(ActionType::Launch, id, &name, icon, "")
     });
     let settings = PAGES.iter().map(|(title, page, icon, words)| {
         let target = format!("{SETTINGS}{page}");
@@ -316,12 +321,9 @@ pub(crate) fn catalog() -> Vec<Entry> {
     applications.chain(settings).collect()
 }
 
-struct Application {
-    id: String,
-    name: String,
-}
-/// Everything the Start menu lists, except its links to web pages.
-fn applications() -> Result<Vec<Application>> {
+/// Names and IDs of everything the Start menu lists, except its links to web
+/// pages. The caller has entered an apartment.
+pub(super) fn applications() -> Result<Vec<(String, String)>> {
     let mut found = Vec::new();
     // SAFETY: the interfaces are owned here, and Windows fills one place at a
     // time and tells whether it did. `text` frees each name.
@@ -340,7 +342,7 @@ fn applications() -> Result<Vec<Application>> {
                 && !id.is_empty()
                 && !id.contains("://")
             {
-                found.push(Application { id, name });
+                found.push((name, id));
             }
         }
     }
@@ -377,19 +379,65 @@ mod tests {
         assert!(display.words.contains("brightness"));
     }
 
-    /// Wine has no list of applications.
+    /// The daemon reads the list for hours, each time on another thread.
+    #[test]
+    fn the_list_stays_complete_when_it_is_read_again() {
+        let read = || {
+            std::thread::spawn(|| {
+                let _com = com::Apartment::enter();
+                applications().map_or(0, |list| list.len())
+            })
+            .join()
+            .unwrap()
+        };
+        let counts = [read(), read(), read(), read()];
+        assert!(counts.iter().all(|n| *n == counts[0]), "{counts:?}");
+    }
+
+    /// Set for the copy of this test that runs with another folder for its files.
+    const MOVED: &str = "HAPPY_BOT_TEST_MOVED";
+
+    /// The list must be the one Windows itself gives, also for a program whose
+    /// own files are elsewhere. Wine has no list of applications.
     #[test]
     fn the_start_menu_lists_applications() {
         if std::env::var_os("WINEPREFIX").is_some() {
             return;
         }
-        let entries = catalog();
-        let apps: Vec<_> = entries
-            .iter()
-            .filter(|e| e.result.action.kind == ActionType::Launch)
-            .map(|e| (&e.result.title, &e.result.action.target))
+        let _com = com::Apartment::enter();
+        let names: Vec<String> = applications()
+            .unwrap()
+            .into_iter()
+            .map(|(n, _)| n)
             .collect();
-        println!("{apps:#?}");
-        assert!(!apps.is_empty());
+        let listed = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command"])
+            .arg("[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | Where-Object AppID -NotLike '*://*' | ForEach-Object Name")
+            .output()
+            .unwrap();
+        let listed = String::from_utf8(listed.stdout).unwrap();
+        let missing: Vec<&str> = listed
+            .lines()
+            .filter(|name| !name.is_empty() && !names.iter().any(|n| n == name))
+            .collect();
+        assert!(
+            !names.is_empty() && missing.is_empty(),
+            "missing {missing:?} in {names:?}"
+        );
+        if std::env::var_os(MOVED).is_some() {
+            return;
+        }
+        let elsewhere = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("the_start_menu_lists_applications")
+            .env("LOCALAPPDATA", elsewhere.path())
+            .env(MOVED, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
     }
 }

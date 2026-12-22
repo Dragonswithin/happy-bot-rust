@@ -11,6 +11,10 @@
 //! A regular file with several hard links has no canonical name and is refused,
 //! matching `attachments::checked_path`.
 //!
+//! On Windows, `absolute` also refuses a path that is not an ordinary one on a
+//! drive (`happy_bot_core::paths`), because looking at `\\server\share` already
+//! sends the user's sign-in there.
+//!
 //! `system_reason` names the system locations (`SYSTEM_PATHS`, the reference
 //! `shell_risk.SYSTEM_PATHS`) that make a write `danger`. `Identity` and
 //! `Stamp` capture what a destination was when a call was assessed, so a
@@ -19,10 +23,9 @@
 //! a blocking thread when it may touch slow storage.
 use super::{Fault, Result};
 use crate::session::platform;
+use happy_bot_core::paths::is_local;
 use happy_bot_platform::disk;
-pub(super) use happy_bot_platform::disk::{Identity, Stamp};
-#[cfg(target_os = "linux")]
-pub(super) use happy_bot_platform::disk::{identity, stamp};
+pub(super) use happy_bot_platform::disk::{Identity, Stamp, identity, recased, stamp};
 use std::path::{Component, Path, PathBuf};
 
 /// Locations whose change could stop the system working (Happy Bot KDE `shell_risk.SYSTEM_PATHS`).
@@ -83,7 +86,7 @@ pub(super) fn absolute(workspace: &str, raw: &str) -> Result<PathBuf> {
     }
     let path = if raw == "~" {
         platform::home()
-    } else if let Some(rest) = raw.strip_prefix("~/") {
+    } else if let Some(rest) = below_home(raw) {
         platform::home().join(rest)
     } else if Path::new(raw).is_absolute() {
         raw.into()
@@ -94,7 +97,18 @@ pub(super) fn absolute(workspace: &str, raw: &str) -> Result<PathBuf> {
             "Use an absolute path or choose a project folder.",
         ));
     };
-    Ok(normalize(&path))
+    let path = normalize(&path);
+    if !is_local(&path) {
+        return Err(Fault::invalid(
+            "Choose an ordinary file or folder on this computer.",
+        ));
+    }
+    Ok(path)
+}
+/// What follows `~/`, which Windows users also write as `~\`.
+pub(super) fn below_home(raw: &str) -> Option<&str> {
+    raw.strip_prefix("~/")
+        .or_else(|| raw.strip_prefix(r"~\").filter(|_| cfg!(windows)))
 }
 
 /// The path with its deepest existing ancestor's links resolved. Works for paths that do not exist yet.
@@ -161,11 +175,20 @@ pub(super) fn system_reason(path: &Path) -> Option<String> {
 }
 
 /// `$XDG_DATA_HOME`, where the home trash and the recently-used list live.
+#[cfg(target_os = "linux")]
 pub(super) fn data_home() -> PathBuf {
     platform::xdg("XDG_DATA_HOME", &platform::home().join(".local/share"))
 }
 
+/// Whether `path` lies in a Recycle Bin, which each drive keeps in its first folder.
+#[cfg(windows)]
+pub(super) fn in_trash(path: &Path) -> bool {
+    resolved(path)
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case("$Recycle.Bin"))
+}
 /// Whether `path` lies in a desktop trash folder: the home trash, or a volume's `.Trash` or `.Trash-UID`.
+#[cfg(target_os = "linux")]
 pub(super) fn in_trash(path: &Path) -> bool {
     let real = resolved(path);
     let home = resolved(&data_home().join("Trash"));
@@ -179,10 +202,13 @@ pub(super) fn in_trash(path: &Path) -> bool {
         })
 }
 
-/// Where `source` ends up: inside `destination` if that is an existing folder.
+/// Where `source` ends up: inside `destination` if that is an existing folder,
+/// other than itself in another case.
 pub(super) fn landing(source: &Path, destination: &Path) -> PathBuf {
     match source.file_name() {
-        Some(name) if destination.is_dir() => destination.join(name),
+        Some(name) if destination.is_dir() && !recased(source, destination) => {
+            destination.join(name)
+        }
         _ => destination.to_path_buf(),
     }
 }
@@ -247,6 +273,33 @@ mod tests {
             assert!(system_reason(&inside).is_some(), "{path}");
         }
         assert!(system_reason(&PathBuf::from(format!("{windows} notes"))).is_none());
+        assert!(in_trash(Path::new(r"C:\$RECYCLE.BIN\S-1-5-21\$R123.txt")));
+        assert!(!in_trash(Path::new(r"C:\Recycle\a.txt")));
+    }
+    #[cfg(windows)]
+    #[test]
+    fn only_ordinary_windows_paths_are_accepted() {
+        for path in [
+            r"\\server\share\a.txt",
+            "//server/share/a.txt",
+            r"\\?\UNC\server\share\a.txt",
+            r"\\.\pipe\name",
+            r"C:\notes.txt:hidden",
+            r"C:\folder\CON",
+        ] {
+            assert_eq!(
+                absolute(r"C:\work", path).unwrap_err().code,
+                "invalid",
+                "{path}"
+            );
+        }
+        let home = platform::home();
+        assert_eq!(absolute("", r"~\a.txt").unwrap(), home.join("a.txt"));
+        assert_eq!(absolute("", "~/a.txt").unwrap(), home.join("a.txt"));
+        assert_eq!(
+            absolute("", "c:/x/../a.txt").unwrap(),
+            Path::new(r"c:\a.txt")
+        );
     }
     #[test]
     fn a_second_name_for_a_file_is_refused() {

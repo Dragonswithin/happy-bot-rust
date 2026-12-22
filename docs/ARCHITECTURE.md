@@ -162,7 +162,7 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - caseless supplies Unicode case folding for remembered facts, migrated website names and local filename and application matching.
 - freedesktop-desktop-entry decodes registered application and settings entries with localized names. Happy Bot delegates application launching to GIO.
 - chrono-tz checks saved clock names against the IANA time zone database without consulting user files.
-- oncalendar parses routine schedules in memory on all desktops. Its optional scheduler and system time zone lookup are disabled.
+- oncalendar parses routine schedules in memory on all desktops. Its optional scheduler and system time zone lookup are disabled. On Windows `routines/calendar.rs` finds the next time in its normalized text with chrono.
 - futures-util adapts bounded turn event channels for the streaming HTTP response and supplies the deterministic concurrency test.
 - reqwest with rustls drives asynchronous, cancelable provider calls. The synchronous ureq client remains for short CLI and index requests. Model requests disable redirects and proxies to keep credentials bound to the selected origin.
 - The daemon uses chrono-tz for city clocks and regex for bounded instant answer patterns. flate2 reads compressed Plasma emoji dictionaries. emojis supplies names when Plasma is absent and unicode_names2 supplies the Unicode names of symbols.
@@ -179,6 +179,7 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - The daemon persists alarms and reminders with chrono's serde support. notify-send delivers alerts. The bundled KDE sounds use pw-play, paplay or aplay in order, sharing an audio lock with recording.
 - zip with deflate also writes the Office Open XML files the office tools make; flate2 compresses Immich database backups; rusqlite keeps the own photo index; roxmltree also reads mail autoconfig documents.
 - tokio-rustls (approved 18 December 2026, already locked through reqwest) encrypts IMAP and SMTP with implicit TLS or STARTTLS on the same AWS-LC provider. Certificates come from the system trust bundle, parsed with rustls' bundled PEM reader, and must name the configured host.
+- rustls-platform-verifier (Windows only, already locked through reqwest) lets Windows judge the certificates of mail servers, because it has no trust bundle to read. The HTTP clients use it on both systems.
 - roxmltree parses bounded CalDAV and CardDAV XML responses with document types disabled. Accounts use the existing HTTPS client. Server-provided links and redirects must remain on the configured origin.
 - chrono formats local request times, calendar dates and usage periods. sha2 checks attachment and settings snapshots for changes before use.
 - rcgen, hyper-util, h2 (through hyper), qrcodegen and image serve phone access, on Linux only. Their reasons are in [PHONE.md](PHONE.md#dependencies). aws-lc-rs, already locked as rustls' provider, checks pairing proofs and a phone's confirmation signatures.
@@ -192,7 +193,10 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - windows holds Microsoft's Rust bindings for the Windows API (MIT or Apache-2.0, Windows builds only). The platform
   crate uses them for owner-only access lists, file identity and replacement, job objects, process start times,
   known folders, name comparison, the list of file types Windows considers dangerous and the login entry. It also
-  reaches the shell (applications, opening, recent files) and Windows Search through COM.
+  reaches the shell (applications, opening, recent files, the Recycle Bin), Windows Search and the list of networks
+  through COM, shows notifications, plays sounds, and reads monitors, drives, Bluetooth devices and the battery.
+  windows-core belongs to it and is named directly because the `implement` macro, which writes the object that
+  watches every deletion, needs it.
 - rustix supplies page size, CPU ticks and Linux process descriptors so a
   confirmed quit request cannot be redirected by PID reuse during a stop.
 - tempfile isolates test homes and private, short-lived database copies.

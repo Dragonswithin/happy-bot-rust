@@ -13,19 +13,25 @@
 //! Routines page to save like any other routine; nothing is saved here. The
 //! system prompt lists every routine (`context::instructions`) so naming one runs it.
 //! Session events are handled in `events` without installing extra units.
+//! Windows has no systemd: `keeper` starts everything there while the daemon runs.
+#[cfg(any(windows, test))]
+mod calendar;
 #[cfg(target_os = "linux")]
 pub(super) mod events;
+#[cfg(any(windows, test))]
+pub(super) mod keeper;
 #[cfg(target_os = "linux")]
 mod schedule;
 #[cfg(target_os = "linux")]
 mod units;
-#[cfg(windows)]
-use super::absent::schedule;
 use super::{
     Session,
     api::{Fault, Input, Result},
 };
 use happy_bot_core::schema::{Config, Routine};
+#[cfg(windows)]
+pub(super) use keeper::{check, sync};
+#[cfg(target_os = "linux")]
 pub(super) use schedule::{check, sync};
 use serde_json::{Value, json};
 

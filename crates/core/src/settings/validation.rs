@@ -49,6 +49,10 @@ fn normalized(expanded: &Path, normalize: bool) -> String {
     }
     p.display().to_string()
 }
+/// Absolute on this system, or below a home folder (`~`).
+pub(super) fn rooted(value: &str) -> bool {
+    value.starts_with('~') || Path::new(value).is_absolute()
+}
 fn trim(s: &mut String) {
     *s = s.trim().to_owned()
 }
@@ -338,7 +342,7 @@ pub(super) fn features(s: &mut Config, c: &Choices, home: &Path) -> Checked<()> 
     ] {
         trim(v);
         valid(
-            v.is_empty() || v.starts_with(['~', '/']),
+            v.is_empty() || rooted(v),
             format!("'personal': '{k}' must be empty or an absolute path"),
         )?;
         *v = path(v, home, false)

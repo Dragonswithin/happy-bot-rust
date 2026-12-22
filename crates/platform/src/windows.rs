@@ -1,11 +1,14 @@
 //! Windows adapter for the session daemon and command line.
 //!
 //! `disk`, `process`, `session`, `launch` and `catalog` offer the same functions
-//! as their Linux counterparts. `index` asks Windows Search, `recent` reads the documents
-//! opened lately, and `com` holds what these share. The user is identified by the security
-//! identifier (SID) of this process. `Native` reports no desktop integration that could be
-//! controlled. Everything Happy Bot stores lies below one
-//! folder, `%LOCALAPPDATA%\Happy Bot`, so one rule can keep programs out.
+//! as their Linux counterparts. `applications` lists the Start menu, `index` asks
+//! Windows Search, `recent` reads the documents opened lately, `recycle` uses the
+//! Recycle Bin, `usage` measures drives and folders, `origin` reads the mark of a
+//! download, `notice` shows notifications, `sound` plays a cue, `surroundings`
+//! tells what is connected, and `com` holds what these share. The user is identified by the
+//! security identifier (SID) of this process. `Native` reports no desktop
+//! integration that could be controlled. Everything Happy Bot stores lies below
+//! one folder, `%LOCALAPPDATA%\Happy Bot`, so one rule can keep programs out.
 use super::*;
 use ::windows::Win32::{
     Foundation::{CloseHandle, HANDLE},
@@ -24,15 +27,22 @@ use ::windows::Win32::{
     },
 };
 use std::{mem::size_of, sync::OnceLock};
+pub mod applications;
 pub(crate) mod catalog;
 mod com;
 pub mod disk;
 mod index;
 pub(crate) mod launch;
 pub mod login;
+pub mod notice;
+pub mod origin;
 pub mod process;
 pub mod recent;
+pub mod recycle;
 mod session;
+pub mod sound;
+pub mod surroundings;
+pub mod usage;
 pub use session::SessionDir;
 
 /// The SID of the user who runs this process, in its binary form.

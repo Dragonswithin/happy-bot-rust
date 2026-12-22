@@ -46,6 +46,7 @@ fn port_for_uid(id: u32) -> u16 {
     u16::try_from(u64::from(id.saturating_sub(1000)) + 19000).unwrap_or(0)
 }
 
+pub mod applications;
 mod discovery;
 pub use discovery::*;
 pub mod files;

@@ -10,30 +10,26 @@
 //!
 //! Reading is blocking filesystem work bounded by `MAX_FILES` and `MAX_DEPTH`. Each file is
 //! read through `read_regular` with a size cap. An unreadable or malformed entry is skipped,
-//! never an error. Nothing here evaluates `Exec` or starts a program: callers launch the
-//! returned `path` with `gio launch` after their own approval checks.
-use super::{home, xdg};
+//! never an error. Nothing here evaluates `Exec` or starts a program: `launcher` hands the
+//! file to `gio launch`, and callers check approval before they start that. The shared
+//! `crate::applications` holds the entry type and the matching, and Windows has a module
+//! with the same `installed` and `launcher`.
+use super::{files, home, xdg};
+use crate::applications::Application;
 use freedesktop_desktop_entry::DesktopEntry;
-use happy_bot_core::read_regular;
+use happy_bot_core::{
+    read_regular,
+    search::{Outcome, Problem},
+};
 use std::{
     collections::{BTreeMap, HashSet},
     env,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 const MAX_FILES: usize = 8192;
 const MAX_DEPTH: usize = 4;
-
-/// One launchable application. `id` is the desktop ID including `.desktop`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Application {
-    pub id: String,
-    pub name: String,
-    pub generic: String,
-    pub keywords: String,
-    pub comment: String,
-    pub path: PathBuf,
-}
 
 /// The user's data folder (`XDG_DATA_HOME`, else `~/.local/share`).
 pub fn data_home() -> PathBuf {
@@ -140,42 +136,20 @@ pub fn installed() -> Vec<Application> {
     installed_in(&directories())
 }
 
-/// Best matches for `query`, strongest first: exact name or ID, name prefix, then
-/// every word somewhere in the name, generic name, keywords or ID.
-pub fn matching<'a>(query: &str, apps: &'a [Application]) -> Vec<&'a Application> {
-    let text = query.trim().to_lowercase();
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let exact: Vec<_> = apps
-        .iter()
-        .filter(|app| {
-            let id = app.id.to_lowercase();
-            app.name.to_lowercase() == text || id.strip_suffix(".desktop").unwrap_or(&id) == text
-        })
-        .collect();
-    if !exact.is_empty() {
-        return exact;
-    }
-    let prefix: Vec<_> = apps
-        .iter()
-        .filter(|app| app.name.to_lowercase().starts_with(&text))
-        .collect();
-    if !prefix.is_empty() {
-        return prefix;
-    }
-    apps.iter()
-        .filter(|app| {
-            let hay =
-                format!("{} {} {} {}", app.name, app.generic, app.keywords, app.id).to_lowercase();
-            text.split_whitespace().all(|word| hay.contains(word))
-        })
-        .collect()
+/// Start an application through `gio`, which evaluates its entry.
+pub fn launcher(app: &Application) -> Outcome<files::Launch> {
+    let gio = files::program("gio").ok_or(Problem::failed(
+        "the 'gio' command is not installed, so applications cannot be started",
+    ))?;
+    let mut command = Command::new(gio);
+    command.arg("launch").arg(&app.path);
+    Ok(command)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::applications::matching;
     use std::fs;
 
     #[test]

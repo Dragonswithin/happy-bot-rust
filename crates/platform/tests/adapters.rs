@@ -260,9 +260,12 @@ fn a_released_tree_leaves_what_it_started() {
     wait_for_beat(&path);
     tree.release();
     assert!(beating(&path));
-    // The role ends by itself, but a test should not leave it running.
-    fs::remove_file(path.join("beat")).unwrap();
-    fs::create_dir(path.join("beat")).unwrap();
+    // The role ends by itself, but a test should not leave it running. It may
+    // write once more between the two calls.
+    let beat = path.join("beat");
+    while fs::create_dir(&beat).is_err() {
+        let _ = fs::remove_file(&beat);
+    }
     assert!(!beating(&path));
 }
 

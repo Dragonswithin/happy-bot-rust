@@ -27,6 +27,7 @@ tempfile.workspace = true
 sha2 = "0.11"
 rusqlite = { version = "0.44.0", features = ["bundled", "hooks"] }
 chrono-tz = "0.10.4"
+oncalendar = { version = "0.2", default-features = false }
 regex = "1.13.2"
 flate2 = "1.1.11"
 emojis = "0.9.1"
@@ -36,6 +37,9 @@ unicode-normalization = "0.1.26"
 zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tar = { version = "0.4", default-features = false }
 zstd = { version = "0.13", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+rustls-platform-verifier = "0.7"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Phone access: docs/PHONE.md#dependencies.

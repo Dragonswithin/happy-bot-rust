@@ -1,0 +1,32 @@
+{
+  "disk_usage": {
+    "description": "Read the free space and capacity of the drive behind a path with scope='filesystem'. Use scope='folder' for sizes of a folder's immediate children."
+  },
+  "list_applications": {
+    "description": "Find the applications in the Start menu by name."
+  },
+  "list_trash": {
+    "description": "What is in the Recycle Bin, with where each item came from.",
+    "parameters": {
+      "mount_point": "Only what was on this drive, such as D:\\"
+    }
+  },
+  "open_folder": {
+    "description": "Show a folder, or a file selected inside its folder, in Explorer.",
+    "parameters": {
+      "path": "Use the absolute path exactly as provided, such as C:\\Users\\Ada\\Documents. Use ~ for the user's home."
+    }
+  },
+  "restore_from_trash": {
+    "description": "Put an item from the Recycle Bin back where it came from."
+  },
+  "select_workspace": {
+    "description": "Set the existing project folder for this chat when the user chooses one. New documents, spreadsheets and presentations are saved here by default. File reads, edits and project searches can use relative paths."
+  },
+  "trash_path": {
+    "description": "Move a file or folder to the Recycle Bin. This is how to delete something; it can be restored."
+  },
+  "undo_change": {
+    "description": "Undo a change the assistant made: by default the most recent one not yet undone, or the one with the given id from recent_activity. Works for moving, copying, creating, replacing and appending to files, new folders, and the Recycle Bin. Call it once per change to step further back."
+  }
+}

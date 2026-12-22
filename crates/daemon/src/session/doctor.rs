@@ -85,6 +85,21 @@ fn installed(helpers: &[&str]) -> Value {
         "Install the programs needed for the features you use.",
     )
 }
+/// Reminders and routines are of no use when Windows hides what they show.
+#[cfg(windows)]
+fn notifications() -> Value {
+    let allowed = super::notify::ready();
+    check(
+        "Notifications",
+        allowed.is_ok(),
+        if allowed.is_ok() {
+            "Windows shows them."
+        } else {
+            "They are turned off."
+        },
+        "Allow them for Happy Bot in the Windows settings, under System > Notifications.",
+    )
+}
 /// KDE keeps answering from a file index that is switched off.
 async fn index_off(c: &Config) -> bool {
     #[cfg(target_os = "linux")]
@@ -179,6 +194,8 @@ pub(super) async fn run(s: &Session) -> Result {
     }
     #[cfg(target_os = "linux")]
     let helpers = integrations(&mut rows).await;
+    #[cfg(windows)]
+    rows.push(notifications());
     if let Some(lib) = &c.library
         && !lib.server.is_empty()
     {
@@ -210,7 +227,11 @@ pub(super) async fn run(s: &Session) -> Result {
             "Routines",
             result.is_ok(),
             &result.unwrap_or_else(|e| e),
-            "Restart the Happy Bot user service, which sets up its routines again.",
+            if cfg!(windows) {
+                "Correct this in the routine, or switch on starting at login in Settings."
+            } else {
+                "Restart the Happy Bot user service, which sets up its routines again."
+            },
         ));
     }
     if let Some((ok, detail, fix)) = s.phones.check() {

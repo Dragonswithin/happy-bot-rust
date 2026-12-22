@@ -462,16 +462,7 @@ async fn serve(
         && started.elapsed().as_secs() >= config.agent.notify_after_seconds as u64
         && !session.archive.watching(&id)
     {
-        let _ = super::process::text(
-            "notify-send",
-            &[
-                "--app-name=Happy Bot",
-                "--",
-                "The assistant finished",
-                &title,
-            ],
-        )
-        .await;
+        let _ = super::notify::show("The assistant finished", &title, false).await;
     }
     Ok(())
 }

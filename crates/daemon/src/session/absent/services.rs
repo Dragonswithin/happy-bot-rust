@@ -188,33 +188,6 @@ pub(in crate::session) mod app_servers {
     }
 }
 
-/// Starting routines by time, folder, drive or event.
-pub(in crate::session) mod schedule {
-    use super::Value;
-    use happy_bot_core::schema::Config;
-    const WHY: &str = "Routines do not start by themselves on Windows yet. Run them by name.";
-    fn waiting(c: &Config) -> bool {
-        c.routines.values().any(|r| {
-            let v = serde_json::to_value(r).unwrap_or(Value::Null);
-            let set = |key: &str| v[key].as_str().is_some_and(|s| !s.is_empty());
-            r.enabled
-                && (["schedule", "watch_folder", "drive_label", "on_network"]
-                    .iter()
-                    .chain(&["on_device", "on_display"])
-                    .any(|key| set(key))
-                    || r.battery_below > 0
-                    || r.on_battery_power
-                    || r.at_login)
-        })
-    }
-    pub(in crate::session) fn check(c: &Config) -> Option<std::result::Result<String, String>> {
-        waiting(c).then(|| Err(WHY.into()))
-    }
-    pub(in crate::session) fn sync(c: &Config) -> Vec<String> {
-        waiting(c).then(|| WHY.into()).into_iter().collect()
-    }
-}
-
 /// Choosing another place for stored data. The places themselves are shown.
 pub(in crate::session) mod storage {
     use super::*;

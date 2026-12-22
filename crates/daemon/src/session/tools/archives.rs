@@ -8,7 +8,9 @@
 //! private stores.
 //! Zip uses the `zip` crate; tar uses the `tar` crate with gzip (`flate2`) and
 //! zstd (`zstd`); xz and bzip2 streams go through the `xz` and `bzip2` programs,
-//! reported as unavailable when missing. Unpacking applies the rules of Python's
+//! reported as unavailable when missing and not offered on Windows yet. What is
+//! unpacked there from a downloaded archive keeps the mark of a download, so
+//! Windows still warns about it. Unpacking applies the rules of Python's
 //! `tarfile` "data" filter: no absolute names, no `..`, links must stay inside
 //! the new folder, no device or pipe entries, and no set-id or group/other
 //! write bits. A zip member that would land outside is refused before
@@ -22,10 +24,11 @@ use super::{
     paths, required,
 };
 use crate::session::platform;
+use happy_bot_core::paths::is_local;
+use happy_bot_platform::disk;
 use std::{
     fs::{self, File},
     io::{self, BufReader, Read, Write},
-    os::unix::fs::PermissionsExt,
     path::{Component, Path, PathBuf},
     process::{Child, Command, Stdio},
 };
@@ -51,6 +54,46 @@ fn walk(source: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
 fn io(e: impl std::fmt::Display) -> Fault {
     Fault::failed(e.to_string())
 }
+/// The access modes that archives carry, where files have them.
+#[cfg(unix)]
+mod modes {
+    use std::{fs, io, os::unix::fs::PermissionsExt, path::Path};
+    pub(super) fn of(file: &Path) -> io::Result<u32> {
+        Ok(file.metadata()?.permissions().mode())
+    }
+    pub(super) fn set(file: &Path, mode: u32) -> io::Result<()> {
+        fs::set_permissions(file, fs::Permissions::from_mode(mode))
+    }
+}
+#[cfg(windows)]
+mod modes {
+    use std::{io, path::Path};
+    pub(super) fn of(_: &Path) -> io::Result<u32> {
+        Ok(0o644)
+    }
+    pub(super) fn set(_: &Path, _: u32) -> io::Result<()> {
+        Ok(())
+    }
+}
+/// The name of a member as archives write it, with `/` on every system.
+fn member_name(name: &Path) -> String {
+    let parts: Vec<_> = name
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    parts.join("/")
+}
+/// Two kinds of compression are left to a program that Linux has.
+fn no_program(name: &str) -> Fault {
+    Fault::new(
+        "unavailable",
+        if cfg!(windows) {
+            format!("archives compressed with {name} are not supported on Windows yet")
+        } else {
+            format!("the '{name}' command is not installed")
+        },
+    )
+}
 fn pack(sources: &[PathBuf], pending: &Path, kind: &str) -> Result<()> {
     let mut members = vec![];
     for source in sources {
@@ -68,11 +111,11 @@ fn pack(sources: &[PathBuf], pending: &Path, kind: &str) -> Result<()> {
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
         for (path, name) in members {
-            let name = name.to_string_lossy();
+            let name = member_name(&name);
             if path.is_dir() {
                 zip.add_directory(name, options).map_err(io)?;
             } else if path.is_file() {
-                let mode = path.metadata().map_err(io)?.permissions().mode();
+                let mode = modes::of(&path).map_err(io)?;
                 zip.start_file(name, options.unix_permissions(mode))
                     .map_err(io)?;
                 io::copy(&mut File::open(&path).map_err(io)?, &mut zip).map_err(io)?;
@@ -103,8 +146,7 @@ fn pack(sources: &[PathBuf], pending: &Path, kind: &str) -> Result<()> {
     tar.into_inner().map_err(io)?.flush().map_err(io)?;
     if kind == "xz" {
         let plain = pending.with_extension("tar");
-        let program = platform::files::program("xz")
-            .ok_or_else(|| Fault::new("unavailable", "the 'xz' command is not installed"))?;
+        let program = platform::files::program("xz").ok_or_else(|| no_program("xz"))?;
         let status = Command::new(program)
             .args(["-z", "-c", "--"])
             .arg(&plain)
@@ -129,12 +171,7 @@ fn tar_stream(archive: &Path) -> Result<Option<Stream>> {
         .map_err(io)?;
     let head = &head[..read];
     let external = |name: &str| -> Result<(Box<dyn Read>, Option<Child>)> {
-        let program = platform::files::program(name).ok_or_else(|| {
-            Fault::new(
-                "unavailable",
-                format!("the '{name}' command is not installed"),
-            )
-        })?;
+        let program = platform::files::program(name).ok_or_else(|| no_program(name))?;
         let mut child = Command::new(program)
             .args(["-d", "-c", "--"])
             .arg(archive)
@@ -202,6 +239,8 @@ fn unsafe_path(name: &str) -> Fault {
         "the archive contains an unsafe path ({name}); not extracted"
     ))
 }
+/// Where a member goes, unless its name leads out of `root` or means something
+/// other than an ordinary file to this system.
 fn inside(root: &Path, name: &Path) -> Option<PathBuf> {
     if name
         .components()
@@ -210,9 +249,21 @@ fn inside(root: &Path, name: &Path) -> Option<PathBuf> {
         return None;
     }
     let target = root.join(name);
-    paths::resolved(&target)
-        .starts_with(paths::resolved(root))
+    (is_local(&target) && disk::within(&paths::resolved(&target), &paths::resolved(root)))
         .then_some(target)
+}
+/// Where a relative link in `folder` leads, unless that is above the first folder.
+fn linked(folder: &Path, link: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for part in folder.components().chain(link.components()) {
+        match part {
+            Component::Normal(name) => out.push(name),
+            Component::CurDir => (),
+            Component::ParentDir if out.pop() => (),
+            _ => return None,
+        }
+    }
+    Some(out)
 }
 fn unpack_zip(archive: &Path, pending: &Path) -> Result<()> {
     let mut zip = zip::ZipArchive::new(File::open(archive).map_err(io)?).map_err(io)?;
@@ -234,7 +285,7 @@ fn unpack_zip(archive: &Path, pending: &Path) -> Result<()> {
         let mut out = File::create_new(&target).map_err(io)?;
         io::copy(&mut member, &mut out).map_err(io)?;
         if let Some(mode) = member.unix_mode() {
-            let _ = fs::set_permissions(&target, fs::Permissions::from_mode(mode & 0o755 | 0o600));
+            let _ = modes::set(&target, mode & 0o755 | 0o600);
         }
     }
     Ok(())
@@ -263,12 +314,13 @@ fn unpack_tar(stream: Box<dyn Read>, pending: &Path) -> Result<()> {
             }
             if kind.is_symlink() {
                 let base = raw.parent().unwrap_or(Path::new(""));
-                let joined = paths::absolute("/", &base.join(&link).to_string_lossy())
-                    .map_err(|_| unsafe_path(&shown))?;
-                if inside(pending, joined.strip_prefix("/").unwrap_or(&joined)).is_none() {
+                if linked(base, &link)
+                    .and_then(|joined| inside(pending, &joined))
+                    .is_none()
+                {
                     return Err(unsafe_path(&shown));
                 }
-                std::os::unix::fs::symlink(&link, &target).map_err(io)?;
+                disk::link(&link, &target).map_err(io)?;
             } else {
                 let original = inside(pending, &link).ok_or_else(|| unsafe_path(&shown))?;
                 fs::hard_link(original, &target).map_err(io)?;
@@ -280,7 +332,7 @@ fn unpack_tar(stream: Box<dyn Read>, pending: &Path) -> Result<()> {
             if mode & 0o100 == 0 {
                 safe &= !0o111;
             }
-            fs::set_permissions(&target, fs::Permissions::from_mode(safe)).map_err(io)?;
+            modes::set(&target, safe).map_err(io)?;
         } else if !matches!(
             kind,
             tar::EntryType::XGlobalHeader | tar::EntryType::XHeader
@@ -290,6 +342,27 @@ fn unpack_tar(stream: Box<dyn Read>, pending: &Path) -> Result<()> {
             )));
         }
     }
+    Ok(())
+}
+/// Windows warns before it opens or runs a download. What was unpacked from one
+/// must not lose that mark.
+#[cfg(windows)]
+fn keep_origin(archive: &Path, unpacked: &Path) -> Result<()> {
+    use happy_bot_platform::origin;
+    let Some(mark) = origin::mark(archive) else {
+        return Ok(());
+    };
+    let mut members = vec![];
+    walk(unpacked, &mut members)?;
+    for file in members {
+        if file.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            origin::set_mark(&file, &mark).map_err(io)?;
+        }
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+fn keep_origin(_: &Path, _: &Path) -> Result<()> {
     Ok(())
 }
 fn extract(archive: &Path, destination: &Path) -> Result<()> {
@@ -307,7 +380,9 @@ fn extract(archive: &Path, destination: &Path) -> Result<()> {
     staged(destination, |pending| {
         fs::create_dir(pending).map_err(io)?;
         if zip::ZipArchive::new(File::open(archive).map_err(io)?).is_ok() {
-            return unpack_zip(archive, pending).map_err(failed);
+            return unpack_zip(archive, pending)
+                .and_then(|()| keep_origin(archive, pending))
+                .map_err(failed);
         }
         let Some((stream, child)) = tar_stream(archive)? else {
             return Err(Fault::invalid(format!(
@@ -322,7 +397,9 @@ fn extract(archive: &Path, destination: &Path) -> Result<()> {
             }
             let _ = child.wait();
         }
-        result.map_err(failed)
+        result
+            .and_then(|()| keep_origin(archive, pending))
+            .map_err(failed)
     })
 }
 pub(super) async fn run(ws: &str, name: &str, args: &Value) -> Result<String> {
@@ -466,6 +543,56 @@ mod tests {
         for name in ["a.zip", "a.tar.gz", "a.tar.zst", "a.tar"] {
             roundtrip(name);
         }
+    }
+    #[test]
+    fn links_must_stay_inside() {
+        let (folder, root) = (Path::new("Trip/day1"), Path::new(""));
+        let ends = |path: &str| Some(PathBuf::from(path));
+        assert_eq!(
+            linked(folder, Path::new("../map.png")),
+            ends("Trip/map.png")
+        );
+        assert_eq!(
+            linked(folder, Path::new("./notes.txt")),
+            ends("Trip/day1/notes.txt")
+        );
+        assert_eq!(linked(folder, Path::new("../../../etc/passwd")), None);
+        assert_eq!(linked(root, Path::new("..")), None);
+        assert_eq!(linked(root, Path::new("/etc/passwd")), None);
+    }
+    #[cfg(windows)]
+    #[test]
+    fn names_with_a_meaning_to_windows_are_refused_and_downloads_stay_marked() {
+        use happy_bot_platform::origin;
+        let dir = tempfile::tempdir().unwrap();
+        let archive = |name: &str, member: &str| {
+            let path = dir.path().join(name);
+            let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+            zip.start_file(member, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(b"x").unwrap();
+            zip.finish().unwrap();
+            path
+        };
+        for (at, member) in ["a.txt:hidden", "NUL", r"..\escape.txt", "a. ", r"C:\a.txt"]
+            .into_iter()
+            .enumerate()
+        {
+            let evil = archive(&format!("{at}.zip"), member);
+            let error = extract(&evil, &dir.path().join("out")).unwrap_err();
+            assert!(
+                error.message.contains("unsafe path"),
+                "{member} {}",
+                error.message
+            );
+            assert!(!dir.path().join("out").exists());
+        }
+        let good = archive("good.zip", "folder/a.txt");
+        origin::set_mark(&good, b"[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+        extract(&good, &dir.path().join("out")).unwrap();
+        let file = dir.path().join("out").join("folder").join("a.txt");
+        assert_eq!(origin::mark(&file), origin::mark(&good));
+        assert!(origin::mark(&file).is_some());
     }
     #[test]
     fn unsafe_members_are_refused() {
