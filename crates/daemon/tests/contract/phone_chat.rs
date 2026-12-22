@@ -500,3 +500,78 @@ fn saved_chats_are_found_pinned_exported_and_deleted_from_the_phone() {
         );
     }
 }
+
+/// Every field of the shared example, with a value of the same kind.
+fn has_shape(actual: &Value, example: &Value, at: &str) {
+    match example {
+        Value::Null => assert!(actual.is_null() || !at.is_empty(), "{at}"),
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                let found = actual.get(name).unwrap_or(&Value::Null);
+                has_shape(found, value, &format!("{at}.{name}"));
+            }
+        }
+        Value::Array(items) => {
+            let found = actual
+                .as_array()
+                .unwrap_or_else(|| panic!("{at}: {actual}"));
+            if let (Some(found), Some(example)) = (found.first(), items.first()) {
+                has_shape(found, example, at);
+            }
+        }
+        _ => assert_eq!(
+            std::mem::discriminant(actual),
+            std::mem::discriminant(example),
+            "{at}: {actual}"
+        ),
+    }
+}
+
+#[test]
+fn real_events_match_the_shared_examples() {
+    let (server, d, phone) = chatting(json!({"approval_policy":"changes"}), json!({}));
+    let shared: Value = serde_json::from_str(include_str!("../link/events.json")).unwrap();
+    let mut seen = vec![];
+    let turn = send_ask(&phone, "request-1", "make a file");
+    let (mut peer, _) = request(&server);
+    let think = json!({"choices":[{"delta":{"reasoning_content":"Hm"}}]});
+    write!(peer, "data: {think}\n\n").unwrap();
+    let path = d.root.path().join("home/a.txt");
+    tool(
+        &mut peer,
+        "write_text_file",
+        json!({"path":path,"mode":"create","content":"Hello"}),
+    );
+    let event = approval(&phone);
+    phone.post(
+        &format!("/v1/approvals/{}", event["id"].as_str().unwrap()),
+        json!({"decision":"allow"}),
+    );
+    let (mut peer, _) = request(&server);
+    tool(
+        &mut peer,
+        "ask_user",
+        json!({"question":"Which one?","choices":["This","That"]}),
+    );
+    seen.extend(phone.stream(&events(&turn)).map(|(_, e)| e));
+    let turn = send_ask(&phone, "request-2", "Name a lake");
+    answer(request(&server).0, "Bohinj");
+    seen.extend(phone.stream(&events(&turn)).map(|(_, e)| e));
+    let turn = send_ask(&phone, "request-3", "fail");
+    drop(request(&server));
+    seen.extend(phone.stream(&events(&turn)).map(|(_, e)| e));
+    let chat = turn["conversation_id"].as_str().unwrap();
+    let saved = phone.get(&format!("/v1/conversations/{chat}"));
+    seen.extend(saved["events"].as_array().unwrap().clone());
+    let mut kinds: Vec<_> = shared["events"].as_object().unwrap().keys().collect();
+    for event in &seen {
+        let kind = event["type"].as_str().unwrap();
+        has_shape(event, &shared["events"][kind], kind);
+        if let Some(card) = event["card"]["kind"].as_str() {
+            has_shape(&event["card"], &shared["cards"][card], card);
+        }
+        kinds.retain(|k| *k != kind);
+    }
+    // Only a slow tool reports progress.
+    assert_eq!(kinds, ["tool_progress"]);
+}
