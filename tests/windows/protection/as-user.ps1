@@ -20,6 +20,17 @@ $password = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'aA1!') -AsPl
 New-LocalUser $name -Password $password -AccountNeverExpires | Out-Null
 try {
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
+    # PowerShell passes its own environment on, with the administrator's folders in it.
+    $folder = "$env:SystemDrive\Users\$name"
+    $folders = @{
+        USERNAME     = $name
+        USERPROFILE  = $folder
+        HOMEPATH     = "\Users\$name"
+        APPDATA      = "$folder\AppData\Roaming"
+        LOCALAPPDATA = "$folder\AppData\Local"
+        TEMP         = "$folder\AppData\Local\Temp"
+        TMP          = "$folder\AppData\Local\Temp"
+    }
     $logs = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'ordinary') -Force
     $run = @{
         FilePath               = $built.executable
@@ -27,6 +38,7 @@ try {
         WorkingDirectory       = $env:CARGO_TARGET_DIR
         Credential             = [pscredential]::new($name, $password)
         LoadUserProfile        = $true
+        Environment            = $folders
         RedirectStandardOutput = "$logs\out.txt"
         RedirectStandardError  = "$logs\err.txt"
         PassThru               = $true
