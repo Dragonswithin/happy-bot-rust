@@ -154,15 +154,15 @@ Wine's own. A result under Wine is never the evidence for a step.
 
 `desktop/windows/installer.py` makes one file of that folder, `HappyBot-VERSION-COMMIT.exe`, with Inno Setup.
 `setup.iss` holds what it does. It needs no administrator rights and installs for one user in
-`%LOCALAPPDATA%\Programs\Happy Bot`.
+`%LOCALAPPDATA%\Programs\Happy Bot`. `happy-bot` joins the user's PATH, so a new terminal finds it.
 
 - **Update:** run the newer Setup. It first asks `happy-bot quit` to end app and daemon. That refuses while an answer, a
   background job or typed text is unfinished, and then nothing changes. The app holds the same lock as the daemon's
   work for this (`UpdateGuard`). Setup opens the app again afterwards.
 - **Back to the build before:** run the older of the two Setups in `setups` in the program folder. Setup does this by
   itself when the new daemon does not answer.
-- **Uninstall:** in Windows' settings. It takes the login entry and Happy Bot's name among the senders of notifications
-  along. It asks before it deletes conversations and settings, and keeps them if nobody answers.
+- **Uninstall:** in Windows' settings. It takes the login entry, the PATH entry and Happy Bot's name among the senders of
+  notifications along. It asks before it deletes conversations and settings, and keeps them if nobody answers.
 - **Scripts:** `/VERYSILENT /SUPPRESSMSGBOXES`. The exit code is 10 when the new build did not start. The uninstaller
   deletes conversations and settings with `/PURGE`.
 
@@ -226,6 +226,7 @@ out at build time. Happy Bot ships only without it.
 
 GitHub's Windows Server 2025 (24H2, build 26100.34034) does not offer this isolation: the library answers "PSEC is
 not enabled" and refuses every command. The job there checks the refusal and warns that the other checks did not
-run. The result that counts comes from the test machine and is still open.
+run. The same job also tries GitHub's Windows 11 for ARM, there as an ordinary user (`as-user.ps1`). The result that
+counts comes from the test machine and is still open.
 
 If the library fails, the same checks decide on Windows' AppContainer without it.
