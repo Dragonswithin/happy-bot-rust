@@ -42,6 +42,13 @@ fn hidden(path: &Path, roots: &[PathBuf]) -> bool {
         || roots.iter().any(|root| path.starts_with(root))
 }
 
+/// Whether `path`, as written or resolved, lies in a private Happy Bot store
+/// or a kernel view of other processes' files.
+pub fn protected(path: &Path) -> bool {
+    let roots = private_roots();
+    hidden(path, &roots) || path.canonicalize().is_ok_and(|p| hidden(&p, &roots))
+}
+
 fn valid_location(path: &Path, roots: &[PathBuf]) -> Outcome<(PathBuf, Kind, String)> {
     let invalid = Problem::invalid("Choose an accessible local file or folder.");
     if !path.is_absolute()

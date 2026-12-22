@@ -12,7 +12,7 @@ mod listing;
 
 use super::{Fault, Result, Value, json};
 use crate::linux::{
-    Session,
+    Session, app_servers,
     search::{self, mcp},
 };
 use happy_bot_core::{
@@ -89,6 +89,8 @@ fn schema(tool: &Value) -> Value {
 fn unavailable() -> Fault {
     Fault::denied("The connected tool or its settings have changed. Please try again.")
 }
+/// Said instead of a picture, which a tool result cannot carry to the model.
+const PICTURE: &str = "(The app also returned a picture, which cannot be shown here. To show it to the user, export it to a file and open that file.)";
 /// The text a call returned (`mcp_bridge._make_handler`).
 fn text(result: Value) -> Result<String> {
     let body = result["content"]
@@ -103,6 +105,14 @@ fn text(result: Value) -> Result<String> {
         crate::linux::context::python_json(&result["structuredContent"])
     } else {
         body
+    };
+    let pictures = result["content"]
+        .as_array()
+        .is_some_and(|parts| parts.iter().any(|c| c["type"] == "image"));
+    let text = if pictures {
+        format!("{text}\n{PICTURE}").trim().to_owned()
+    } else {
+        text
     };
     if result["isError"] == true {
         return Err(Fault::failed(if text.is_empty() {
@@ -129,6 +139,7 @@ impl Connected {
     pub async fn load(s: &Session, dry: bool) -> Self {
         let snapshot = s.settings();
         let c = &snapshot.value;
+        app_servers::retain(c);
         let mut out = Self {
             snapshot: Some(snapshot.clone()),
             dry,
@@ -324,7 +335,12 @@ impl Connected {
                 "No app '{app}'. Call list_app_tools with no arguments to see the available connections."
             )));
         };
-        Ok(listing::operations(app, on_demand, &found, search))
+        let guide = c
+            .tool_servers
+            .get(app)
+            .map(|entry| app_servers::guide(entry, c.agent.local_only))
+            .unwrap_or_default();
+        Ok(listing::operations(app, on_demand, &guide, &found, search))
     }
     /// An on-demand server's permitted tools.
     async fn listed(&self, c: &Config, server: &str) -> Result<Vec<Value>> {
@@ -359,7 +375,10 @@ impl Connected {
         let entry = &self.snapshot.as_ref()?.value.tool_servers.get(server)?;
         Some(if entry.read_only {
             ("read", entry.approve_each_call)
-        } else if entry.approve_each_call || dangerous(args) {
+        } else if entry.approve_each_call
+            || dangerous(args)
+            || app_servers::touches_file(entry, args)
+        {
             ("danger", true)
         } else {
             ("change", false)

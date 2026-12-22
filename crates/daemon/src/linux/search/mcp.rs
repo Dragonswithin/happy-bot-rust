@@ -1,10 +1,12 @@
 //! Shared MCP listing and invocation for search setup, the chat dispatcher
-//! and the offline library reader (`library/reader.rs`).
+//! and the offline library reader (`library/reader.rs`). A server that is an
+//! installed application's own command line goes to `app_servers`, which keeps
+//! its session; every other stdio server runs once per call in `stdio`.
 use super::{Backend, Source, http, stdio};
 use crate::linux::{
     Session,
     api::{Fault, Result},
-    network,
+    app_servers, network,
 };
 use happy_bot_core::{
     loopback,
@@ -69,6 +71,13 @@ pub(in crate::linux) async fn invoke_within(
         return Err(Fault::invalid(
             "Use the search role for this built-in server.",
         ));
+    }
+    if let Some(app) = app_servers::of(server).await {
+        return if params.is_null() {
+            app_servers::list(server, &app, local_only).await
+        } else {
+            app_servers::call(server, &app, local_only, params, limit).await
+        };
     }
     let role = Role::default();
     let source = Source {

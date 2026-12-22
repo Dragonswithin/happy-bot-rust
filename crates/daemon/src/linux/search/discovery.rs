@@ -1,10 +1,12 @@
 //! Read a bounded list of common MCP launch files on an explicit request.
-//! Never start a discovered command during discovery. Recalculate the digest
-//! including private environment values before accepting a user's selection.
+//! Never start a command found in those files during discovery. Recalculate the
+//! digest including private environment values before accepting a user's
+//! selection. The settings page also lists installed applications that serve
+//! their own tools; `app_servers::find` asks those command lines for `--help`.
 use crate::linux::{
     Session,
     api::{Fault, Input, Result},
-    platform, store,
+    app_servers, platform, store,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -146,10 +148,18 @@ pub(in crate::linux) fn find() -> Vec<Found> {
     }
     result
 }
-pub(in crate::linux) fn route(s: &Session, r: &Input) -> Result {
+fn installed(app: &app_servers::Found) -> Found {
+    let (public, entry) = app_servers::offer(app);
+    Found {
+        public: Value::Object(public),
+        entry,
+    }
+}
+/// `apps` are the installed applications `app_servers::find` returned.
+pub(in crate::linux) fn route(s: &Session, r: &Input, apps: &[app_servers::Found]) -> Result {
     let mut servers = vec![];
     let settings = s.settings();
-    for mut item in find() {
+    for mut item in apps.iter().map(installed).chain(find()) {
         if r.path == "/tools/import" {
             if item.public["name"] != r.arg("name")
                 || item.public["launch_id"] != r.arg("launch_id")

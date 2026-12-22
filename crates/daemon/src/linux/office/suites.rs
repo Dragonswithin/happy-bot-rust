@@ -10,7 +10,7 @@
 //! watches. The Craft command lines are probed with `--version` on every
 //! use (the reference caches them per process); `craft_commands` hands them
 //! to the office tools, which make files with them (`craft`).
-use super::super::process;
+use super::super::{app_servers, process};
 use serde_json::{Value, json};
 use tokio::process::Command;
 
@@ -337,7 +337,7 @@ pub(super) async fn craft_servers(flatpaks: &[String]) -> serde_json::Map<String
         if let Some(c) = cli(app, flatpaks).await {
             let mut args: Vec<String> = c[1..].to_vec();
             args.push("mcp".into());
-            found.insert((*app).into(), json!({"command":c[0],"args":args,"env":{},"enabled":true,"read_only":false,"tools":null,"url":"","headers":{},"on_demand":true,"approve_each_call":false,"description":description}));
+            found.insert((*app).into(), app_servers::entry(&c[0], &args, description));
         }
     }
     found

@@ -1208,6 +1208,8 @@ fn external_edits_and_invalid_changes_preserve_saved_settings() {
     assert_eq!(fs::read(&path).unwrap(), br#"{"history_days":0}"#);
 }
 
+#[path = "contract/app_servers.rs"]
+mod app_servers;
 #[path = "contract/app_tools.rs"]
 mod app_tools;
 #[path = "contract/desktop.rs"]

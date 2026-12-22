@@ -14,6 +14,7 @@ mod answers;
 mod api;
 mod app_actions;
 mod app_facts;
+mod app_servers;
 mod assistant;
 mod atspi;
 mod attachments;

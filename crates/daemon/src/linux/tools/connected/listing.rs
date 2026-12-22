@@ -143,7 +143,14 @@ pub(super) fn connections(rows: &[Connection], search: &str) -> String {
 }
 
 /// One app's operations matching `search` (`list_app_tools` with an app).
-pub(super) fn operations(app: &str, on_demand: bool, found: &[Value], search: &str) -> String {
+/// `guide` is the app's own advice on using them, or "".
+pub(super) fn operations(
+    app: &str,
+    on_demand: bool,
+    guide: &str,
+    found: &[Value],
+    search: &str,
+) -> String {
     let items = found
         .iter()
         .filter(|tool| {
@@ -189,8 +196,13 @@ pub(super) fn operations(app: &str, on_demand: bool, found: &[Value], search: &s
         })
         .collect::<Vec<_>>();
     let call = if on_demand { "use_app_tool" } else { "direct" };
+    let advice = if guide.is_empty() {
+        String::new()
+    } else {
+        format!(", \"guide\": {}", json!(guide))
+    };
     let text = format!(
-        "{{\"app\": {}, \"call\": {}, \"tools\": [{}]}}",
+        "{{\"app\": {}, \"call\": {}{advice}, \"tools\": [{}]}}",
         json!(app),
         json!(call),
         rows.join(", ")
@@ -204,8 +216,13 @@ pub(super) fn operations(app: &str, on_demand: bool, found: &[Value], search: &s
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "{app} has {} tools: {names}. The full listing is too long; call list_app_tools again with search set to a word from the tool you need.",
-        items.len()
+        "{app} has {} tools: {names}. The full listing is too long; call list_app_tools again with search set to a word from the tool you need.{}",
+        items.len(),
+        if guide.is_empty() {
+            String::new()
+        } else {
+            format!(" The app's own advice: {guide}")
+        }
     )
 }
 
@@ -232,10 +249,28 @@ mod tests {
     }
 
     #[test]
+    fn an_apps_own_advice_precedes_its_tools() {
+        let tool = json!({"name":"read_range","description":"Cells"});
+        let short = operations("office", true, "Open a book first.", &[tool], "");
+        assert!(
+            short.contains(r#""call": "use_app_tool", "guide": "Open a book first.", "tools": ["#),
+            "{short}"
+        );
+        let many = (0..200)
+            .map(|i| json!({"name":format!("tool_{i}"),"description":"x".repeat(60)}))
+            .collect::<Vec<_>>();
+        let long = operations("office", true, "Open a book first.", &many, "");
+        assert!(
+            long.ends_with("The app's own advice: Open a book first."),
+            "{long}"
+        );
+    }
+
+    #[test]
     fn listings_keep_the_reference_key_order() {
         let tool = json!({"name":"read_range","description":" Cells ","inputSchema":{"type":"object","properties":{"range":{"type":"string"}},"required":["range"]}});
         assert_eq!(
-            operations("office", true, &[tool], ""),
+            operations("office", true, "", std::slice::from_ref(&tool), ""),
             r#"{"app": "office", "call": "use_app_tool", "tools": [{"name": "read_range", "description": "Cells", "arguments": {"range": {"type": "string"}}, "required": ["range"]}]}"#
         );
     }

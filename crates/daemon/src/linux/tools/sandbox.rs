@@ -16,6 +16,14 @@
 //! read-only. A private file with another hard link makes isolation unavailable,
 //! because the link could expose it. A missing bubblewrap is unavailable; no
 //! command ever runs unisolated as a fallback.
+//!
+//! `application` runs an installed application's own command line
+//! (`app_servers`) with the access the application has when the user opens it:
+//! the user's files, devices and desktop session. Only the private stores stay
+//! covered, and Local Only unshares the network. It shares the process
+//! namespace, because an application's tool server finds its open window by the
+//! process ID the window publishes. `Access::Look` keeps every file read-only
+//! and offline, for asking a command line what it can do.
 use super::{Fault, Result, paths};
 use crate::linux::platform;
 use std::{
@@ -39,6 +47,20 @@ const DESKTOP_VARIABLES: &[&str] = &[
     "XDG_CONFIG_DIRS",
     "USER",
     "LOGNAME",
+];
+
+/// What an application needs besides `DESKTOP_VARIABLES` to find its settings,
+/// language and session.
+const APPLICATION_VARIABLES: &[&str] = &[
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
 ];
 
 /// The bubblewrap program, from a fixed system location only.
@@ -232,6 +254,51 @@ pub(super) fn shell(command: &str, directory: &Path, local_only: bool) -> Result
         "-c",
         command,
     ]));
+    Ok(line)
+}
+/// What an application's command line may change.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::linux) enum Access {
+    /// Read files, change nothing, no network.
+    Look,
+    /// Work on the user's files; the network unless Local Only is on.
+    Work { local_only: bool },
+}
+/// Run an installed application's own `command` from the home folder.
+pub(in crate::linux) fn application(command: &[String], access: Access) -> Result<Vec<OsString>> {
+    let home = platform::home().into_os_string();
+    let mut line = vec![bwrap()?.into_os_string()];
+    line.extend(args(&[
+        "--die-with-parent",
+        "--new-session",
+        "--cap-drop",
+        "ALL",
+        if access == Access::Look {
+            "--ro-bind"
+        } else {
+            "--bind"
+        },
+        "/",
+        "/",
+        "--dev-bind",
+        "/dev",
+        "/dev",
+        "--clearenv",
+        "--setenv",
+        "HOME",
+    ]));
+    line.push(home.clone());
+    for name in APPLICATION_VARIABLES.iter().chain(DESKTOP_VARIABLES) {
+        if let Some(value) = env::var_os(name).filter(|v| !v.is_empty()) {
+            line.extend(["--setenv".into(), (*name).into(), value]);
+        }
+    }
+    if access != (Access::Work { local_only: false }) {
+        line.push("--unshare-net".into());
+    }
+    line.extend(private_mounts(false)?);
+    line.extend(["--chdir".into(), home, "--".into()]);
+    line.extend(command.iter().map(OsString::from));
     Ok(line)
 }
 /// Run Git with only its programs and the selected worktree and metadata, read-only.

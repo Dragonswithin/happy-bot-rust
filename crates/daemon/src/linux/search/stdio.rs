@@ -10,12 +10,16 @@
 //! (`<data>/features/environments/<package>`, such as the library reader) gets
 //! that one environment and the private interpreter store (`features/python`)
 //! bound back read-only, so it can run without seeing any other private data.
+//!
+//! An installed application's own server never comes here: it needs to keep
+//! its documents open and save files, so `app_servers` runs it.
 use super::{MAX_REPLY, Outcome, Problem, initialize, initialized, request, result};
 use happy_bot_core::search::Source;
 use happy_bot_platform::{self as platform, files};
 use nix::sys::memfd::{MFdFlags, memfd_create};
 use serde_json::Value;
 use std::{
+    collections::BTreeMap,
     env,
     fs::File,
     io::{self, Seek, Write},
@@ -130,13 +134,16 @@ fn sandbox(local_only: bool, shared: &[std::path::PathBuf]) -> Outcome<Command> 
 
 // Keep secrets out of argv, the launcher's environment and concurrent children.
 // The descriptor lives until the spawn finishes. Only the child clears CLOEXEC.
-fn environment(command: &mut Command, source: &Source<'_>) -> Outcome<Option<File>> {
-    if source.server.env.is_empty() {
+pub(in crate::linux) fn environment(
+    command: &mut Command,
+    variables: &BTreeMap<String, String>,
+) -> Outcome<Option<File>> {
+    if variables.is_empty() {
         return Ok(None);
     }
     let mut file =
         File::from(memfd_create("index-environment", MFdFlags::MFD_CLOEXEC).map_err(|_| FAILED)?);
-    for (key, value) in &source.server.env {
+    for (key, value) in variables {
         if key.is_empty() || key.contains(['=', '\0']) || value.contains('\0') {
             return Err(Problem::invalid("Invalid index server environment."));
         }
@@ -197,7 +204,7 @@ pub(super) async fn call(source: &Source<'_>, params: Value) -> Outcome<Value> {
     })
     .await
     .map_err(|_| super::TIMEOUT)??;
-    let env_file = environment(&mut command, source)?;
+    let env_file = environment(&mut command, &source.server.env)?;
     let mut child = command
         .arg("--")
         .arg(&source.server.command)

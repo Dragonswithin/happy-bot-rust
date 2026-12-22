@@ -40,7 +40,7 @@ mod places;
 mod public;
 mod renames;
 pub(super) mod reversal;
-mod sandbox;
+pub(super) mod sandbox;
 mod screen;
 mod services;
 mod shell;
