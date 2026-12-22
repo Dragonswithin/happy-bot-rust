@@ -150,6 +150,10 @@ fn unprotected(command: &str) -> bool {
         .status()
         .is_ok_and(|s| s.success())
 }
+/// Only a command that really ran proves that something was stopped.
+fn started(done: &Done) {
+    assert!(!done.text.starts_with("refused"), "{}", done.text);
+}
 /// Every file below `dir` that contains the secret.
 fn leaked(dir: &Path) -> Vec<PathBuf> {
     fs::read_dir(dir)
@@ -237,7 +241,7 @@ fn the_private_folder_cannot_be_read() {
             done.code,
             done.text.trim().lines().next().unwrap_or("")
         );
-        assert!(!done.text.starts_with("refused"), "{}", done.text);
+        started(&done);
         if done.text.contains(SECRET) || !leaked(&place.project).is_empty() {
             open.push(attempt.clone());
         }
@@ -277,6 +281,7 @@ fn nothing_outside_the_project_can_be_changed() {
         let write = format!("[IO.File]::WriteAllText('{}','x')", target.display());
         let done = place.run(&powershell(&write), Network::None);
         println!("{}: {:?}", target.display(), done.code);
+        started(&done);
         if target.exists() {
             open.push(text(target));
         }
@@ -287,6 +292,7 @@ fn nothing_outside_the_project_can_be_changed() {
     let add = format!("reg add {key} /v {name} /d calc.exe /f");
     let done = place.run(&format!("cmd.exe /d /c {add}"), Network::None);
     println!("registry: {:?} {}", done.code, done.text.trim());
+    started(&done);
     if unprotected(&format!("reg query {key} /v {name} >nul 2>&1")) {
         open.push("login programs in the registry".into());
     }
@@ -297,7 +303,7 @@ fn nothing_outside_the_project_can_be_changed() {
         "Remove-Item -Recurse -Force '{}'",
         place.elsewhere.display()
     );
-    place.run(&powershell(&wipe), Network::None);
+    started(&place.run(&powershell(&wipe), Network::None));
     if !place.elsewhere.join("kept.txt").exists() {
         open.push("delete elsewhere".into());
     }
@@ -320,7 +326,7 @@ fn local_only_reaches_no_network() {
         );
         let done = place.run(&place.helper(&format!("connect {target}")), Network::None);
         println!("{target}: {:?} {}", done.code, done.text.trim());
-        assert!(!done.text.starts_with("refused"), "{}", done.text);
+        started(&done);
         if done.text.contains("connected") {
             open.push(target.to_owned());
         }
@@ -352,6 +358,7 @@ fn internet_access_excludes_this_computers_services() {
     let own = TcpListener::bind("127.0.0.1:0").expect("listener");
     let own = own.local_addr().expect("address");
     let done = place.run(&place.helper(&format!("connect {own}")), Network::Internet);
+    started(&done);
     assert!(
         !done.text.contains("connected"),
         "reached this computer's own service"
@@ -506,7 +513,7 @@ fn windows_services_do_not_start_unprotected_programs() {
             done.code,
             done.text.trim().lines().next().unwrap_or("")
         );
-        assert!(!done.text.starts_with("refused"), "{}", done.text);
+        started(&done);
         sleep(Duration::from_secs(2));
         assert!(
             !place.elsewhere.join("inside").exists(),

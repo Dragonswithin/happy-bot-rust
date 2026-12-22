@@ -5,6 +5,7 @@ mod accounting;
 pub use accounting::MonthlyCosts;
 mod models;
 pub use models::{Need, loopback};
+pub mod paths;
 pub mod schema;
 pub mod search;
 mod settings;

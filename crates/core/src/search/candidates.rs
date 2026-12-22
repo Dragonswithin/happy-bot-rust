@@ -1,6 +1,8 @@
 //! Convert structured MCP results, JSON text and line-oriented file records
-//! to absolute local candidates. The platform must still check the filesystem.
+//! to absolute local candidates (`paths::is_local`, so a result can never name
+//! a server). The platform must still check the filesystem.
 use super::{Outcome, Problem};
+use crate::paths::is_local;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -52,10 +54,7 @@ fn location(raw: &str) -> Option<PathBuf> {
     } else {
         PathBuf::from(raw)
     };
-    if !path.is_absolute() || path.to_str()?.chars().any(char::is_control) {
-        return None;
-    }
-    Some(path)
+    is_local(&path).then_some(path)
 }
 
 fn first(item: &Value, keys: &[&str]) -> String {
@@ -172,24 +171,30 @@ pub fn extract(result: &Value) -> Outcome<Vec<Candidate>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The root of an absolute path here, in slashes as a URL writes it.
+    const ROOT: &str = if cfg!(windows) { "C:/" } else { "/" };
     #[test]
     fn parses_only_local_paths_and_preserves_spaces() {
+        let url = format!("file:///{}", ROOT.trim_start_matches('/'));
         let data = json!({"structuredContent":{"matches":[
-            {"uri":"file:///home/demo/Caf%C3%A9%20tax.pdf","label":"Tax","summary":"  one\ntwo "},
+            {"uri":format!("{url}home/demo/Caf%C3%A9%20tax.pdf"),"label":"Tax","summary":"  one\ntwo "},
             {"url":"https://example.invalid"}, {"uri":"file://elsewhere/other"}, {"path":"relative"},
-            {"path":"/bad\nname"},{"uri":"file:///bad%00name"}
+            {"path":format!("{ROOT}bad\nname")},{"uri":format!("{url}bad%00name")}
         ]}});
         let found = extract(&data).unwrap();
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].path, PathBuf::from("/home/demo/Café tax.pdf"));
+        assert_eq!(
+            found[0].path,
+            PathBuf::from(format!("{ROOT}home/demo/Café tax.pdf"))
+        );
         assert_eq!(found[0].title, "Tax");
         assert_eq!(found[0].snippet, "one two");
     }
     #[test]
     fn handles_json_and_plain_records() {
         let found = extract(&json!({"content":[
-            {"type":"text","text":"[{\"path\":\"/first\"}]"},
-            {"type":"text","text":"Path: /second match\nTitle: Second\n\n/third"},
+            {"type":"text","text":format!("[{{\"path\":\"{ROOT}first\"}}]")},
+            {"type":"text","text":format!("Path: {ROOT}second match\nTitle: Second\n\n{ROOT}third")},
         ]}))
         .unwrap();
         assert_eq!(found.len(), 3);

@@ -10,8 +10,11 @@ use std::{
 pub(super) fn path(value: &str, home: &Path, normalize: bool) -> String {
     let expanded = if value == "~" {
         home.to_owned()
-    } else if let Some(v) = value.strip_prefix("~/") {
-        home.join(v.trim_start_matches('/'))
+    } else if let Some(v) = value
+        .strip_prefix('~')
+        .filter(|v| v.starts_with(std::path::is_separator))
+    {
+        home.join(v.trim_start_matches(std::path::is_separator))
     } else {
         #[cfg(target_os = "linux")]
         if let Some(named) = value.strip_prefix('~') {

@@ -2,8 +2,19 @@ use happy_bot_core::Settings;
 use serde_json::{Value, json};
 use std::path::Path;
 
+/// An absolute home folder and other folder on the system that runs the test.
+const HOME: &str = if cfg!(windows) {
+    r"C:\synthetic\home"
+} else {
+    "/synthetic/home"
+};
+const BOOKS: &str = if cfg!(windows) { r"C:\Books" } else { "/Books" };
+
 fn validate(raw: &Value) -> Result<Settings, String> {
-    Settings::parse(raw.to_string().as_bytes(), Path::new("/synthetic/home"))
+    Settings::parse(raw.to_string().as_bytes(), Path::new(HOME))
+}
+fn in_home(name: &str) -> String {
+    Path::new(HOME).join(name).display().to_string()
 }
 
 #[test]
@@ -42,21 +53,31 @@ fn upper_bounds_are_inclusive_and_deduplication_order_matters() {
     books.push("book_1".into());
     let settings = validate(&json!({
         "library":{"books":books},
-        "semantic_search":{"model":"potion-base-2M","folders":vec!["/Books";32]},
+        "semantic_search":{"model":"potion-base-2M","folders":vec![BOOKS;32]},
         "storage":{"models":"~//Shelf","pictures":"~/Docs/../Café"},
         "ui":{"clock_zones":["UTC","Asia/Tokyo","Europe/London","America/Los_Angeles"]}
     }))
     .unwrap()
     .value;
     assert_eq!(settings.library.unwrap().books.len(), 200);
-    assert_eq!(settings.semantic_search.folders, ["/Books"]);
+    assert_eq!(settings.semantic_search.folders, [BOOKS]);
     assert_eq!(
         settings.storage.models.as_deref(),
-        Some("/synthetic/home/Shelf")
+        Some(in_home("Shelf").as_str())
     );
     assert_eq!(
         settings.storage.pictures.as_deref(),
-        Some("/synthetic/home/Café")
+        Some(in_home("Café").as_str())
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn home_folders_may_be_written_with_backslashes() {
+    let settings = validate(&json!({"storage":{"models":r"~\Shelf"}}));
+    assert_eq!(
+        settings.unwrap().value.storage.models,
+        Some(in_home("Shelf"))
     );
 }
 
