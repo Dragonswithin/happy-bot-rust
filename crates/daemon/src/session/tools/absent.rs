@@ -19,55 +19,8 @@ macro_rules! file_tools {
         }
     )*};
 }
-file_tools! { archives conversions git inspect listing }
+file_tools! { conversions git }
 
-/// File tools that `gate` judges before a person is asked.
-macro_rules! judged_tools {
-    ($($name:ident)*) => {$(
-        pub(super) mod $name {
-            use super::*;
-            pub(in crate::session) const NAMES: &[&str] = &[];
-            pub(in crate::session) fn assess(_: &str, _: &str, _: &Value) -> Result<Assessment> {
-                later()
-            }
-            pub(in crate::session) async fn run(_: &str, _: &str, _: &Value) -> Result<String> {
-                later()
-            }
-        }
-    )*};
-}
-judged_tools! { files }
-
-pub(super) mod moves {
-    use super::*;
-    pub(in crate::session) const NAMES: &[&str] = &[];
-    pub(in crate::session) fn assess(_: &str, _: &str, _: &Value, _: usize) -> Result<Assessment> {
-        later()
-    }
-    pub(in crate::session) async fn run(_: &str, _: &str, _: &Value) -> Result<String> {
-        later()
-    }
-}
-pub(super) mod renames {
-    use super::*;
-    pub(in crate::session) const NAMES: &[&str] = &[];
-    pub(in crate::session) fn assess(_: &str, _: &Value) -> Result<Assessment> {
-        later()
-    }
-    pub(in crate::session) async fn run(_: &str, _: &Value) -> Result<String> {
-        later()
-    }
-}
-pub(super) mod trash {
-    use super::*;
-    pub(in crate::session) const NAMES: &[&str] = &[];
-    pub(in crate::session) fn assess(_: &str, _: &Value) -> Result<Assessment> {
-        later()
-    }
-    pub(in crate::session) async fn run(_: &str, _: &str, _: &Value) -> Result<String> {
-        later()
-    }
-}
 /// Tools that act on the desktop or ask it something.
 macro_rules! desktop_tools {
     ($($name:ident)*) => {$(
@@ -92,13 +45,6 @@ pub(super) mod visibility {
         false
     }
 }
-pub(super) mod apps {
-    use super::*;
-    pub(in crate::session) const NAMES: &[&str] = &[];
-    pub(in crate::session) async fn run(_: &str, _: &Value, _: &str) -> Result<String> {
-        later()
-    }
-}
 pub(super) mod software {
     use super::*;
     pub(in crate::session) const NAMES: &[&str] = &[];
@@ -107,13 +53,6 @@ pub(super) mod software {
         pub shown: String,
     }
     pub(in crate::session) async fn search(_: &Value) -> Result<Reply> {
-        later()
-    }
-}
-pub(super) mod observe {
-    use super::{super::Answer, *};
-    pub(in crate::session) const NAMES: &[&str] = &[];
-    pub(in crate::session) async fn run(_: &str, _: &str, _: &Value) -> Result<Answer> {
         later()
     }
 }

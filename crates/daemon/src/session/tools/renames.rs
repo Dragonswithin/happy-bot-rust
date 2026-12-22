@@ -17,7 +17,7 @@ use super::{
     gate::{self, Assessment},
     paths,
 };
-use std::{collections::BTreeSet, path::PathBuf};
+use std::path::PathBuf;
 
 pub(super) const NAMES: &[&str] = &["rename_paths"];
 const MAX_RENAMES: usize = 200;
@@ -49,31 +49,33 @@ fn pairs(ws: &str, args: &Value) -> Result<Vec<(PathBuf, PathBuf)>> {
         .collect()
 }
 fn check(list: &[(PathBuf, PathBuf)]) -> Result<()> {
-    let sources: BTreeSet<_> = list.iter().map(|(s, _)| s).collect();
-    if sources.len() != list.len() {
+    // Windows names the same file in any case of letters.
+    let same = |a: &PathBuf, b: &PathBuf| a == b || paths::recased(a, b);
+    let twice = |(at, (source, _)): (usize, &(PathBuf, PathBuf))| {
+        list[..at].iter().any(|(s, _)| same(s, source))
+    };
+    if list.iter().enumerate().any(twice) {
         return Err(Fault::invalid(
             "a file is listed twice. Give each file once.",
         ));
     }
-    let mut seen = BTreeSet::new();
-    for (source, landing) in list {
+    for (at, (source, landing)) in list.iter().enumerate() {
         let (s, l) = (source.display(), landing.display());
         let problem = if !paths::present(source) {
             format!("{s} does not exist. Check the folder with list_directory.")
         } else if landing == source {
             format!("{s} already has that name. Leave it out of the list.")
-        } else if seen.contains(landing) {
+        } else if list[..at].iter().any(|(_, l)| same(l, landing)) {
             format!("two files would both become {l}. Give each a different name.")
-        } else if sources.contains(landing) {
+        } else if list.iter().any(|(s, _)| same(s, landing) && s != source) {
             format!(
                 "{l} is also renamed in this list. Rename in two steps, through a temporary name."
             )
-        } else if paths::present(landing) {
+        } else if paths::present(landing) && !paths::recased(source, landing) {
             format!("{l} already exists. Choose a name that is not taken.")
         } else if paths::in_trash(landing) {
             format!("{l} {}", super::moves::TRASH_BY_MOVE)
         } else {
-            seen.insert(landing);
             continue;
         };
         return Err(Fault::invalid(problem));

@@ -6,12 +6,15 @@
 //! created, without a moment in which others could open it.
 //!
 //! All calls are short system calls on the caller's thread and keep no state.
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::fs::{
+    AtFlags, CWD, FlockOperation, RenameFlags, Timespec, Timestamps, flock, renameat_with,
+    utimensat,
+};
 use std::{
     fmt,
     fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions},
     io,
-    os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
 };
 
@@ -85,6 +88,14 @@ pub fn open_plain(options: &OpenOptions, path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// Like `open_plain`, to change a file while no other careful program does.
+/// Waits for one that holds it.
+pub fn open_alone(options: &OpenOptions, path: &Path) -> io::Result<File> {
+    let file = open_plain(options, path)?;
+    flock(&file, FlockOperation::LockExclusive)?;
+    Ok(file)
+}
+
 /// The path without links, as `Path::canonicalize` gives it.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
     path.canonicalize()
@@ -92,6 +103,27 @@ pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
 /// Whether `path` is `root` or lies below it, by the names alone.
 pub fn within(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
+}
+/// Whether two different paths name the same entry by the case of letters
+/// alone. Here such names are two entries.
+pub fn recased(_: &Path, _: &Path) -> bool {
+    false
+}
+/// Make a link at `at`, a path that is still free. `target` may be relative.
+pub fn link(target: &Path, at: &Path) -> io::Result<()> {
+    symlink(target, at)
+}
+/// Give a copy, also of a link or a folder, the times of its source.
+pub fn keep_times(source: &Metadata, copy: &Path) -> io::Result<()> {
+    let time = |tv_sec, nanoseconds: i64| Timespec {
+        tv_sec,
+        tv_nsec: nanoseconds as _,
+    };
+    let times = Timestamps {
+        last_access: time(source.atime(), source.atime_nsec()),
+        last_modification: time(source.mtime(), source.mtime_nsec()),
+    };
+    utimensat(CWD, copy, &times, AtFlags::SYMLINK_NOFOLLOW).map_err(io::Error::from)
 }
 /// Rename within one volume. An existing target is an error, never replaced.
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
@@ -112,6 +144,15 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
 }
 pub fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
     file.read_at(buffer, offset)
+}
+
+/// Whether the system hides an entry, apart from a name with a dot.
+pub fn concealed(_: &Metadata) -> bool {
+    false
+}
+/// Whether reading a file would first download it.
+pub fn elsewhere(_: &Metadata) -> bool {
+    false
 }
 
 /// Bytes the user can still write to the volume of `path`, and its size.

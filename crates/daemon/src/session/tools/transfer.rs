@@ -1,13 +1,14 @@
 //! Publish moves and copies without overwriting a competing writer's destination.
 //!
 //! Port of Happy Bot KDE `file_transfer.py`. A copy is staged under a private
-//! name in the destination's folder and published with `renameat2`'s
-//! `RENAME_NOREPLACE`, so a name that appears meanwhile is never clobbered. A
+//! name in the destination's folder and published with `disk::rename_new`,
+//! which never replaces, so a name that appears meanwhile is never clobbered. A
 //! replaced destination is first renamed aside (and checked to be the item
 //! that was assessed) and restored if publication fails; only after success is
 //! it removed. A cross-device move holds the source under a private name while
 //! it is copied and puts it back on failure. A copied tree checks every member
-//! against the private stores (`paths::checked`) and keeps links as links.
+//! against the private stores (`paths::checked`) and keeps links as links. A
+//! move that only changes the case of letters is a plain rename on Windows.
 //!
 //! Blocking: whole-tree copies; run on a blocking thread. The Linux lease the
 //! reference takes on a replaced regular file is not taken here; the identity
@@ -17,23 +18,17 @@ use super::{
     paths::{self, Identity},
 };
 use crate::session::store;
-use rustix::fs::{CWD, RenameFlags, Timestamps, renameat_with, utimensat};
+use happy_bot_platform::disk::{self, rename_new};
 use std::{
     fs, io,
-    os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
 };
-
-/// Rename without replacing anything already at `to`.
-pub(super) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(io::Error::from)
-}
 
 /// A new private folder beside `near`, for staging.
 pub(super) fn staging(near: &Path, prefix: &str) -> io::Result<PathBuf> {
     let id = store::random_id().map_err(|e| io::Error::other(e.message))?;
     let dir = near.join(format!("{prefix}{}", &id[..12]));
-    fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    disk::private_dir(&dir)?;
     Ok(dir)
 }
 
@@ -44,20 +39,6 @@ fn remove(path: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
-}
-
-fn copy_times(source: &fs::Metadata, target: &Path) -> io::Result<()> {
-    let times = Timestamps {
-        last_access: rustix::fs::Timespec {
-            tv_sec: source.atime(),
-            tv_nsec: source.atime_nsec() as _,
-        },
-        last_modification: rustix::fs::Timespec {
-            tv_sec: source.mtime(),
-            tv_nsec: source.mtime_nsec() as _,
-        },
-    };
-    utimensat(CWD, target, &times, rustix::fs::AtFlags::SYMLINK_NOFOLLOW).map_err(io::Error::from)
 }
 
 /// Copy a file, link or folder tree, preserving modes and times, refusing private members.
@@ -77,7 +58,7 @@ fn copy(source: &Path, target: &Path) -> std::result::Result<(), String> {
         }
         fs::set_permissions(target, meta.permissions()).map_err(io)?;
     } else if meta.is_symlink() {
-        std::os::unix::fs::symlink(fs::read_link(source).map_err(io)?, target).map_err(io)?;
+        disk::link(&fs::read_link(source).map_err(io)?, target).map_err(io)?;
     } else {
         paths::checked(source, false).map_err(|e| e.message)?;
         if !meta.is_file() {
@@ -85,7 +66,10 @@ fn copy(source: &Path, target: &Path) -> std::result::Result<(), String> {
         }
         fs::copy(source, target).map_err(io)?;
     }
-    copy_times(&meta, target).map_err(io)
+    disk::keep_times(&meta, target).map_err(io)
+}
+fn volume(path: &Path) -> io::Result<u64> {
+    disk::facts_at(path).map(|f| f.volume)
 }
 
 fn changed() -> String {
@@ -103,7 +87,10 @@ fn publish(
     let io = |e: io::Error| e.to_string();
     let parent = destination.parent().ok_or_else(changed)?;
     let cross = moving
-        && source.symlink_metadata().map_err(io)?.dev() != parent.metadata().map_err(io)?.dev();
+        && volume(source).map_err(io)?
+            != disk::canonicalize(parent)
+                .and_then(|p| volume(&p))
+                .map_err(io)?;
     let mut held = None;
     if cross {
         let room = staging(source.parent().ok_or_else(changed)?, ".happy-bot-move-").map_err(io)?;
@@ -159,6 +146,9 @@ pub(super) fn transfer(
     moving: bool,
 ) -> std::result::Result<(), String> {
     let io = |e: io::Error| e.to_string();
+    if moving && disk::recased(source, destination) {
+        return rename_new(source, destination).map_err(io);
+    }
     let parent = destination.parent().ok_or_else(changed)?;
     fs::create_dir_all(parent).map_err(io)?;
     if paths::identity(destination) != expected {
@@ -230,11 +220,17 @@ mod tests {
         let a = dir.path().join("a");
         fs::create_dir(&a).unwrap();
         fs::write(a.join("one.txt"), "1").unwrap();
-        std::os::unix::fs::symlink("one.txt", a.join("link")).unwrap();
+        // An ordinary Windows account may not make links.
+        let linked = disk::link(Path::new("one.txt"), &a.join("link")).is_ok();
+        assert!(linked || cfg!(windows));
         let b = dir.path().join("b");
         transfer(&a, &b, None, false).unwrap();
         assert_eq!(fs::read_to_string(b.join("one.txt")).unwrap(), "1");
-        assert_eq!(fs::read_link(b.join("link")).unwrap(), Path::new("one.txt"));
+        if linked {
+            assert_eq!(fs::read_link(b.join("link")).unwrap(), Path::new("one.txt"));
+        }
+        let time = |p: PathBuf| p.metadata().unwrap().modified().unwrap();
+        assert_eq!(time(a.join("one.txt")), time(b.join("one.txt")));
         assert!(a.join("one.txt").exists());
         let target = dir.path().join("target.txt");
         fs::write(&target, "old").unwrap();

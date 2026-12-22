@@ -3,25 +3,46 @@
 //! Port of `file_origin` and `recent_files` (Happy Bot KDE `tools/finding.py`)
 //! and `search_project` (`tools/project_search.py`). All only read.
 //! `file_origin` reads the extended attributes browsers set
-//! (`user.xdg.origin.url`, `user.xdg.referrer.url`). `recent_files` reads the
-//! desktop's `recently-used.xbel` (written by KDE and GTK apps) newest first and
-//! leaves out Happy Bot's private stores. `search_project` runs ripgrep with
-//! fixed strings and smart case in the chosen folder (or the chat's project),
-//! stops after 15 matches or 10 seconds, skips private members and returns the
-//! matches as JSON with a `project_matches` card, staying under the result
-//! limit; a missing ripgrep is reported as unavailable.
+//! (`user.xdg.origin.url`, `user.xdg.referrer.url`), or on Windows the mark of a
+//! download (`happy_bot_platform::origin`). `recent_files` reads the desktop's
+//! `recently-used.xbel` (written by KDE and GTK apps) or Windows' own list
+//! (`happy_bot_platform::recent`), newest first, and leaves out Happy Bot's
+//! private stores. `search_project` runs ripgrep with fixed strings and smart
+//! case in the chosen folder (or the chat's project), stops after 15 matches or
+//! 10 seconds, skips private members and returns the matches as JSON with a
+//! `project_matches` card, staying under the result limit; a missing ripgrep is
+//! reported as unavailable. On Windows `scan` does the work of ripgrep.
 //!
-//! Blocking: the xbel parse runs on the blocking pool; ripgrep is a killed-on-
-//! drop child read line by line.
+//! Blocking: reading lists and scanning run on the blocking pool; ripgrep is a
+//! killed-on-drop child read line by line.
 use super::{Answer, Fault, Result, Value, gate, paths, required};
 use serde_json::json;
-use std::{path::Path, process::Stdio, time::Duration};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use std::path::{Path, PathBuf};
 
 pub(super) const NAMES: &[&str] = &["file_origin", "recent_files", "search_project"];
 const MAX_LISTED: usize = 40;
+const MAX_MATCHES: usize = 15;
 
 fn origin(path: &Path) -> String {
+    let found = addresses(path);
+    if found.is_empty() {
+        "The file does not record where it came from.".into()
+    } else {
+        found.join("\n")
+    }
+}
+#[cfg(windows)]
+fn addresses(path: &Path) -> Vec<String> {
+    use happy_bot_platform::origin;
+    origin::mark(path)
+        .map(|mark| origin::addresses(&mark))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(label, address)| format!("{label}: {address}"))
+        .collect()
+}
+#[cfg(target_os = "linux")]
+fn addresses(path: &Path) -> Vec<String> {
     let mut found = vec![];
     for name in ["user.xdg.origin.url", "user.xdg.referrer.url"] {
         let mut buffer = vec![0u8; 8192];
@@ -33,22 +54,32 @@ fn origin(path: &Path) -> String {
             ));
         }
     }
-    if found.is_empty() {
-        "The file does not record where it came from.".into()
-    } else {
-        found.join("\n")
-    }
+    found
 }
-fn recent(args: &Value) -> String {
+/// Files with the time of their last use, as in `2026-12-22 13:40`. `None` when
+/// the system keeps no list.
+#[cfg(windows)]
+fn used() -> Option<Vec<(String, PathBuf)>> {
+    let time = |seconds: f64| {
+        chrono::DateTime::from_timestamp(seconds as i64, 0)
+            .map(|t| t.with_timezone(&chrono::Local))
+            .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+            .unwrap_or_default()
+    };
+    let list = happy_bot_platform::recent::documents();
+    let list = list
+        .into_iter()
+        // Looking at a path on a server would sign in there.
+        .filter(|(path, _)| happy_bot_core::paths::is_local(path))
+        .map(|(path, seconds)| (time(seconds), path));
+    Some(list.collect())
+}
+#[cfg(target_os = "linux")]
+fn used() -> Option<Vec<(String, PathBuf)>> {
     let store = paths::data_home().join("recently-used.xbel");
-    let Ok(Some(bytes)) = crate::session::store::bytes(&store, 32 * 1024 * 1024) else {
-        return "No record of recently used files.".into();
-    };
+    let bytes = crate::session::store::bytes(&store, 32 * 1024 * 1024).ok()??;
     let text = String::from_utf8_lossy(&bytes);
-    let Ok(doc) = roxmltree::Document::parse(&text) else {
-        return "No record of recently used files.".into();
-    };
-    let wanted = args["contains"].as_str().unwrap_or("").to_lowercase();
+    let doc = roxmltree::Document::parse(&text).ok()?;
     let mut items = vec![];
     for mark in doc.descendants().filter(|n| n.has_tag_name("bookmark")) {
         let Some(href) = mark
@@ -61,17 +92,28 @@ fn recent(args: &Value) -> String {
             .ok()
             .and_then(|u| u.to_file_path().ok())
             .unwrap_or_else(|| href.into());
+        let when = mark
+            .attribute("modified")
+            .or_else(|| mark.attribute("visited"))
+            .unwrap_or("");
+        items.push((when.to_owned(), path));
+    }
+    Some(items)
+}
+fn recent(args: &Value) -> String {
+    let Some(list) = used() else {
+        return "No record of recently used files.".into();
+    };
+    let wanted = args["contains"].as_str().unwrap_or("").to_lowercase();
+    let mut items = vec![];
+    for (when, path) in list {
         let shown = path.display().to_string();
         if !wanted.is_empty() && !shown.to_lowercase().contains(&wanted)
             || paths::checked(&path, false).is_err_and(|e| e.message.contains("private"))
         {
             continue;
         }
-        let when = mark
-            .attribute("modified")
-            .or_else(|| mark.attribute("visited"))
-            .unwrap_or("");
-        items.push((when.to_owned(), shown, path));
+        items.push((when, shown, path));
     }
     items.sort_by(|a, b| b.cmp(a));
     let lines: Vec<_> = items
@@ -108,6 +150,38 @@ async fn search(ws: &str, args: &Value) -> Result<Answer> {
     if !root.is_dir() {
         return Err(choose());
     }
+    let (matches, nothing) = found(&root, needle).await?;
+    answer(&root, matches, nothing)
+}
+/// Matches as the card shows them, and whether the whole folder held none.
+#[cfg(windows)]
+async fn found(root: &Path, needle: &str) -> Result<(Vec<Value>, bool)> {
+    use super::scan;
+    use std::time::{Duration, Instant};
+    let (root, needle) = (root.to_owned(), needle.to_owned());
+    let until = Instant::now() + Duration::from_secs(10);
+    let list = gate::work(move || Ok(scan::matches(&root, &needle, MAX_MATCHES, until)))
+        .await?
+        .ok_or_else(unfinished)?;
+    let nothing = list.is_empty();
+    let shown = |m: scan::Match| shown(&m.path, &json!(m.line), &m.text);
+    Ok((list.into_iter().map(shown).collect(), nothing))
+}
+fn shown(path: &Path, line: &Value, text: &str) -> Value {
+    let text: String = text.trim().chars().take(160).collect();
+    json!({"path":path,"line":line,"text":text})
+}
+fn unfinished() -> Fault {
+    Fault::new(
+        "timeout",
+        "Project search did not finish. Try a smaller folder.",
+    )
+}
+#[cfg(target_os = "linux")]
+async fn found(root: &Path, needle: &str) -> Result<(Vec<Value>, bool)> {
+    use std::{process::Stdio, time::Duration};
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let choose = || Fault::failed("Could not start the project search.");
     let rg = crate::session::platform::files::program("rg")
         .ok_or_else(|| Fault::new("unavailable", "Install ripgrep to search inside a project."))?;
     let mut child = tokio::process::Command::new(rg)
@@ -122,7 +196,7 @@ async fn search(ws: &str, args: &Value) -> Result<Answer> {
             needle,
             ".",
         ])
-        .current_dir(&root)
+        .current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -147,15 +221,9 @@ async fn search(ws: &str, args: &Value) -> Result<Answer> {
             if paths::checked(&path, false).is_err() {
                 continue;
             }
-            let text: String = data["lines"]["text"]
-                .as_str()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(160)
-                .collect();
-            matches.push(json!({"path":path,"line":data["line_number"],"text":text}));
-            if matches.len() == 15 {
+            let text = data["lines"]["text"].as_str().unwrap_or("");
+            matches.push(shown(&path, &data["line_number"], text));
+            if matches.len() == MAX_MATCHES {
                 return Ok(None);
             }
         }
@@ -164,18 +232,16 @@ async fn search(ws: &str, args: &Value) -> Result<Answer> {
     .await;
     let status = match finished {
         Ok(result) => result?,
-        Err(_) => {
-            return Err(Fault::new(
-                "timeout",
-                "Project search did not finish. Try a smaller folder.",
-            ));
-        }
+        Err(_) => return Err(unfinished()),
     };
     if !matches!(status, None | Some(0) | Some(1)) {
         return Err(Fault::failed(
             "Project search did not finish. Try a smaller folder.",
         ));
     }
+    Ok((matches, status == Some(1)))
+}
+fn answer(root: &Path, mut matches: Vec<Value>, nothing: bool) -> Result<Answer> {
     while !matches.is_empty() {
         let value = serde_json::to_string(&matches).unwrap_or_default();
         if value.chars().count() <= 7800 {
@@ -187,7 +253,7 @@ async fn search(ws: &str, args: &Value) -> Result<Answer> {
         }
         matches.pop();
     }
-    Ok(if status == Some(1) {
+    Ok(if nothing {
         format!("No matching text in {}. This search checks file contents. It does not establish whether a filename exists. If looking for a file by name, use list_directory on the relevant folder before reporting it missing.", root.display())
     } else {
         "[]".into()
@@ -215,6 +281,23 @@ pub(super) async fn run(ws: &str, name: &str, args: &Value) -> Result<Answer> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn text_is_found_in_a_project_and_a_miss_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "one\nThe harbour opens\n").unwrap();
+        let ws = dir.path().to_str().unwrap();
+        let program = happy_bot_platform::files::program("rg");
+        if cfg!(target_os = "linux") && program.is_none() {
+            return;
+        }
+        let found = search(ws, &json!({"text":"harbour"})).await.unwrap();
+        let card = found.card.unwrap();
+        assert_eq!(card["matches"][0]["line"], 2);
+        assert_eq!(card["matches"][0]["text"], "The harbour opens");
+        let none = search(ws, &json!({"text":"lighthouse"})).await.unwrap();
+        assert!(none.text.starts_with("No matching text in "));
+    }
+    #[cfg(target_os = "linux")]
     #[test]
     fn origin_without_attributes_says_so() {
         let dir = tempfile::tempdir().unwrap();

@@ -1,7 +1,8 @@
-//! Reverse journalled file changes made by the file tools.
+//! Reverse journalled changes to files, documents and tasks.
 //!
-//! Port of the file reversals of Happy Bot KDE `tools/undo.py`, called by
-//! `controls::reverse` for an `undo_change` whose entry has one of `KINDS`:
+//! Port of the file reversals of Happy Bot KDE `tools/undo.py`. `undo` answers
+//! `undo_change` for the entries it owns, on every system; `controls` knows
+//! the rest. The changes of the file tools have one of `KINDS`:
 //! a move is moved back unless something now occupies the old place; a copy
 //! or a new archive, conversion or edited picture (`output_created`) goes to
 //! the trash; an append is cut back to the previous length only when
@@ -12,17 +13,17 @@
 //! Reversals do not add journal entries, so undoing twice steps further back.
 //! `tools::dispatch` already makes reversals that remove data `danger`.
 use super::{Fault, Result, Value, gate, paths, transfer, trash};
-use crate::session::{store, undo};
+use crate::session::{Session, documents, store, tasks, undo};
+use happy_bot_platform::disk;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{Read, Seek, SeekFrom},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
-/// The journal kinds reversed here.
-pub(in crate::session) const KINDS: &[&str] = &[
+/// The journal kinds of the file tools.
+const KINDS: &[&str] = &[
     "moved",
     "copied",
     "output_created",
@@ -62,8 +63,14 @@ fn fingerprint(root: &Path) -> Result<String> {
             .as_encoded_bytes();
         hash.update(name.len().to_le_bytes());
         hash.update(name);
-        hash.update(meta.dev().to_le_bytes());
-        hash.update(meta.ino().to_le_bytes());
+        let facts = disk::facts_at(&item).map_err(|_| changed())?;
+        hash.update(facts.volume.to_le_bytes());
+        hash.update((facts.file as u64).to_le_bytes());
+        // Only some Windows volumes number files beyond 64 bits. Leaving the
+        // rest out keeps earlier records valid.
+        if let Some(high) = Some(facts.file >> 64).filter(|&n| n != 0) {
+            hash.update(high.to_le_bytes());
+        }
         if let Ok(created) = meta.created()
             && let Ok(t) = created.duration_since(std::time::UNIX_EPOCH)
         {
@@ -84,10 +91,7 @@ fn fingerprint(root: &Path) -> Result<String> {
         } else if meta.is_file() {
             hash.update(b"f");
             hash.update(meta.len().to_le_bytes());
-            let mut file = fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-                .open(&item)
+            let mut file = disk::open_plain(fs::OpenOptions::new().read(true), &item)
                 .map_err(|_| changed())?;
             let mut left = meta.len();
             while left > 0 {
@@ -125,7 +129,7 @@ fn moved_back(data: &Value) -> Result<String> {
             "{l} is no longer there, so it cannot be moved back"
         )));
     }
-    if paths::present(&source) {
+    if paths::present(&source) && !paths::recased(&landing, &source) {
         return Err(Fault::new(
             "conflict",
             format!("something is now at {s}, so {l} was not moved back"),
@@ -181,7 +185,7 @@ fn folders(data: &Value) -> Result<String> {
             folder.display()
         )));
     }
-    if !folder.starts_with(&topmost) {
+    if !disk::within(&folder, &topmost) {
         return Err(Fault::invalid("This change has no recorded location."));
     }
     verify(data, &topmost)?;
@@ -205,8 +209,48 @@ fn folders(data: &Value) -> Result<String> {
     }
     Ok(format!("Removed the folder {}.", topmost.display()))
 }
+/// Undo a change to a file, document or task and mark it as undone. `None` for
+/// a change of another kind.
+pub(in crate::session) async fn undo(s: &Session, entry: &Value) -> Option<Result<String>> {
+    let tool = entry["data"]["tool"].as_str();
+    match entry["kind"].as_str()? {
+        "file_created" | "file_replaced" => Some(match tool {
+            Some(tool) => document(s, entry, tool),
+            None => Err(Fault::invalid("Unknown change.")),
+        }),
+        kind if KINDS.contains(&kind) => Some(if allowed(s, tool.unwrap_or("move_path")) {
+            match reverse(entry).await {
+                Ok(done) => undo::mark(&entry["id"]).map(|()| done),
+                refused => refused,
+            }
+        } else {
+            Err(switched_off())
+        }),
+        _ => None,
+    }
+}
+fn allowed(s: &Session, tool: &str) -> bool {
+    super::enabled(&s.settings().value, tool)
+}
+fn switched_off() -> Fault {
+    Fault::denied("This tool is switched off.")
+}
+fn document(s: &Session, entry: &Value, tool: &str) -> Result<String> {
+    if !allowed(s, tool) {
+        return Err(switched_off());
+    }
+    let done = documents::restore(entry)?;
+    undo::mark(&entry["id"])?;
+    if tool.ends_with("_todo") {
+        let warning = tasks::resync(s).unwrap_or_else(|e| e.message);
+        if !warning.is_empty() {
+            return Ok(format!("{done}\n{warning}"));
+        }
+    }
+    Ok(done)
+}
 /// Reverse one journal entry of a kind in `KINDS`.
-pub(in crate::session) async fn reverse(entry: &Value) -> Result<String> {
+async fn reverse(entry: &Value) -> Result<String> {
     let data = entry["data"].clone();
     match entry["kind"].as_str() {
         Some("moved") => gate::commit(move || moved_back(&data)).await,
@@ -227,7 +271,7 @@ pub(in crate::session) async fn reverse(entry: &Value) -> Result<String> {
             })
             .await?;
             trash::put(&copy).await?;
-            Ok(format!("Moved {} to the trash.", copy.display()))
+            Ok(format!("Moved {} to the {}.", copy.display(), trash::NAME))
         }
         Some("trashed") => {
             let original = path(&data, "path")?;
@@ -241,7 +285,11 @@ pub(in crate::session) async fn reverse(entry: &Value) -> Result<String> {
                 ));
             }
             trash::restore(&original).await?;
-            Ok(format!("Restored {} from the trash.", original.display()))
+            Ok(format!(
+                "Restored {} from the {}.",
+                original.display(),
+                trash::NAME
+            ))
         }
         _ => Err(Fault::invalid("That change cannot be undone here.")),
     }

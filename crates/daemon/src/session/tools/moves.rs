@@ -18,6 +18,7 @@ use super::{
     gate::{self, Assessment, State},
     paths, required, transfer,
 };
+use happy_bot_platform::disk;
 use serde_json::json;
 use std::path::Path;
 
@@ -42,7 +43,7 @@ pub(super) fn assess(ws: &str, name: &str, args: &Value, moves: usize) -> Result
             landing.display()
         )));
     }
-    let found = paths::identity(&landing);
+    let found = paths::identity(&landing).filter(|_| !paths::recased(&source, &landing));
     let state = State::Landing(landing.clone(), found);
     let candidates: &[&Path] = if moving {
         &[&landing, &source]
@@ -102,7 +103,7 @@ pub(super) fn relocate(
                 "The destination changed after it was checked.",
             ));
         }
-        _ => paths::identity(landing),
+        _ => paths::identity(landing).filter(|_| !paths::recased(source, landing)),
     };
     let replaced = expected.is_some();
     if replaced && !overwrite {
@@ -111,7 +112,10 @@ pub(super) fn relocate(
             landing.display()
         )));
     }
-    if source.is_dir() && paths::resolved(landing).starts_with(paths::resolved(source)) {
+    if source.is_dir()
+        && !paths::recased(source, landing)
+        && disk::within(&paths::resolved(landing), &paths::resolved(source))
+    {
         return Err(Fault::invalid(
             "Choose a destination outside the source folder.",
         ));

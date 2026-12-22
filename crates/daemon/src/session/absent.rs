@@ -44,12 +44,17 @@ pub(super) fn later<T>() -> Result<T> {
     ))
 }
 
-/// Volume, brightness, media, radios and the color scheme.
+/// Volume, brightness, media, radios and the color scheme. Changes to files can
+/// be undone, and nothing else is recorded here.
 pub(super) mod controls {
-    use super::{super::Session, *};
-    pub(in crate::session) const NAMES: &[&str] = &[];
+    use super::{
+        super::{Session, tools, undo},
+        *,
+    };
+    pub(in crate::session) const NAMES: &[&str] = &["undo_change"];
+    /// Asked for every tool. None of those that this module would judge exist.
     pub(in crate::session) fn danger(_: &str, _: &Value) -> bool {
-        true
+        false
     }
     pub(in crate::session) fn row(_: &str) -> Option<Value> {
         None
@@ -60,8 +65,12 @@ pub(super) mod controls {
     pub(in crate::session) async fn route(_: &Session, _: &Input) -> Result {
         later()
     }
-    pub(in crate::session) async fn run(_: &Session, _: &str, _: &Value) -> Result<String> {
-        later()
+    pub(in crate::session) async fn run(s: &Session, _: &str, a: &Value) -> Result<String> {
+        let entry = undo::target(a["id"].as_str().unwrap_or(""))?;
+        match tools::reversal::undo(s, &entry).await {
+            Some(result) => result,
+            None => Err(Fault::invalid("That change cannot be undone here.")),
+        }
     }
 }
 

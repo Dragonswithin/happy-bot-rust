@@ -291,7 +291,7 @@ fn summary(name: &str, a: &Value) -> String {
         "make_directory" => format!("Create folder {}", arg(a, "path")),
         "move_path" => format!("Move {} to {}", arg(a, "source"), arg(a, "destination")),
         "copy_path" => format!("Copy {} to {}", arg(a, "source"), arg(a, "destination")),
-        "trash_path" => format!("Move to trash: {}", arg(a, "path")),
+        "trash_path" => format!("Move to {}: {}", trash::NAME, arg(a, "path")),
         "create_archive" => format!("Create the archive {}", arg(a, "archive")),
         "extract_archive" => format!("Extract {}", arg(a, "archive")),
         "list_archive" => format!("Look inside {}", arg(a, "archive")),
@@ -303,8 +303,12 @@ fn summary(name: &str, a: &Value) -> String {
         "pdf_pages" => format!("PDF {} into {}", arg(a, "action"), arg(a, "output")),
         "find_duplicates" => format!("Look for duplicates in {}", arg(a, "folder")),
         "find_files" => format!("Look through {}", arg(a, "folder")),
-        "list_trash" => "Look in the trash".into(),
-        "restore_from_trash" => format!("Restore {} from the trash", arg(a, "original_path")),
+        "list_trash" => format!("Look in the {}", trash::NAME),
+        "restore_from_trash" => format!(
+            "Restore {} from the {}",
+            arg(a, "original_path"),
+            trash::NAME
+        ),
         "compare" => "Compare files".into(),
         "text_from_image" => format!("Read the text in {}", arg(a, "path")),
         "set_permissions" => format!("Make {} {}", arg(a, "path"), arg(a, "mode")),

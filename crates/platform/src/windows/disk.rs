@@ -11,12 +11,12 @@
 use std::{
     ffi::c_void,
     fmt,
-    fs::{File, OpenOptions},
+    fs::{File, FileTimes, Metadata, OpenOptions},
     io,
     mem::size_of,
     os::windows::{
         ffi::OsStrExt,
-        fs::{FileExt, OpenOptionsExt},
+        fs::{FileExt, MetadataExt, OpenOptionsExt, symlink_dir, symlink_file},
         io::AsRawHandle,
     },
     path::{Component, Path, PathBuf, Prefix},
@@ -24,7 +24,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{GENERIC_READ, HANDLE, HLOCAL, LocalFree},
+        Foundation::{ERROR_PRIVILEGE_NOT_HELD, GENERIC_READ, HANDLE, HLOCAL, LocalFree},
         Globalization::{CSTR_EQUAL, CompareStringOrdinal},
         Security::{
             ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, Authorization::*, DACL_SECURITY_INFORMATION,
@@ -54,7 +54,7 @@ pub struct Facts {
     pub guarded: bool,
 }
 
-fn wide(path: &Path) -> Vec<u16> {
+pub(super) fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 fn handle(file: &File) -> HANDLE {
@@ -283,6 +283,12 @@ pub fn open_plain(options: &OpenOptions, path: &Path) -> io::Result<File> {
     Ok(complete)
 }
 
+/// Like `open_plain`, to change a file while no other program does. A program
+/// that already writes to it is an error.
+pub fn open_alone(options: &OpenOptions, path: &Path) -> io::Result<File> {
+    open_plain(options.clone().share_mode(FILE_SHARE_READ.0), path)
+}
+
 /// The path without links, in the case and long form the disk has. Windows
 /// answers in a form few programs accept, so an ordinary path loses its prefix.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
@@ -314,6 +320,38 @@ pub fn within(path: &Path, root: &Path) -> bool {
     let mut parts = path.components();
     root.components()
         .all(|r| parts.next().is_some_and(|p| same(p, r)))
+}
+/// Whether two different paths name the same entry by the case of letters
+/// alone, such as `Photo.JPG` and `photo.jpg`.
+pub fn recased(a: &Path, b: &Path) -> bool {
+    a != b && within(a, b) && within(b, a)
+}
+/// Make a link at `at`, a path that is still free. `target` may be relative.
+pub fn link(target: &Path, at: &Path) -> io::Result<()> {
+    let folder = at.parent().is_some_and(|dir| dir.join(target).is_dir());
+    let made = if folder {
+        symlink_dir(target, at)
+    } else {
+        symlink_file(target, at)
+    };
+    made.map_err(|e| {
+        if e.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD.0 as i32) {
+            io::Error::other("it holds a link, and Windows lets only administrators create links")
+        } else {
+            e
+        }
+    })
+}
+/// Give a copy, also of a link or a folder, the times of its source.
+pub fn keep_times(source: &Metadata, copy: &Path) -> io::Result<()> {
+    let times = FileTimes::new()
+        .set_accessed(source.accessed()?)
+        .set_modified(source.modified()?);
+    OpenOptions::new()
+        .access_mode(FILE_WRITE_ATTRIBUTES.0)
+        .custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).0)
+        .open(copy)?
+        .set_times(times)
 }
 /// Rename within one volume. An existing target is an error, never replaced.
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
@@ -360,6 +398,17 @@ pub fn sync_dir(_: &Path) -> io::Result<()> {
 /// Also moves the file's own position, unlike on Linux.
 pub fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
     file.seek_read(buffer, offset)
+}
+
+/// Whether Windows hides an entry, apart from a name with a dot.
+pub fn concealed(entry: &Metadata) -> bool {
+    entry.file_attributes() & FILE_ATTRIBUTE_HIDDEN.0 != 0
+}
+/// Whether reading a file would first download it, as with OneDrive's files
+/// that are only in the cloud.
+pub fn elsewhere(file: &Metadata) -> bool {
+    let away = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+    file.file_attributes() & away.0 != 0
 }
 
 /// Bytes the user can still write to the volume of `path`, and its size.

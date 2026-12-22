@@ -12,9 +12,7 @@ mod absent;
 #[cfg(target_os = "linux")]
 mod app_commands;
 mod approval;
-#[cfg(target_os = "linux")]
 mod apps;
-#[cfg(target_os = "linux")]
 mod archives;
 mod basics;
 #[cfg(target_os = "linux")]
@@ -28,7 +26,8 @@ mod defaults;
 mod desktop;
 #[cfg(target_os = "linux")]
 mod developer;
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, test))]
+mod differences;
 mod files;
 pub(super) mod gate;
 #[cfg(target_os = "linux")]
@@ -37,21 +36,16 @@ mod git;
 mod gui;
 #[cfg(target_os = "linux")]
 mod host;
-#[cfg(target_os = "linux")]
 mod inspect;
 #[cfg(target_os = "linux")]
 mod inventory;
-#[cfg(target_os = "linux")]
 mod listing;
-#[cfg(target_os = "linux")]
 mod moves;
 #[cfg(target_os = "linux")]
 mod notifications;
-#[cfg(target_os = "linux")]
 mod observe;
 mod operations;
 mod order;
-#[cfg(target_os = "linux")]
 mod outputs;
 #[cfg(target_os = "linux")]
 mod package_commands;
@@ -63,12 +57,12 @@ mod paths;
 mod phone;
 mod places;
 mod public;
-#[cfg(target_os = "linux")]
 mod renames;
-#[cfg(target_os = "linux")]
 pub(super) mod reversal;
 #[cfg(target_os = "linux")]
 pub(super) mod sandbox;
+#[cfg(any(windows, test))]
+mod scan;
 #[cfg(target_os = "linux")]
 mod screen;
 #[cfg(target_os = "linux")]
@@ -105,9 +99,7 @@ mod shell_words;
 mod software;
 #[cfg(target_os = "linux")]
 mod terminal;
-#[cfg(target_os = "linux")]
 mod transfer;
-#[cfg(target_os = "linux")]
 mod trash;
 #[cfg(target_os = "linux")]
 mod updates;

@@ -9,15 +9,17 @@
 //! context (the reference uses Python's `difflib` with the same layout); a
 //! folder comparison is top-level only, like Python's `filecmp.dircmp`, with
 //! its default ignore list. A missing `diff` program is reported as unavailable.
+//! On Windows `differences` does the work of that program, and files that are
+//! only in the cloud are never opened.
 //!
 //! Blocking: walks and hashing run on the blocking pool.
-use super::{Fault, Result, Value, gate, outputs::existing, paths, required};
+use super::{Fault, Result, Value, gate, listing::modified, outputs::existing, paths, required};
+use happy_bot_platform::disk;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::Read,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -86,6 +88,7 @@ fn duplicates(folder: &Path) -> String {
         if let Ok(m) = path.symlink_metadata()
             && m.is_file()
             && m.len() > 0
+            && !disk::elsewhere(&m)
         {
             by_size.entry(m.len()).or_default().push(path);
         }
@@ -150,8 +153,8 @@ fn matching(folder: &Path, args: &Value) -> String {
     let mut found = vec![];
     for path in walk(folder).0 {
         let Ok(info) = path.metadata() else { continue };
-        let age = (now - info.mtime() as f64) / 86400.0;
-        if (info.size() as f64) < minimum
+        let age = (now - modified(&info) as f64) / 86400.0;
+        if (info.len() as f64) < minimum
             || older.is_some_and(|d| age < d)
             || newer.is_some_and(|d| age > d)
         {
@@ -164,7 +167,7 @@ fn matching(folder: &Path, args: &Value) -> String {
         if !extensions.is_empty() && !extensions.contains(&ext) {
             continue;
         }
-        found.push((info.size(), info.mtime(), path));
+        found.push((info.len(), modified(&info), path));
     }
     if minimum > 0.0 {
         found.sort_by_key(|(size, _, _)| std::cmp::Reverse(*size));
@@ -220,8 +223,8 @@ fn shallow_same(a: &Path, b: &Path) -> bool {
     let (Ok(ma), Ok(mb)) = (a.metadata(), b.metadata()) else {
         return false;
     };
-    (ma.len() == mb.len() && ma.mtime() == mb.mtime() && ma.mtime_nsec() == mb.mtime_nsec())
-        || same_contents(a, b)
+    let time = |m: &fs::Metadata| m.modified().ok();
+    (ma.len() == mb.len() && time(&ma).is_some() && time(&ma) == time(&mb)) || same_contents(a, b)
 }
 fn folders(first: &Path, second: &Path) -> String {
     let names = |dir: &Path| -> BTreeMap<String, PathBuf> {
@@ -298,6 +301,32 @@ async fn compare(ws: &str, args: &Value) -> Result<String> {
             size(&second)
         ));
     }
+    let lines: Vec<_> = differences(first, second)
+        .await?
+        .lines()
+        .filter(|l| !l.starts_with("\\ No newline"))
+        .take(400)
+        .map(str::to_owned)
+        .collect();
+    Ok(lines.join("\n"))
+}
+#[cfg(windows)]
+async fn differences(first: PathBuf, second: PathBuf) -> Result<String> {
+    gate::work(move || {
+        let text = |path: &Path| {
+            fs::read_to_string(path).map_err(|_| Fault::failed("The files could not be compared."))
+        };
+        let names = (&*first.to_string_lossy(), &*second.to_string_lossy());
+        Ok(super::differences::unified(
+            &text(&first)?,
+            &text(&second)?,
+            names,
+        ))
+    })
+    .await
+}
+#[cfg(target_os = "linux")]
+async fn differences(first: PathBuf, second: PathBuf) -> Result<String> {
     let (f, s) = (first.to_string_lossy(), second.to_string_lossy());
     let out = gate::outcome(
         "diff",
@@ -308,13 +337,7 @@ async fn compare(ws: &str, args: &Value) -> Result<String> {
     if out.code != Some(1) {
         return Err(Fault::failed("diff could not compare the files"));
     }
-    let lines: Vec<_> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|l| !l.starts_with("\\ No newline"))
-        .take(400)
-        .map(str::to_owned)
-        .collect();
-    Ok(lines.join("\n"))
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 pub(super) async fn run(ws: &str, name: &str, args: &Value) -> Result<String> {
     let text = match name {

@@ -191,7 +191,9 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - windows holds Microsoft's Rust bindings for the Windows API (MIT or Apache-2.0, Windows builds only). The platform
   crate uses them for owner-only access lists, file identity and replacement, job objects, process start times,
   known folders, name comparison, the list of file types Windows considers dangerous and the login entry. It also
-  reaches the shell (applications, opening, recent files) and Windows Search through COM.
+  reaches the shell (applications, opening, recent files, the Recycle Bin) and Windows Search through COM.
+  windows-core belongs to it and is named directly because the `implement` macro, which writes the object that
+  watches every deletion, needs it.
 - rustix supplies page size, CPU ticks and Linux process descriptors so a
   confirmed quit request cannot be redirected by PID reuse during a stop.
 - tempfile isolates test homes and private, short-lived database copies.

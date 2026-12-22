@@ -3,49 +3,43 @@
 //!
 //! Applications come from `platform::applications` (the reference's catalogue, not the
 //! search launcher's). `launch_application` takes a name the way a person says it: one match
-//! is started through `gio launch`, several fail with the list so the model can pick.
+//! is started through its `launcher`, several fail with the list so the model can pick.
 //! `open_location` hands an absolute path or http(s) URL to the desktop opener, through
 //! `platform::files::opener`/`web_opener`, which refuse private Happy Bot storage, executables
 //! and desktop entries. `open_folder` asks the file manager over the session bus
-//! (`org.freedesktop.FileManager1`). `open_terminal` opens the terminal chosen under Behaviour
-//! (`agent.terminal`), else KDE's default terminal when it is supported, else the first
-//! supported one installed, Flatpak launchers included.
+//! (`org.freedesktop.FileManager1`), or Explorer on Windows. `terminal` holds `open_terminal`,
+//! which exists on Linux only.
 //!
-//! Everything started goes through `actions::launch`: detached into its own process group,
+//! Everything started goes through `actions::launch`: independent of this service,
 //! with the activation token, and an immediate launcher failure is reported. The catalogue
 //! read is blocking and runs on the blocking pool. Risk (`read` for the list, `change` for the
 //! rest) and approval come from the catalogue and are enforced by `tools::dispatch`.
-use super::super::{actions, api, bus, platform};
-use super::{Fault, Result, Value, host, required};
+use super::super::{actions, api, platform};
+use super::{Fault, Result, Value, paths, required};
+use happy_bot_core::paths::is_local;
 use happy_bot_platform::applications::{self, Application};
 use std::path::{Component, Path, PathBuf};
+
+#[cfg(target_os = "linux")]
+#[path = "apps/terminal.rs"]
+mod terminal;
 
 pub(super) const NAMES: &[&str] = &[
     "list_applications",
     "launch_application",
     "open_folder",
+    #[cfg(target_os = "linux")]
     "open_terminal",
     "open_location",
 ];
 const MAX_LISTED: usize = 25;
-const SUPPORTED_TERMINALS: [&str; 9] = [
-    "konsole",
-    "kwi",
-    "kitty",
-    "alacritty",
-    "foot",
-    "wezterm",
-    "kgx",
-    "gnome-terminal",
-    "xterm",
-];
 
 /// `os.path.abspath(os.path.expanduser(raw))`: `~` is the home folder and the result is
 /// normalized lexically, without resolving links.
 pub(super) fn expand(raw: &str) -> PathBuf {
     let path = if raw == "~" {
         platform::home()
-    } else if let Some(rest) = raw.strip_prefix("~/") {
+    } else if let Some(rest) = paths::below_home(raw) {
         platform::home().join(rest)
     } else {
         PathBuf::from(raw)
@@ -55,10 +49,10 @@ pub(super) fn expand(raw: &str) -> PathBuf {
     } else {
         std::env::current_dir().unwrap_or_default().join(path)
     };
-    let mut out = PathBuf::from("/");
+    let mut out = PathBuf::new();
     for part in path.components() {
         match part {
-            Component::Normal(p) => out.push(p),
+            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => out.push(part),
             Component::ParentDir => {
                 out.pop();
             }
@@ -73,6 +67,16 @@ pub(super) async fn catalogue() -> Result<Vec<Application>> {
     api::blocking(|| Ok(applications::installed())).await
 }
 
+/// What else the model can use to answer about an application.
+#[cfg(target_os = "linux")]
+const ELSEWHERE: &str = " Use search_software to check availability, or set installed_only=true to check installed packages.";
+#[cfg(target_os = "linux")]
+const ABOUT: &str = "These are desktop launchers. To check availability, use search_software with the application's name. Use installed_only=true for its installed version or operation=remove for its removal command.";
+#[cfg(windows)]
+const ELSEWHERE: &str = " This list is the Start menu's.";
+#[cfg(windows)]
+const ABOUT: &str = "";
+
 fn list(query: &str, apps: &[Application]) -> String {
     let matches: Vec<&Application> = if query.trim().is_empty() {
         apps.iter().collect()
@@ -80,10 +84,7 @@ fn list(query: &str, apps: &[Application]) -> String {
         applications::matching(query, apps)
     };
     if matches.is_empty() {
-        return format!(
-            "No launchable application matches '{query}'. Use search_software to check availability, \
-             or set installed_only=true to check installed packages."
-        );
+        return format!("No launchable application matches '{query}'.{ELSEWHERE}");
     }
     let mut lines: Vec<String> = matches
         .iter()
@@ -103,11 +104,9 @@ fn list(query: &str, apps: &[Application]) -> String {
             matches.len() - MAX_LISTED
         ));
     }
-    lines.push(
-        "These are desktop launchers. To check availability, use search_software with the application's \
-         name. Use installed_only=true for its installed version or operation=remove for its removal command."
-            .into(),
-    );
+    if !ABOUT.is_empty() {
+        lines.push(ABOUT.into());
+    }
     lines.join("\n")
 }
 
@@ -135,12 +134,7 @@ pub(super) async fn launch_application(name: &str) -> Result<String> {
             )));
         }
     };
-    let gio = platform::files::program("gio").ok_or_else(|| {
-        Fault::failed("the 'gio' command is not installed, so applications cannot be started")
-    })?;
-    let mut cmd = std::process::Command::new(gio);
-    cmd.arg("launch").arg(&app.path);
-    actions::launch(cmd)
+    actions::launch(applications::launcher(app)?)
         .await
         .map_err(|e| Fault::failed(format!("could not start {}: {}", app.name, e.error)))?;
     Ok(format!("Started {}.", app.name))
@@ -156,7 +150,8 @@ async fn open_location(raw: &str) -> Result<String> {
     let cmd = if target.starts_with("http://") || target.starts_with("https://") {
         platform::files::web_opener(&target)?
     } else {
-        if !target.starts_with('/') {
+        // Before anything looks at the path; see `happy_bot_core::paths`.
+        if !is_local(Path::new(&target)) {
             return Err(Fault::failed(
                 "only files, folders and web links can be opened",
             ));
@@ -174,15 +169,38 @@ async fn open_location(raw: &str) -> Result<String> {
 
 async fn open_folder(raw: &str) -> Result<String> {
     let path = expand(raw.trim());
-    if !path.exists() {
+    if !is_local(&path) || !path.exists() {
         return Err(Fault::failed(format!("{} does not exist", path.display())));
     }
+    show(&path).await?;
+    Ok(format!("Showing {} in the file manager.", path.display()))
+}
+/// Open a folder in Explorer, or a file's folder with the file selected.
+#[cfg(windows)]
+async fn show(path: &Path) -> Result<()> {
+    if platform::files::protected(path) {
+        return Err(Fault::denied("Happy Bot keeps this location private."));
+    }
+    let location = path.to_string_lossy();
+    let launch = if path.is_dir() {
+        platform::files::desktop_opener(&location)?
+    } else {
+        platform::files::revealer(&location)
+    };
+    actions::launch(launch)
+        .await
+        .map(drop)
+        .map_err(|e| Fault::failed(format!("Explorer could not show it ({})", e.error)))
+}
+#[cfg(target_os = "linux")]
+async fn show(path: &Path) -> Result<()> {
+    use super::super::bus;
     let method = if path.is_dir() {
         "ShowFolders"
     } else {
         "ShowItems"
     };
-    let uri = url::Url::from_file_path(&path)
+    let uri = url::Url::from_file_path(path)
         .map_err(|_| Fault::failed(format!("{} does not exist", path.display())))?;
     let failed = |e: String| {
         Fault::failed(format!(
@@ -199,127 +217,15 @@ async fn open_folder(raw: &str) -> Result<String> {
     proxy
         .call::<_, _, ()>(method, &(vec![uri.as_str()], ""))
         .await
-        .map_err(|e| failed(e.to_string()))?;
-    Ok(format!("Showing {} in the file manager.", path.display()))
+        .map_err(|e| failed(e.to_string()))
 }
 
-/// A supported terminal's program on `PATH`, else its Flatpak launcher.
-fn find_terminal(name: &str) -> Option<PathBuf> {
-    let found = platform::files::program(name);
-    let app = match name {
-        "kwi" => "org.kde.kwi",
-        "konsole" => "org.kde.konsole",
-        _ => return found,
-    };
-    found.or_else(|| platform::files::program(app)).or_else(|| {
-        [
-            platform::home().join(".local/share/flatpak/exports/bin"),
-            PathBuf::from("/var/lib/flatpak/exports/bin"),
-        ]
-        .into_iter()
-        .map(|dir| dir.join(app))
-        .find(|p| p.is_file())
-    })
-}
-
-/// The supported name for a terminal's path (`…/exports/bin/org.kde.kwi` is `kwi`).
-fn terminal_name(path: &Path) -> String {
-    let base = path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    match base.as_str() {
-        "org.kde.kwi" => "kwi".into(),
-        "org.kde.konsole" => "konsole".into(),
-        _ => base,
-    }
-}
-
-/// KDE's default terminal (System Settings, Default Applications) when it is supported.
-async fn kde_terminal() -> Option<String> {
-    for key in ["TerminalService", "TerminalApplication"] {
-        let ran = host::run(
-            &[
-                "kreadconfig6",
-                "--file",
-                "kdeglobals",
-                "--group",
-                "General",
-                "--key",
-                key,
-            ],
-            3,
-        )
-        .await;
-        let mut words: Vec<&str> = ran.stdout.split_whitespace().collect();
-        if words.is_empty() {
-            continue;
-        }
-        if Path::new(words[0])
-            .file_name()
-            .is_some_and(|n| n == "flatpak")
-        {
-            let apps: Vec<&str> = words
-                .iter()
-                .copied()
-                .filter(|w| matches!(*w, "org.kde.kwi" | "org.kde.konsole"))
-                .collect();
-            if !apps.is_empty() {
-                words = apps;
-            }
-        }
-        let name = terminal_name(Path::new(words[0].trim_end_matches(".desktop")));
-        if SUPPORTED_TERMINALS.contains(&name.as_str()) {
-            return Some(name);
-        }
-    }
-    None
-}
-
-async fn terminal_program(preferred: &str) -> Result<PathBuf> {
-    if !preferred.is_empty() {
-        return find_terminal(preferred).ok_or_else(|| {
-            Fault::failed(format!(
-                "the terminal chosen in the assistant's settings ({preferred}) is not installed; \
-                 tell the user to choose another under Behaviour in the assistant's settings"
-            ))
-        });
-    }
-    let kde = kde_terminal().await;
-    kde.iter()
-        .map(String::as_str)
-        .chain(SUPPORTED_TERMINALS)
-        .find_map(find_terminal)
-        .ok_or_else(|| Fault::failed("no supported terminal program is installed"))
-}
-
-async fn open_terminal(folder: &str, preferred: &str) -> Result<String> {
-    let folder = expand(folder);
-    if !folder.is_dir() {
-        return Err(Fault::failed(format!(
-            "{} is not a folder",
-            folder.display()
-        )));
-    }
-    let terminal = terminal_program(preferred).await?;
-    let mut cmd = std::process::Command::new(&terminal);
-    match terminal_name(&terminal).as_str() {
-        "konsole" | "kwi" => {
-            cmd.arg("--workdir").arg(&folder);
-        }
-        "gnome-terminal" | "kgx" => {
-            cmd.arg(format!("--working-directory={}", folder.display()));
-        }
-        _ => (),
-    }
-    cmd.current_dir(&folder);
-    actions::launch(cmd)
-        .await
-        .map_err(|e| Fault::failed(format!("could not open a terminal: {}", e.error)))?;
-    Ok(format!("Opened a terminal in {}.", folder.display()))
-}
-
-pub(super) async fn run(name: &str, args: &Value, terminal: &str) -> Result<String> {
+/// `terminal` is the terminal program chosen in the settings, which Linux uses.
+pub(super) async fn run(
+    name: &str,
+    args: &Value,
+    #[cfg_attr(windows, expect(unused_variables))] terminal: &str,
+) -> Result<String> {
     match name {
         "list_applications" => {
             let apps = catalogue().await?;
@@ -334,12 +240,13 @@ pub(super) async fn run(name: &str, args: &Value, terminal: &str) -> Result<Stri
         }
         "open_location" => open_location(args["location"].as_str().unwrap_or_default()).await,
         "open_folder" => open_folder(required(args, "path")?).await,
+        #[cfg(target_os = "linux")]
         "open_terminal" => {
             let folder = args["folder"]
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .unwrap_or("~");
-            open_terminal(folder, terminal).await
+            terminal::open(&expand(folder), terminal).await
         }
         _ => Err(Fault::invalid("That tool is unavailable.")),
     }
@@ -363,8 +270,14 @@ mod tests {
     #[test]
     fn listing_matches_the_reference_text() {
         let apps = vec![app("Kate", "Text Editor"), app("Konsole", "")];
+        let kate = list("kate", &apps);
+        assert!(
+            kate.starts_with("Kate (Text Editor)  [kate.desktop]"),
+            "{kate}"
+        );
+        #[cfg(target_os = "linux")]
         assert_eq!(
-            list("kate", &apps),
+            kate,
             "Kate (Text Editor)  [kate.desktop]\nThese are desktop launchers. To check availability, use \
              search_software with the application's name. Use installed_only=true for its installed \
              version or operation=remove for its removal command."
@@ -376,11 +289,13 @@ mod tests {
 
     #[test]
     fn paths_expand_like_the_reference() {
-        assert_eq!(expand("/a/./b/../c"), PathBuf::from("/a/c"));
+        let (given, clean) = if cfg!(windows) {
+            (r"C:\a\.\b\..\c", r"C:\a\c")
+        } else {
+            ("/a/./b/../c", "/a/c")
+        };
+        assert_eq!(expand(given), PathBuf::from(clean));
+        assert_eq!(expand("~/x"), platform::home().join("x"));
         assert_eq!(expand("~"), platform::home());
-        assert_eq!(
-            terminal_name(Path::new("/x/exports/bin/org.kde.kwi")),
-            "kwi"
-        );
     }
 }

@@ -19,7 +19,7 @@ use windows::{
 
 /// Where Windows finds an application by its ID. The app draws the icon of an
 /// entry from the same address (desktop/bridge/winhost.cpp).
-const APPLICATIONS: &str = r"shell:AppsFolder\";
+pub(super) const APPLICATIONS: &str = r"shell:AppsFolder\";
 const SETTINGS: &str = "ms-settings:";
 
 /// Settings pages: title, address, icon, and other words people use for them.
@@ -305,9 +305,10 @@ fn entry(kind: ActionType, target: String, title: &str, icon: String, words: &st
 
 pub(crate) fn catalog() -> Vec<Entry> {
     let _com = com::Apartment::enter();
-    let applications = applications().unwrap_or_default().into_iter().map(|app| {
-        let icon = format!("{APPLICATIONS}{}", app.id);
-        entry(ActionType::Launch, app.id, &app.name, icon, "")
+    let applications = applications().unwrap_or_default().into_iter();
+    let applications = applications.map(|(name, id)| {
+        let icon = format!("{APPLICATIONS}{id}");
+        entry(ActionType::Launch, id, &name, icon, "")
     });
     let settings = PAGES.iter().map(|(title, page, icon, words)| {
         let target = format!("{SETTINGS}{page}");
@@ -316,12 +317,9 @@ pub(crate) fn catalog() -> Vec<Entry> {
     applications.chain(settings).collect()
 }
 
-struct Application {
-    id: String,
-    name: String,
-}
-/// Everything the Start menu lists, except its links to web pages.
-fn applications() -> Result<Vec<Application>> {
+/// Names and IDs of everything the Start menu lists, except its links to web
+/// pages. The caller has entered an apartment.
+pub(super) fn applications() -> Result<Vec<(String, String)>> {
     let mut found = Vec::new();
     // SAFETY: the interfaces are owned here, and Windows fills one place at a
     // time and tells whether it did. `text` frees each name.
@@ -340,7 +338,7 @@ fn applications() -> Result<Vec<Application>> {
                 && !id.is_empty()
                 && !id.contains("://")
             {
-                found.push(Application { id, name });
+                found.push((name, id));
             }
         }
     }

@@ -1,7 +1,8 @@
 //! Direct Quick Settings, typed commands and approved model actions share
 //! a typed implementation and the same per-group switches. `undo_change`
-//! reverses its own kinds and hands device and settings kinds to
-//! `system_tools::reverse`; `danger` also applies that owner's rules.
+//! reverses its own kinds, asks `tools::reversal` first for files and hands
+//! device and settings kinds to `system_tools::reverse`; `danger` also applies
+//! that owner's rules.
 mod change;
 mod commands;
 mod state;
@@ -96,24 +97,10 @@ async fn media(a: &Value) -> Result<String> {
 }
 async fn reverse(s: &Session, id: &str) -> Result<String> {
     let entry = undo::target(id)?;
+    if let Some(result) = tools::reversal::undo(s, &entry).await {
+        return result;
+    }
     let name = match entry["kind"].as_str() {
-        Some("file_created" | "file_replaced") => {
-            let tool = entry["data"]["tool"]
-                .as_str()
-                .ok_or_else(|| Fault::invalid("Unknown change."))?;
-            if !tools::enabled(&s.settings().value, tool) {
-                return Err(Fault::denied("This tool is switched off."));
-            }
-            let msg = super::documents::restore(&entry)?;
-            undo::mark(&entry["id"])?;
-            if tool.ends_with("_todo") {
-                let warning = super::tasks::resync(s).unwrap_or_else(|e| e.message);
-                if !warning.is_empty() {
-                    return Ok(format!("{msg}\n{warning}"));
-                }
-            }
-            return Ok(msg);
-        }
         Some("wallpaper") => {
             if !tools::enabled(&s.settings().value, "set_wallpaper") {
                 return Err(Fault::denied("The tool for this change is switched off."));
@@ -132,15 +119,6 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
                 return Err(Fault::denied("The tool for this change is switched off."));
             }
             let msg = tools::undo_desktop(kind, &entry["data"]).await?;
-            undo::mark(&entry["id"])?;
-            return Ok(msg);
-        }
-        Some(kind) if tools::reversal::KINDS.contains(&kind) => {
-            let tool = entry["data"]["tool"].as_str().unwrap_or("move_path");
-            if !tools::enabled(&s.settings().value, tool) {
-                return Err(Fault::denied("This tool is switched off."));
-            }
-            let msg = tools::reversal::reverse(&entry).await?;
             undo::mark(&entry["id"])?;
             return Ok(msg);
         }

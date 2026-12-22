@@ -9,10 +9,11 @@
 //! approval. The file identity captured by `assess` (`gate::State`) must still
 //! match when the call runs.
 //!
-//! Writes: a new file is created exclusively (`O_EXCL`, the user's umask), a
+//! Writes: a new file is created exclusively with the user's usual access, a
 //! replacement goes through `documents::commit` (content compared again at
-//! commit, mode kept, a hash-checked backup for undo), and an append writes in
-//! place under `flock` and records the added bytes' hash. Moves and copies go
+//! commit, access kept, a hash-checked backup for undo), and an append writes in
+//! place while others may not (`disk::open_alone`) and records the added bytes'
+//! hash. `set_permissions` exists on Linux only. Moves and copies go
 //! through `transfer`. Every successful change is journalled in `undo` with the
 //! data `reversal` (or `documents::restore`) needs to put it back. There is no
 //! permanent delete; `trash::trash_path` is the deletion route.
@@ -22,12 +23,11 @@ use super::{
     paths, required,
 };
 use crate::session::{documents, store, undo};
-use rustix::fs::{FlockOperation, flock};
+use happy_bot_platform::disk;
 use serde_json::json;
 use std::{
     fs,
     io::{Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -35,6 +35,7 @@ pub(super) const NAMES: &[&str] = &[
     "write_text_file",
     "edit_text_file",
     "make_directory",
+    #[cfg(target_os = "linux")]
     "set_permissions",
 ];
 const MAX_WRITE_CHARS: usize = 2_000_000;
@@ -146,8 +147,6 @@ fn create(path: &Path, content: &str, summary: &str) -> Result<()> {
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .mode(0o666)
-        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
         .open(&real)
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::AlreadyExists {
@@ -163,16 +162,11 @@ fn create(path: &Path, content: &str, summary: &str) -> Result<()> {
 fn append(path: &Path, content: &str, expected: Option<paths::Stamp>) -> Result<()> {
     let fail =
         |e: std::io::Error| Fault::failed(format!("could not write {}: {e}", path.display()));
-    let mut file = fs::OpenOptions::new()
-        .append(true)
-        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-        .open(path)
-        .map_err(fail)?;
-    flock(&file, FlockOperation::LockExclusive).map_err(|e| fail(e.into()))?;
+    let mut file = disk::open_alone(fs::OpenOptions::new().append(true), path).map_err(fail)?;
     if paths::stamp(path) != expected {
         return Err(changed());
     }
-    let size = file.metadata().map_err(fail)?.size();
+    let size = file.metadata().map_err(fail)?.len();
     file.write_all(content.as_bytes()).map_err(fail)?;
     let details = json!({
         "tool":"write_text_file","path":path,"size":size,
@@ -279,10 +273,7 @@ fn edit(path: &Path, args: &Value, expected: Option<paths::Stamp>, ws: &str) -> 
         return Err(Fault::invalid("Choose an existing regular text file."));
     }
     let mut raw = Vec::new();
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-        .open(path)
+    let file = disk::open_plain(fs::OpenOptions::new().read(true), path)
         .map_err(|_| Fault::failed("The file could not be read."))?;
     if paths::stamp(path) != expected {
         return Err(Fault::new(
@@ -347,7 +338,10 @@ fn make_directory(path: &Path, assessed: Option<State>) -> Result<String> {
     .map_err(|_| Fault::failed("Created the folder, but could not record undo."))?;
     Ok(format!("Created folder {}.", path.display()))
 }
+/// Windows keeps no such modes, so the tool is not offered there.
+#[cfg(target_os = "linux")]
 fn permissions(path: &Path, args: &Value) -> Result<String> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     if !path.exists() {
         return Err(Fault::missing(format!("{} does not exist", path.display())));
     }
@@ -397,7 +391,9 @@ pub(super) async fn run(ws: &str, name: &str, args: &Value) -> Result<String> {
             "write_text_file" => write(&path, &args, expected, ws, "write_text_file"),
             "edit_text_file" => edit(&path, &args, expected, ws),
             "make_directory" => make_directory(&path, assessed),
-            _ => permissions(&path, &args),
+            #[cfg(target_os = "linux")]
+            "set_permissions" => permissions(&path, &args),
+            _ => Err(Fault::invalid("That tool is unavailable.")),
         }
     })
     .await
