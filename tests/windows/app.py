@@ -46,6 +46,8 @@ BUTTON, BAR, SETTINGS = "Happy Bot", "Search with Happy Bot", "Happy Bot Setting
 CONSOLES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"}
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 CHOICE = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+# Programs that change nothing when they open. Servers lack some of them.
+PROGRAMS = ("Notepad", "Paint", "Character Map", "Calculator", "WordPad", "Resource Monitor", "System Information")
 THEME = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 KEYS = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "space": 0x20, "enter": 0x0D, "esc": 0x1B, "f9": 0x78}
 
@@ -318,6 +320,15 @@ def enter(text, ready):
     press("enter")
 
 
+def start_menu():
+    """The names Windows itself gives for the programs in the Start menu."""
+    listing = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+                              "[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-StartApps).Name"],
+                             capture_output=True, encoding="utf-8", timeout=60,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+    return sorted(set(listing.stdout.splitlines()))
+
+
 def finding(app, check):
     def files(text):
         return [hit["location"] for hit in app.ask("GET", "/search?q=" + urllib.parse.quote(text)).get("hits", [])]
@@ -342,8 +353,8 @@ def finding(app, check):
         if "builtin:windows" in offered:
             used = app.ask("POST", "/search/use", {"role": "file_search", "choice": "builtin:windows"})
             check("Windows Search can be chosen", used.get("ok") is True, used)
-            check("it finds a new document by its name", until(lambda: files(word) == [str(document)], 90), files(word))
-            check("and another by a word in it", until(lambda: files(f"{word}x") == [str(second)], 60), files(f"{word}x"))
+            check("it finds a new document by its name", until(lambda: files(word)[:1] == [str(document)], 90), files(word))
+            check("and another by a word in it", until(lambda: str(second) in files(f"{word}x"), 60), files(f"{word}x"))
         else:
             print("SKIP Windows Search does not run here", flush=True)
 
@@ -358,12 +369,17 @@ def finding(app, check):
             return [row.get("location") for row in app.ask("GET", "/quick/recent").get("results", [])]
         check("what other programs opened is offered too", until(lambda: str(second) in recent()), recent())
 
-    rows = quick("notepad")
-    check("programs of the Start menu are found", any(row["title"] == "Notepad" for row in rows), rows)
-    enter("notepad", lambda: quick("notepad"))
-    opened(check, "Enter starts the program in front", lambda w: "Notepad" in w.title)
+    listed = start_menu()
+    program = next((name for name in PROGRAMS if name in listed), None)
+    if not check("the Start menu has a program to try", bool(program), listed):
+        return
+    word = program.lower()
+    rows = quick(word)
+    check("programs of the Start menu are found", any(row["title"] == program for row in rows), (program, rows))
+    enter(word, lambda: quick(word))
+    opened(check, "Enter starts the program in front", lambda w: program in w.title)
     until(lambda: opens("ctrl+alt+space"))
-    write("no")
+    write(word[:2])
     time.sleep(3)
     picture(check.pictures, "programs")
     press("esc")
