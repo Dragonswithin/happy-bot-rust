@@ -16,11 +16,13 @@
 //! lists the exact values Happy Bot itself holds (session token, API keys,
 //! account passwords, header and environment values of tool servers), and
 //! [`hide`]/[`hide_json`] replace them with `[hidden]` in every request,
-//! whichever model answers.
+//! whichever model answers. Headers and environments also hold plain
+//! settings, such as a port; [`secrets`] leaves those out, here and in
+//! `search::private`, which refuses or withholds text with a listed value.
 use happy_bot_core::schema::Config;
 use regex::Regex;
 use serde_json::Value;
-use std::sync::LazyLock;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 pub(super) const HIDDEN: &str = "[hidden secret]";
 const NAMES: &str = r"(?:[A-Za-z0-9_.-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|auth))";
@@ -52,6 +54,27 @@ static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
+/// An on/off switch, which is never a credential.
+static SWITCH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(?:0|1|true|false|yes|no|on|off)$").unwrap());
+/// A number of up to six digits, or a word programs commonly take as a setting.
+static SETTING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^(?:-?[0-9]{1,6}(?:\.[0-9]{1,3})?",
+        r"|auto|default|none|null|enabled|disabled|always|never",
+        r"|trace|debug|info|notice|warn|warning|error|critical",
+        r"|production|development|test|local|localhost|stdio|http|https|json|text)$"
+    ))
+    .unwrap()
+});
+/// How the name of a header or variable that holds a credential ends.
+static CREDENTIAL_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)(?:pass|password|passwd|passphrase|passcode|pwd|secret|token|key",
+        r"|auth|authorization|credentials?|cookie|pin|code)[_-]?[0-9]*$"
+    ))
+    .unwrap()
+});
 
 /// `text` with every secret it recognises replaced by [`HIDDEN`].
 pub(super) fn redact(text: &str) -> String {
@@ -73,6 +96,21 @@ pub(super) fn redact(text: &str) -> String {
         .into_owned()
 }
 
+/// The values among a server's headers or environment that are credentials.
+/// Plain settings stand beside them (the offline library's own entry sets two
+/// rate limits), and their numbers and words turn up in everyday text.
+pub(super) fn secrets(named: &BTreeMap<String, String>) -> impl Iterator<Item = &String> {
+    named
+        .iter()
+        .filter(|(name, value)| !ordinary(name, value.trim()))
+        .map(|(_, value)| value)
+}
+/// Whether `value`, set as `name`, is a plain setting: a switch, or a short
+/// number or common word whose name does not end like a credential's.
+fn ordinary(name: &str, value: &str) -> bool {
+    SWITCH.is_match(value) || SETTING.is_match(value) && !CREDENTIAL_NAME.is_match(name)
+}
+
 /// Every credential value Happy Bot holds, longest first
 /// (`tool_storage.credentials`).
 pub(super) fn credentials(c: &Config, token: &str) -> Vec<String> {
@@ -87,11 +125,11 @@ pub(super) fn credentials(c: &Config, token: &str) -> Vec<String> {
     ];
     for model in c.models.values() {
         values.push(model.api_key.clone());
-        values.extend(model.headers.values().cloned());
+        values.extend(secrets(&model.headers).cloned());
     }
     for server in c.tool_servers.values() {
-        values.extend(server.headers.values().cloned());
-        values.extend(server.env.values().cloned());
+        values.extend(secrets(&server.headers).cloned());
+        values.extend(secrets(&server.env).cloned());
     }
     values.retain(|v| !v.is_empty());
     values.sort();
@@ -180,6 +218,40 @@ mod tests {
         // An unmatched quote is not a value of its own (the reference's backreference).
         assert_eq!(redact("token = \"abcd"), "token = \"abcd");
         assert_eq!(redact("pass = x"), "pass = x");
+    }
+
+    #[test]
+    fn plain_settings_are_not_credentials() {
+        let secret = |name: &str, value: &str| {
+            let named = BTreeMap::from([(name.to_owned(), value.to_owned())]);
+            secrets(&named).next().is_some()
+        };
+        for (name, value) in [
+            ("OPENZIM_MCP_RATE_LIMIT__REQUESTS_PER_SECOND", "200"),
+            ("OPENZIM_MCP_RATE_LIMIT__BURST_SIZE", "600"),
+            ("PORT", "8080"),
+            ("RATIO", "0.5"),
+            ("OFFSET", "-12"),
+            ("MAX_TOKENS", "4096"),
+            ("LOG_LEVEL", "INFO"),
+            ("REQUIRE_AUTH", "true"),
+            ("USE_KEY", "1"),
+            ("X-Api-Version", "2"),
+        ] {
+            assert!(!secret(name, value), "{name}={value}");
+        }
+        for (name, value) in [
+            ("DOOR_PIN", "4821"),
+            ("ACCESS_CODE_2", "123456"),
+            ("X-Api-Key", "123456"),
+            ("DB_PASSWORD", "test"),
+            ("ACCOUNT", "1234567"),
+            ("PROFILE", "info-9f3c"),
+            ("NAME", "abc"),
+            ("FOLDER", "/srv/data"),
+        ] {
+            assert!(secret(name, value), "{name}={value}");
+        }
     }
 
     #[test]

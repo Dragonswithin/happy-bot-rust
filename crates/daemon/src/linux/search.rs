@@ -7,7 +7,7 @@ pub(super) mod searxng;
 pub(super) mod served;
 pub(super) mod setup;
 mod stdio;
-use super::{Session, bounded};
+use super::{Session, bounded, redaction::secrets};
 use happy_bot_core::{
     schema::{Config, FactInput},
     search::{self, Backend, Candidate, Hit, Outcome, Problem, Source},
@@ -117,6 +117,8 @@ fn contains_header(text: &str, header: &str) -> bool {
         })
 }
 
+/// Whether `text` holds a credential Happy Bot knows or, with `include_facts`,
+/// a remembered fact kept on this computer. Callers refuse or withhold it.
 pub(super) fn private(text: &str, config: &Config, token: &str, include_facts: bool) -> bool {
     let credentials = [
         token,
@@ -130,17 +132,11 @@ pub(super) fn private(text: &str, config: &Config, token: &str, include_facts: b
     credentials.into_iter().any(|secret| contains(text, secret))
         || config.models.values().any(|model| {
             contains(text, &model.api_key)
-                || model
-                    .headers
-                    .values()
-                    .any(|secret| contains_header(text, secret))
+                || secrets(&model.headers).any(|secret| contains_header(text, secret))
         })
         || config.tool_servers.values().any(|server| {
-            server
-                .headers
-                .values()
-                .any(|secret| contains_header(text, secret))
-                || server.env.values().any(|secret| contains(text, secret))
+            secrets(&server.headers).any(|secret| contains_header(text, secret))
+                || secrets(&server.env).any(|secret| contains(text, secret))
         })
         || include_facts
             && config.agent.remembered_facts.iter().flatten().any(

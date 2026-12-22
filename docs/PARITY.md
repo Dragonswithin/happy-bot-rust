@@ -1159,7 +1159,12 @@ section:
 - trimming reserves the tool schemas and leaves a digest of dropped turns.
 
 `redaction` ports the reference secret patterns for hosted models and hides
-every stored credential as `[hidden]` instead of refusing the request. Hosted
+every stored credential as `[hidden]` instead of refusing the request. A
+header or environment value that is a plain setting is not a credential: an
+on/off switch, a number of up to six digits or a common word such as `info`,
+unless its name ends like a credential's (`DOOR_PIN`, `X-Api-Key`). The
+offline library's own entry sets rate limits of 200 and 600, and counting
+those withheld any text with either number. Hosted
 models no longer get `ui_snapshot` and `ui_get_text` unless the context
 policy is `any`. Requests are cut at 20,000 characters, and dry runs carry
 the reference prefix. On the Native profile, the system message is identical

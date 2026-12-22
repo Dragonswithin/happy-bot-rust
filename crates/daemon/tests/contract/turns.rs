@@ -567,14 +567,24 @@ fn local_only_is_checked_before_model_io() {
 }
 #[test]
 fn credentials_in_a_request_reach_the_model_hidden() {
-    let (server, root, c) = mock();
+    let (server, root, mut c) = mock();
+    // Another tool's plain settings are not credentials; its door code is.
+    c["tool_servers"]["porch"] = json!({
+        "command":"unused","enabled":false,"env":{"RATE_LIMIT":"200","DOOR_PIN":"4821"}
+    });
     let d = launch(root, c);
-    let mut stream = ask(&d, json!({"message":"Use Secret-Model-Key here"}));
+    let mut stream = ask(
+        &d,
+        json!({"message":"Use Secret-Model-Key here, 200 times, then 4821."}),
+    );
     stream.next().unwrap();
     let (s, body) = request(&server);
     let sent = body["messages"].to_string();
     assert!(!sent.contains("Secret-Model-Key"), "{sent}");
-    assert!(sent.contains("Use [hidden] here"), "{sent}");
+    assert!(
+        sent.contains("Use [hidden] here, 200 times, then [hidden]."),
+        "{sent}"
+    );
     answer(s, "Done");
     assert_eq!(stream.last().unwrap()["stop"], "answered");
 }

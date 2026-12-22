@@ -21,7 +21,7 @@ def run(name, a):
     if name == "open_file": opened = a["path"]; drawing = open(opened).read().split(","); return "opened"
     if name == "run": a = {"path": opened}
     if name == "die": os._exit(3)
-    if name == "roots": return " ".join(roots) + " " + os.environ.get("SKETCH_KEY", "") + os.environ.get("OUTSIDE", "")
+    if name == "roots": return " ".join([*roots, *(os.environ.get(n, "") for n in ("SKETCH_LIMIT", "SKETCH_KEY", "OUTSIDE"))])
     if name == "read": return open(a["place"].replace("CONFIG", os.environ["XDG_CONFIG_HOME"])).read()
     if drawing is None: raise ValueError("no drawing open")
     if name == "draw": drawing.append(a["shape"]); return "%d shapes" % len(drawing)
@@ -177,10 +177,17 @@ fn an_installed_app_is_found_and_keeps_its_document_between_turns() {
     );
     assert_eq!(step("draw", json!({"shape":"dot"}), None).1, "1 shapes");
 
-    // Changed settings start a new session with them.
-    let mut settings = d.get("/settings")["settings"].clone();
-    settings["tool_servers"]["sketch"]["env"] = json!({"SKETCH_KEY":"Secret-Sketch-Key"});
-    d.save(settings, 200);
+    // Changed settings start a new session with them. A plain number among
+    // them is no secret: requests and replies may hold it.
+    let set = |variables: Value| {
+        let mut settings = d.get("/settings")["settings"].clone();
+        settings["tool_servers"]["sketch"]["env"] = variables;
+        d.save(settings, 200);
+    };
+    set(json!({"SKETCH_LIMIT":"200"}));
+    let plain = step("roots", json!({"width":"200"}), None);
+    assert!(plain.0 && plain.1.trim().ends_with(" 200"), "{plain:?}");
+    set(json!({"SKETCH_LIMIT":"200","SKETCH_KEY":"Secret-Sketch-Key"}));
     // The app received the value: its reply repeats it, so the reply is withheld.
     assert_eq!(
         step("roots", json!({}), None),
