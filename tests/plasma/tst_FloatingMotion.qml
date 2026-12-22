@@ -110,7 +110,10 @@ Item {
             shortcut.openForApplication()
             if (progress > 0) compare(shortcut.reveal, progress)
             tryCompare(shortcut, "reveal", 1)
-            tryCompare(shortcut, "screenPosition", Qt.point(25, 36))
+            // The saved place, held on a screen the popup may fill (the double-size run is 400 px wide).
+            tryCompare(shortcut, "screenPosition",
+                       Qt.point(Math.min(25, shortcut.screenWidth - shortcut.openWidth),
+                                Math.min(36, shortcut.screenHeight - shortcut.openHeight)))
             verify(!icon.visible)
             shortcut.close()
             shortcut.open()
