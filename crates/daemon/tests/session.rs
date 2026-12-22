@@ -3,213 +3,23 @@
 //! Each scenario starts the real daemon with its own temporary home, talks to it
 //! as the app does and ends it. Linux and Windows run the same scenarios. The
 //! Linux desktop, tools and services are in `contract.rs`. The model is a small
-//! server in the test itself; nothing leaves this computer.
+//! server in the test itself; nothing leaves this computer. `session/harness.rs`
+//! starts both, and `session/tools.rs` holds the scenarios of the file tools.
 use happy_bot_platform::{SessionDir, disk};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
-    net::{TcpListener, TcpStream},
+    io::{Read, Write},
+    net::TcpStream,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    thread::sleep,
-    time::{Duration, Instant},
+    process::Stdio,
 };
-use tempfile::TempDir;
 
-const SECRET: &str = "Secret-Model-Key";
-
-/// Where the daemon keeps its files below the temporary home.
-fn folder(root: &Path, name: &str) -> PathBuf {
-    let linux = match name {
-        "Settings" => "config/happy-bot",
-        "Data" => "data/happy-bot",
-        _ => "runtime/happy-bot",
-    };
-    if cfg!(windows) {
-        root.join("Happy Bot").join(name)
-    } else {
-        root.join(linux)
-    }
-}
-fn daemon(root: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_happy-bot-daemon"));
-    command
-        .args(["--foreground", "--port", "0"])
-        .current_dir(root)
-        .env("HOME", root)
-        .env("USERPROFILE", root)
-        .env("LOCALAPPDATA", root)
-        .env("XDG_CONFIG_HOME", root.join("config"))
-        .env("XDG_DATA_HOME", root.join("data"))
-        .env("XDG_RUNTIME_DIR", root.join("runtime"))
-        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/happy-bot-test/none")
-        .env_remove("WAYLAND_DISPLAY");
-    // No program of this computer may answer, least of all one that opens files.
-    #[cfg(unix)]
-    command.env("PATH", root.join("bin"));
-    command
-}
-struct Daemon {
-    child: Child,
-    root: TempDir,
-    address: String,
-    token: String,
-}
-impl Daemon {
-    fn start(root: TempDir, config: &Value) -> Self {
-        let settings = folder(root.path(), "Settings");
-        disk::private_dirs(&settings).unwrap();
-        if !config.is_null() {
-            fs::write(settings.join("config.json"), config.to_string()).unwrap();
-        }
-        #[cfg(unix)]
-        disk::private_dirs(&root.path().join("runtime")).unwrap();
-        Self::again(root)
-    }
-    /// Start with what an earlier daemon left behind.
-    fn again(root: TempDir) -> Self {
-        let mut child = daemon(root.path()).spawn().unwrap();
-        let session = folder(root.path(), "Session");
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let address = loop {
-            if let Ok(bytes) = fs::read(session.join("daemon.json"))
-                && let Ok(state) = serde_json::from_slice::<Value>(&bytes)
-                && state["pid"] == child.id()
-            {
-                break state["base_url"].as_str().unwrap().replace("http://", "");
-            }
-            assert!(child.try_wait().unwrap().is_none(), "the daemon ended");
-            assert!(Instant::now() < deadline, "the daemon did not start");
-            sleep(Duration::from_millis(20));
-        };
-        let token = fs::read_to_string(session.join("token")).unwrap();
-        Self {
-            child,
-            root,
-            address,
-            token,
-        }
-    }
-    fn send(&self, method: &str, path: &str, body: &Value) -> (u16, Value) {
-        let request = ureq::http::Request::builder()
-            .method(method)
-            .uri(format!("http://{}{path}", self.address))
-            .header("Authorization", format!("Bearer {}", self.token))
-            .header("Content-Type", "application/json")
-            .body(body.to_string())
-            .unwrap();
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .proxy(None)
-            .http_status_as_error(false)
-            .allow_non_standard_methods(true)
-            .timeout_global(Some(Duration::from_secs(20)))
-            .build()
-            .into();
-        let mut reply = agent.run(request).unwrap();
-        let bytes = reply.body_mut().read_to_vec().unwrap();
-        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        (reply.status().as_u16(), value)
-    }
-    fn get(&self, path: &str) -> Value {
-        let (status, value) = self.send("GET", path, &Value::Null);
-        assert_eq!(status, 200, "{path} {value}");
-        value
-    }
-    /// Ask it to end, and give back its home.
-    fn stop(mut self) -> TempDir {
-        #[cfg(unix)]
-        nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(self.child.id() as i32),
-            nix::sys::signal::Signal::SIGTERM,
-        )
-        .unwrap();
-        #[cfg(windows)]
-        assert_eq!(self.send("POST", "/session/stop", &json!({})).0, 200);
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let status = loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                break status;
-            }
-            assert!(Instant::now() < deadline, "the daemon did not end");
-            sleep(Duration::from_millis(20));
-        };
-        assert!(status.success());
-        std::mem::replace(&mut self.root, tempfile::tempdir().unwrap())
-    }
-}
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-fn home() -> TempDir {
-    tempfile::tempdir().unwrap()
-}
-
-/// A model that answers one request at a time.
-struct Model(TcpListener);
-impl Model {
-    fn new() -> (Self, Value) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
-        let config = json!({"models":{"bot":{"model":"small","provider":"openai_compatible",
-            "base_url":url,"api_key":SECRET,"context_window":16384}},"model_order":["bot"]});
-        (Self(listener), config)
-    }
-    /// The next chat request, answered with `text`.
-    fn answer(&self, text: &str) -> Value {
-        self.0.set_nonblocking(true).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            assert!(Instant::now() < deadline, "no request reached the model");
-            let Ok((mut stream, _)) = self.0.accept() else {
-                sleep(Duration::from_millis(5));
-                continue;
-            };
-            stream.set_nonblocking(false).unwrap();
-            let (head, body) = request(&mut stream);
-            // The daemon first asks whether the service is busy.
-            if head.starts_with("GET ") {
-                let none =
-                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                stream.write_all(none.as_bytes()).unwrap();
-                continue;
-            }
-            assert!(head.contains(&format!("Bearer {SECRET}")));
-            let row = json!({"choices":[{"delta":{"content":text},"finish_reason":"stop"}],
-                "usage":{"prompt_tokens":50,"completion_tokens":10}});
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {row}\r\n\r\ndata: [DONE]\r\n\r\n"
-            )
-            .unwrap();
-            return body;
-        }
-    }
-}
-fn request(stream: &mut TcpStream) -> (String, Value) {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    let mut reader = BufReader::new(stream);
-    let (mut head, mut size) = (String::new(), 0);
-    loop {
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        if line.trim().is_empty() {
-            break;
-        }
-        if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
-            size = value.trim().parse().unwrap();
-        }
-        head += &line;
-    }
-    let mut body = vec![0; size];
-    reader.read_exact(&mut body).unwrap();
-    (head, serde_json::from_slice(&body).unwrap_or(Value::Null))
-}
+#[path = "session/harness.rs"]
+mod harness;
+#[path = "session/tools.rs"]
+mod tools;
+use harness::{Daemon, Model, SECRET, daemon, folder, home};
 
 #[test]
 fn only_the_holder_of_the_token_is_served() {
@@ -282,23 +92,9 @@ fn one_session_has_one_daemon() {
 fn a_conversation_is_answered_and_kept() {
     let (model, config) = Model::new();
     let d = Daemon::start(home(), &config);
-    let (address, token) = (d.address.clone(), d.token.clone());
-    let chat = std::thread::spawn(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
-        let reply = agent
-            .post(format!("http://{address}/ask"))
-            .header("Authorization", format!("Bearer {token}"))
-            .header("Content-Type", "application/json")
-            .send(json!({"message":"Say hello, Ä 🦀"}).to_string())
-            .unwrap();
-        BufReader::new(reply.into_body().into_reader())
-            .lines()
-            .map_while(Result::ok)
-            .filter_map(|l| serde_json::from_str::<Value>(l.strip_prefix("data: ")?).ok())
-            .collect::<Vec<_>>()
-    });
+    let events = d.ask("Say hello, Ä 🦀");
     let asked = model.answer("Hello from the model");
-    let events = chat.join().unwrap();
+    let events: Vec<_> = events.iter().collect();
     let last = asked["messages"].as_array().unwrap().last().unwrap();
     assert!(last["content"].to_string().contains("Say hello, Ä 🦀"));
     assert!(
@@ -310,7 +106,12 @@ fn a_conversation_is_answered_and_kept() {
     // Without protection for them, no command or program is offered to a model.
     if cfg!(windows) {
         let offered = asked["tools"].to_string();
-        for name in ["run_command", "run_in_terminal", "trash_path", "launch_app"] {
+        for name in [
+            "run_command",
+            "run_in_terminal",
+            "open_terminal",
+            "git_diff",
+        ] {
             assert!(!offered.contains(&format!("\"{name}\"")), "{name}");
         }
         assert!(offered.contains("\"calculate\""));

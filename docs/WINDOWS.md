@@ -40,6 +40,10 @@ isolation. Linux tests must give the same results after every move.
 | Applications and settings pages (`catalog`) | desktop entries | the list behind the Start menu, and Microsoft's documented settings addresses |
 | File index | Baloo or plocate | Windows Search, or a search through the folders |
 | Known folders | XDG user directories | the folders Windows reports, also when they were moved |
+| Application list for the assistant (`applications`) | desktop entries | the list behind the Start menu, started by ID |
+| Trash | `gio` and the freedesktop trash | Recycle Bin (`recycle`) |
+| Origin of a download | extended attributes of the browser | the mark Windows keeps on the file (`origin`) |
+| Space and folder sizes | `df` and `du` | the drive's own numbers and a walk through the folder (`usage`) |
 
 Happy Bot stores everything for a user in `%LOCALAPPDATA%\Happy Bot` (`Settings`, `Data`, `Session`), so that one
 rule keeps commands out of it. That folder survives a restart and Windows soon reuses process IDs. A program that
@@ -75,6 +79,25 @@ the foreground with each request.
 
 The start page takes documents that other programs opened from Windows' "Recent" folder. It reads only the path in
 each shortcut and follows none, because a path can lead to another computer.
+
+### Assistant and file tools
+
+The file tools are the same code on both systems, with the same questions, journal and undo. A model reads other words
+where Windows has other names: `context/instructions.rs` describes the place, and `tools/catalog-windows.json` replaces
+the few tool descriptions that name something of Linux. Nothing else in the catalog may differ, which a test checks.
+
+- **Paths.** A path is judged by its spelling before anything touches it, so a model cannot make Windows sign in to a
+  server. A new name that differs only in its capitals renames the item instead of finding it "already there".
+- **Deleting.** Only the Recycle Bin is used. An object that watches the shell's work stops it when Windows would delete
+  the item for good, as it does for a file too large for the bin. Restoring is a rename that never replaces anything.
+- **Archives.** Names with a meaning to Windows are refused. What comes out of a downloaded archive keeps the mark of a
+  download. Archives with xz or bzip2 cannot be read yet, because Linux uses separate programs for them.
+- **Files in the cloud.** Looking for duplicates or text never downloads a file that OneDrive keeps online.
+- **Without other programs.** `differences.rs` compares texts and `scan.rs` searches a project, where Linux runs `diff`
+  and `rg`. `scan.rs` does not read `.gitignore`; it leaves out hidden folders and the usual build folders.
+
+`crates/daemon/tests/session/tools.rs` lets a scripted model use the tools through the running daemon and then looks at
+the disk. Both systems run it. The Recycle Bin has a scenario of its own on Windows.
 
 ### App window
 

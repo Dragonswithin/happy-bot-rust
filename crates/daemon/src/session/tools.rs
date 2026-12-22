@@ -113,6 +113,8 @@ mod widgets;
 mod window_scripts;
 #[cfg(target_os = "linux")]
 mod windows;
+#[cfg(any(windows, test))]
+mod wording;
 #[cfg(target_os = "linux")]
 mod workspace;
 use super::{
@@ -140,7 +142,12 @@ pub(super) use visibility::after_turn;
 // Descriptions and JSON schemas from Happy Bot KDE's MIT-licensed tool catalogue.
 // Only implemented, configured operations are offered for each request.
 static CATALOG: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("tools/catalog.json")).expect("bundled tool catalog")
+    #[cfg_attr(not(windows), expect(unused_mut))]
+    let mut catalog =
+        serde_json::from_str(include_str!("tools/catalog.json")).expect("bundled tool catalog");
+    #[cfg(windows)]
+    wording::apply(&mut catalog);
+    catalog
 });
 pub(super) fn enabled(c: &Config, name: &str) -> bool {
     let group = CATALOG[name]["group"].as_str().unwrap_or_default();
