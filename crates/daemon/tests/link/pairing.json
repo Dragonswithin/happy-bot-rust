@@ -1,0 +1,49 @@
+{
+  "cases": [
+    {
+      "code": "K7QM2XRD",
+      "computer_pin": "cShL5dZp8iquX3H044t6tQ-JZ5CE-rIGZTgPdpIAmtw",
+      "phone_pin": "T6GoarAMqRpnm5KTxDfeEbCEP_8eQdGO9lwHZM5mUGo",
+      "computer_nonce": "uIHx0WwVnI8Maw7QiWU59la8JhO-o79YwNGvgM34wxI",
+      "phone_nonce": "9Z9XbuiOCrPkr6vRYmdanLMrqf_3FJC2N4m3dw2j-FM",
+      "commit": "mMTJGXVuKnviFbspzBPiL8DlE2P2FfSEB72N1e1JRno",
+      "proof": "5oZyqAnPfJpdQhu4uGafOnOhlqQoumtrCIbEdZT3lTc",
+      "words": [
+        "notebook",
+        "cherry",
+        "school",
+        "circus"
+      ]
+    },
+    {
+      "code": "00000000",
+      "computer_pin": "1UGxpGjFLwSqlWhPtzE5Lk1lGhOqP6ne6G284YtFBbE",
+      "phone_pin": "JGyKfAMNXHMCJ37QM6I6mdMoQnkLK3ns-IV9KBKNls8",
+      "computer_nonce": "DMBAU_B7EyzIkako5o00tzAPNghrHA7qxxcZcz_ECYs",
+      "phone_nonce": "MtdF3hmuVotp6d2hL375TWzvuLb3pzTzFVVM9424V9Q",
+      "commit": "VFN6-UZyTRLEC9ptMtB3xNUrx24FIW2lJxTnpK-KJRo",
+      "proof": "SK98fygZ8jgdeYXOUGJAIEGysgHW3E1Ct61ZZfYIXEU",
+      "words": [
+        "corn",
+        "apron",
+        "brush",
+        "ocean"
+      ]
+    },
+    {
+      "code": "ZYXWVTSR",
+      "computer_pin": "tu4TBqGWprqAlXbO_0kMKTDPopMDmZqRLpwyK_EwOiE",
+      "phone_pin": "PiHHejocABvaDGiFgbYqe7ngDS7n-PlGcyC6lL7FDmw",
+      "computer_nonce": "1yD_5thV066295QNJZkU0cDhclI6ugQ-G__44lJC_Is",
+      "phone_nonce": "tmb2sbBo1LRnV4EYefsaLoAs_XTzZM-5Ia3Mz4Liuc4",
+      "commit": "mNeI2JSIoYQ4r5-DoLW8DPxN9tGv3LidllFceciWVvI",
+      "proof": "FjL1Tbz-94G5EEjbeiIVbG7-at94SdbRTmakWA8AZRs",
+      "words": [
+        "shadow",
+        "horse",
+        "cat",
+        "paint"
+      ]
+    }
+  ]
+}

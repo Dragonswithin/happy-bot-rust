@@ -302,6 +302,16 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             super::photos::route(s, &r).await
         }
         ("POST", "/services/immich") => super::photos::command(&r).await,
+        ("GET", "/phones" | "/phones/wait")
+        | (
+            "POST",
+            "/phones"
+            | "/phones/pair"
+            | "/phones/pair/answer"
+            | "/phones/pair/cancel"
+            | "/phones/remove"
+            | "/phones/update",
+        ) => super::phone::desk::route(&s, &r).await,
         ("GET" | "POST", "/office" | "/office/install") => super::office::route(s, &r).await,
         ("POST", "/pim/mail" | "/pim/mail/check" | "/pim/mail/guess")
         | ("POST", "/pim/radicale/setup" | "/pim/radicale/share" | "/pim/radicale/remove") => {

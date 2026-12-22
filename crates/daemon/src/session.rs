@@ -85,6 +85,8 @@ mod notices;
 #[cfg(target_os = "linux")]
 mod packages;
 #[cfg(target_os = "linux")]
+mod phone;
+#[cfg(target_os = "linux")]
 mod photos;
 #[cfg(target_os = "linux")]
 mod pictures;
@@ -135,6 +137,7 @@ struct Session {
     meaning: meaning::Index,
     windows: desktop::Windows,
     monitor: system::Monitor,
+    phones: Arc<phone::Hub>,
     archive: history::Archive,
     gate: Arc<permissions::Gate>,
     settings: std::result::Result<preferences::Profile, String>,
@@ -409,6 +412,7 @@ async fn serve() -> Result<()> {
         meaning: Default::default(),
         windows: Default::default(),
         monitor: Default::default(),
+        phones: Default::default(),
         archive: Default::default(),
         gate: Default::default(),
         recent: Default::default(),
@@ -438,6 +442,7 @@ async fn serve() -> Result<()> {
             tokio::spawn(speech::start(session.clone()));
             tokio::spawn(library::start(session.clone()));
             tokio::spawn(notices::start());
+            tokio::spawn(phone::run(session.clone()));
         }
         let routine_session = session.clone();
         tokio::task::spawn_blocking(move || routine_session.reconcile());
@@ -540,6 +545,7 @@ mod tests {
             meaning: Default::default(),
             windows: Default::default(),
             monitor: Default::default(),
+            phones: Default::default(),
             archive: Default::default(),
             gate: Default::default(),
             recent: Default::default(),

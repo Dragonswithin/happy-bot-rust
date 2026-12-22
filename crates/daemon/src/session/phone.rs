@@ -1,0 +1,316 @@
+//! Phone access: paired phones reach this session over an encrypted link.
+//!
+//! `Hub` owns the switch, the paired phones (`store`), the open pairing (`pairing`)
+//! and who is connected. `run` keeps the listener and the announcement in step with
+//! the switch for the life of the session. `routes` is everything a phone may call and
+//! `desk` everything the computer's own clients may call. The rules are in
+//! docs/PHONE.md, the wire format in the phone app's link contract.
+//!
+//! Locks are held for memory and one small file write only, never across an await.
+//! Every change bumps `changes`, which wakes the listener, open connections (so that a
+//! removed phone is cut off at once) and the Settings page.
+mod announce;
+pub(super) mod desk;
+mod listener;
+mod pairing;
+mod routes;
+mod store;
+mod tls;
+
+use super::{
+    Session,
+    api::{Fault, Result},
+    process, store as files,
+};
+use pairing::{Pairing, Stage};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    time::Duration,
+};
+pub(super) use store::Pin;
+use store::{Book, Phone};
+use tokio::sync::watch;
+
+pub(super) const LINK_VERSION: u32 = 1;
+
+/// The key that a connection proved. What it may do is looked up for each request.
+#[derive(Clone, Copy)]
+struct Peer(Pin);
+
+/// Who stands behind a key right now.
+enum Who {
+    Phone(Phone),
+    /// Confirmed at the computer, not kept yet: may only run its test.
+    Trial(pairing::Candidate),
+    Stranger,
+}
+
+#[derive(Clone, PartialEq)]
+enum Status {
+    Off,
+    Paused,
+    Listening(u16),
+    Failed(String),
+}
+
+pub(super) struct Hub {
+    book: Mutex<std::result::Result<Book, Fault>>,
+    identity: OnceLock<tls::Identity>,
+    pairing: Mutex<Option<Pairing>>,
+    connected: Mutex<BTreeMap<Pin, usize>>,
+    status: Mutex<Status>,
+    changes: watch::Sender<u64>,
+}
+impl Default for Hub {
+    fn default() -> Self {
+        Self {
+            book: Mutex::new(Book::load()),
+            identity: OnceLock::new(),
+            pairing: Mutex::default(),
+            connected: Mutex::default(),
+            status: Mutex::new(Status::Off),
+            changes: watch::Sender::default(),
+        }
+    }
+}
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|e| e.into_inner())
+}
+impl Hub {
+    fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+    fn changed(&self) {
+        self.changes.send_modify(|n| *n += 1);
+    }
+    fn book(&self) -> Result<Book> {
+        lock(&self.book).clone()
+    }
+    /// Applies one change to the stored record. A failed write changes nothing.
+    fn edit<T>(&self, change: impl FnOnce(&mut Book) -> Result<T>) -> Result<T> {
+        let mut held = lock(&self.book);
+        let mut next = held.clone()?;
+        let result = change(&mut next)?;
+        next.save()?;
+        *held = Ok(next);
+        drop(held);
+        self.changed();
+        Ok(result)
+    }
+    fn identity(&self) -> Result<&tls::Identity> {
+        if let Some(identity) = self.identity.get() {
+            return Ok(identity);
+        }
+        let made = tls::Identity::open()?;
+        Ok(self.identity.get_or_init(|| made))
+    }
+    /// Asked inside the handshake, and again for open connections after each change.
+    fn admits(&self, pin: &Pin) -> bool {
+        match &*lock(&self.book) {
+            Ok(book) if !book.enabled || book.paused() => return false,
+            Ok(book) if book.phone(pin).is_some() => return true,
+            Err(_) => return false,
+            _ => {}
+        }
+        lock(&self.pairing).as_ref().is_some_and(|p| p.admits(pin))
+    }
+    fn who(&self, pin: &Pin) -> Who {
+        if let Some(Pairing {
+            stage: Stage::Trial(candidate, _),
+            ..
+        }) = &*lock(&self.pairing)
+            && candidate.pin == *pin
+        {
+            return Who::Trial(candidate.clone());
+        }
+        if let Ok(book) = &*lock(&self.book)
+            && let Some(phone) = book.phone(pin)
+        {
+            return Who::Phone(phone.clone());
+        }
+        Who::Stranger
+    }
+    fn count(&self, pin: Pin, change: isize) {
+        let mut connected = lock(&self.connected);
+        let now = connected
+            .get(&pin)
+            .copied()
+            .unwrap_or_default()
+            .saturating_add_signed(change);
+        if now == 0 {
+            connected.remove(&pin);
+        } else {
+            connected.insert(pin, now);
+        }
+        drop(connected);
+        // Remember when a phone was last here. Losing this to a full disk is harmless.
+        let stale = lock(&self.book)
+            .as_ref()
+            .ok()
+            .and_then(|b| b.phone(&pin))
+            .is_some_and(|p| files::now() - p.seen > 60.);
+        if stale {
+            let _ = self.edit(|book| {
+                if let Some(phone) = book.phones.iter_mut().find(|p| p.pin == pin) {
+                    phone.seen = files::now();
+                }
+                Ok(())
+            });
+        }
+    }
+    /// Puts a tested pairing on record.
+    fn keep(&self, pin: &Pin, app: &str) -> Result<Phone> {
+        let mut held = lock(&self.pairing);
+        let Some(pairing) = held.as_mut().filter(|p| !p.expired()) else {
+            return Err(Fault::new("pairing_closed", "The pairing ran out of time."));
+        };
+        let Stage::Trial(candidate, _) = &pairing.stage else {
+            return Err(Fault::invalid("Confirm the pairing at the computer first."));
+        };
+        if candidate.pin != *pin {
+            return Err(Fault::invalid("Another phone is being paired."));
+        }
+        let now = files::now();
+        let phone = Phone {
+            id: pin.short(),
+            name: candidate.name.clone(),
+            model: candidate.model.clone(),
+            pin: *pin,
+            confirm_key: candidate.confirm_key.clone(),
+            permissions: candidate.permissions,
+            read_folders: vec![],
+            write_folders: vec![],
+            added: now,
+            seen: now,
+            app: app.to_owned(),
+            other: BTreeMap::new(),
+        };
+        self.edit(|book| book.add(phone.clone()))?;
+        pairing.stage = Stage::Done(*pin);
+        drop(held);
+        self.changed();
+        Ok(phone)
+    }
+    fn remove(&self, id: &str) -> Result<String> {
+        self.edit(|book| {
+            let name = book.by_id(id)?.name.clone();
+            book.phones.retain(|p| p.id != id);
+            Ok(name)
+        })
+    }
+    fn set_status(&self, status: Status) {
+        let mut held = lock(&self.status);
+        if *held != status {
+            *held = status;
+            drop(held);
+            self.changed();
+        }
+    }
+}
+
+/// The computer's name as the person knows it.
+fn computer_name() -> String {
+    let pretty = std::fs::read_to_string("/etc/machine-info")
+        .unwrap_or_default()
+        .lines()
+        .find_map(|l| l.strip_prefix("PRETTY_HOSTNAME=").map(str::to_owned))
+        .map(|v| v.trim_matches('"').to_owned());
+    let host = || {
+        std::fs::read_to_string("/proc/sys/kernel/hostname")
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    store::clean_name(&pretty.unwrap_or_else(host)).unwrap_or_else(|_| "Computer".into())
+}
+/// Addresses that a phone may reach: home network and VPN, not containers.
+async fn addresses() -> Vec<String> {
+    let Ok(text) = process::text("ip", &["-j", "address", "show", "scope", "global", "up"]).await
+    else {
+        return vec![];
+    };
+    let listed: Value = serde_json::from_str(&text).unwrap_or_default();
+    let mut found: Vec<String> = vec![];
+    for link in listed.as_array().into_iter().flatten() {
+        let name = link["ifname"].as_str().unwrap_or_default();
+        if [
+            "docker", "br-", "veth", "virbr", "lo", "podman", "cni", "lxc",
+        ]
+        .iter()
+        .any(|p| name.starts_with(p))
+        {
+            continue;
+        }
+        for info in link["addr_info"].as_array().into_iter().flatten() {
+            // Privacy addresses change daily and deprecated ones stop working.
+            if info["temporary"] == true || info["deprecated"] == true {
+                continue;
+            }
+            if let Some(address) = info["local"].as_str() {
+                found.push(address.to_owned());
+            }
+        }
+    }
+    found.sort_by_key(|a| a.contains(':'));
+    found.truncate(8);
+    found
+}
+
+/// Keeps the listener in step with the switch until the session ends.
+pub(super) async fn run(session: Arc<Session>) {
+    let hub = session.phones.clone();
+    let mut changes = hub.changes();
+    let mut open: Option<(u16, listener::Listener, Option<announce::Announcement>)> = None;
+    loop {
+        changes.borrow_and_update();
+        let mut recheck = None;
+        match hub.book() {
+            Err(problem) => {
+                open = None;
+                hub.set_status(Status::Failed(problem.message));
+            }
+            Ok(book) if !book.enabled => {
+                open = None;
+                hub.set_status(Status::Off);
+            }
+            Ok(book) if book.paused() => {
+                open = None;
+                hub.set_status(Status::Paused);
+                if book.paused_until > 0. {
+                    let left = (book.paused_until - files::now()).clamp(0.5, 86400.);
+                    recheck = Some(Duration::from_secs_f64(left));
+                }
+            }
+            Ok(book)
+                if open
+                    .as_ref()
+                    .is_none_or(|(wanted, ..)| *wanted != book.port) =>
+            {
+                // Close the old port before opening the new one.
+                open = None;
+                match listener::start(session.clone(), book.port).await {
+                    Ok(listener) => {
+                        let port = listener.port;
+                        let announced = match hub.identity() {
+                            Ok(identity) => announce::start(&identity.pin, port).await.ok(),
+                            Err(_) => None,
+                        };
+                        open = Some((book.port, listener, announced));
+                        hub.set_status(Status::Listening(port));
+                    }
+                    Err(problem) => {
+                        hub.set_status(Status::Failed(problem.message));
+                        recheck = Some(Duration::from_secs(30));
+                    }
+                }
+            }
+            Ok(_) => {}
+        }
+        tokio::select! {
+            changed = changes.changed() => if changed.is_err() { return },
+            _ = tokio::time::sleep(recheck.unwrap_or(Duration::MAX)), if recheck.is_some() => {}
+        }
+    }
+}

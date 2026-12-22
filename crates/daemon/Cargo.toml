@@ -9,7 +9,7 @@ happy-bot-core.workspace = true
 happy-bot-platform.workspace = true
 serde_json.workspace = true
 serde = "1"
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "signal", "macros", "net", "sync", "time", "process", "io-util", "fs"] }
 base64 = "0.22"
 getrandom = "0.3"
@@ -22,6 +22,11 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 ureq = { workspace = true, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+# Phone access: docs/PHONE.md#dependencies.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+hyper-util = { version = "0.1", features = ["server-auto", "service", "tokio", "http1", "http2"] }
+qrcodegen = "1.8"
+aws-lc-rs = { version = "1", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 tempfile.workspace = true
 sha2 = "0.11"
