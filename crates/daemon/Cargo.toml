@@ -22,11 +22,6 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 ureq = { workspace = true, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
-# Phone access: docs/PHONE.md#dependencies.
-rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
-hyper-util = { version = "0.1", features = ["server-auto", "service", "tokio", "http1", "http2"] }
-qrcodegen = "1.8"
-aws-lc-rs = { version = "1", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 tempfile.workspace = true
 sha2 = "0.11"
@@ -43,6 +38,12 @@ tar = { version = "0.4", default-features = false }
 zstd = { version = "0.13", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Phone access: docs/PHONE.md#dependencies.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+hyper-util = { version = "0.1", features = ["server-auto", "service", "tokio", "http1", "http2"] }
+qrcodegen = "1.8"
+aws-lc-rs = { version = "1", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 nix = { version = "0.31", features = ["signal", "fs", "user", "poll"] }
 rustix = { version = "1", features = ["param","process","fs"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }

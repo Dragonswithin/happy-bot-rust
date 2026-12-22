@@ -209,12 +209,16 @@ fn finish(item: &Item) -> Result<()> {
     queue.retain(|e| e != item);
     save(&queue)
 }
-pub(super) async fn deliver(s: &Session, kind: &str, text: &str) -> Result<()> {
+async fn deliver(s: &Session, kind: &str, text: &str, again: bool) -> Result<()> {
     let title = if kind == "alarm" {
         "Happy Bot alarm"
     } else {
         "Happy Bot reminder"
     };
+    // Paired phones hear of it even when this desktop cannot show it right now.
+    if !again {
+        super::phone::tell_reminder(s, kind, title, text);
+    }
     process::text(
         "notify-send",
         &[
@@ -236,7 +240,7 @@ struct Retry {
     delivered: bool,
 }
 
-async fn announce(s: &Arc<Session>, item: &Item) -> Result<()> {
+async fn announce(s: &Arc<Session>, item: &Item, again: bool) -> Result<()> {
     let text = if let Some((id, stamp)) = item.task.clone() {
         let session = s.clone();
         let Some(text) =
@@ -249,7 +253,7 @@ async fn announce(s: &Arc<Session>, item: &Item) -> Result<()> {
     } else {
         item.text.clone()
     };
-    deliver(s, &item.kind, &text).await
+    deliver(s, &item.kind, &text, again).await
 }
 
 pub(super) async fn watch(s: Arc<Session>) {
@@ -277,8 +281,9 @@ pub(super) async fn watch(s: Arc<Session>) {
             }
             if let Some(item) = selected {
                 let id = item.id.clone();
-                let delivered = retries.remove(&id).is_some_and(|r| r.delivered)
-                    || announce(&s, &item).await.is_ok();
+                let before = retries.remove(&id);
+                let delivered = before.as_ref().is_some_and(|r| r.delivered)
+                    || announce(&s, &item, before.is_some()).await.is_ok();
                 if !delivered
                     || !matches!(
                         tokio::task::spawn_blocking(move || finish(&item)).await,

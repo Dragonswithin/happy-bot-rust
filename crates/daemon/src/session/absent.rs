@@ -51,14 +51,36 @@ pub(super) mod app_actions {
 }
 /// Paired phones. Nothing listens for them on Windows.
 pub(super) mod phone {
-    use super::{super::Session, *};
+    use super::{
+        super::{
+            Session,
+            turns::{Client, Running},
+        },
+        *,
+    };
+    use std::sync::Arc;
     #[derive(Default)]
     pub(in crate::session) struct Hub;
     impl Hub {
         pub fn check(&self) -> Option<(bool, String, String)> {
             None
         }
+        pub fn may(&self, _: &str, _: &str) -> bool {
+            false
+        }
+        pub fn withdraw(&self, _: &str, _: Option<&str>) {}
     }
+    pub(in crate::session) fn ask_here(
+        _: &Arc<Session>,
+        _: &Value,
+        _: &Client,
+        _: bool,
+    ) -> Option<()> {
+        None
+    }
+    pub(in crate::session) fn tell_approval(_: &Session, _: &Value, _: &Running) {}
+    pub(in crate::session) fn tell_reminder(_: &Session, _: &str, _: &str, _: &str) {}
+    pub(in crate::session) fn tell_result(_: &Session, _: &Running, _: &str, _: &str, _: &Value) {}
     pub(in crate::session) mod desk {
         use super::*;
         pub(in crate::session) async fn route(_: &Session, _: &Input) -> Result {

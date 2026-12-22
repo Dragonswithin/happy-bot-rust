@@ -120,6 +120,9 @@ pub(in crate::session) struct Phone {
     pub read_folders: Vec<String>,
     #[serde(default)]
     pub write_folders: Vec<String>,
+    /// What this phone wants to be told, and where its wake-ups go.
+    #[serde(default)]
+    pub notify: super::push::Notify,
     pub added: f64,
     #[serde(default)]
     pub seen: f64,

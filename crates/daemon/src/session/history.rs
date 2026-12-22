@@ -46,6 +46,9 @@ pub(super) struct Chat {
     // memory even if the user later enables history for new conversations.
     #[serde(skip)]
     pub temporary: bool,
+    // The one client that sees this temporary chat in lists (`Client::key`).
+    #[serde(skip)]
+    pub private_to: Option<String>,
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
 }
@@ -112,6 +115,7 @@ impl Chat {
             events: vec![],
             context_usage: Value::Null,
             temporary: false,
+            private_to: None,
             other: Default::default(),
         })
     }
@@ -202,10 +206,10 @@ impl Chat {
         self.events.push(event);
     }
     fn summary(&self) -> Value {
-        json!({"id":self.id,"title":self.title,"created":self.created,"updated":self.updated,"pinned":self.pinned,"requests":self.events.iter().filter(|e|e["type"]=="user").count()})
+        json!({"id":self.id,"title":self.title,"temporary":self.temporary,"created":self.created,"updated":self.updated,"pinned":self.pinned,"requests":self.events.iter().filter(|e|e["type"]=="user").count()})
     }
     fn view(&self) -> Value {
-        json!({"ok":true,"id":self.id,"title":self.title,"created":self.created,"model":self.model,"events":self.events,"context_usage":self.context_usage})
+        json!({"ok":true,"id":self.id,"title":self.title,"created":self.created,"model":self.model,"pinned":self.pinned,"temporary":self.temporary,"events":self.events,"context_usage":self.context_usage})
     }
     fn markdown(&self, level: usize) -> String {
         fn turns<'a>(
@@ -368,11 +372,10 @@ impl Index {
         self.summaries.retain(|k, _| ids.contains(k));
         let mut items: Vec<_> = ids
             .iter()
-            .filter_map(|id| {
-                self.memory
-                    .get(id)
-                    .map(Chat::summary)
-                    .or_else(|| self.stored_summary(id))
+            .filter_map(|id| match self.memory.get(id) {
+                Some(chat) if chat.private_to.is_some() => None,
+                Some(chat) => Some(chat.summary()),
+                None => self.stored_summary(id),
             })
             .collect();
         items.sort_by(|a, b| {
@@ -606,12 +609,14 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
     let id = r.arg("id");
     let clear = |index: &mut Index| -> Result {
         let mut deleted = index.delete(None)?;
+        s.turns.forget(None);
+        s.phones.withdraw("conversation_id", None);
         let pictures = sessions::delete_all()? as u64;
         deleted["deleted"] = (deleted["deleted"].as_u64().unwrap_or(0) + pictures).into();
         s.monitor.icon.conversation_clear()?;
         Ok(deleted)
     };
-    match r.path.as_str() {
+    let result = match r.path.as_str() {
         "/conversations" => {
             let mut found = index.summaries()?;
             if r.arg("kind") != "chat" {
@@ -634,6 +639,7 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
         "/cancel" => {
             let active = index.active.get(r.arg("conversation_id"));
             if let Some(turn) = active {
+                s.turns.stopped_here(r.arg("conversation_id"));
                 turn.cancel.notify_one();
             }
             Ok(json!({"ok":true,"cancelled":active.is_some()}))
@@ -660,7 +666,11 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
         "/conversations/delete" if r.flag("all") => clear(&mut index),
         "/conversations/delete" => match index.delete(Some(id)) {
             Err(_) if sessions::delete(id)? => Ok(json!({"ok":true,"deleted":1})),
-            result => result,
+            result => {
+                s.turns.forget(Some(id));
+                s.phones.withdraw("conversation_id", Some(id));
+                result
+            }
         },
         "/history/clear" if r.body.as_object().is_some_and(|m| m.len() == 1) => match r.arg("kind")
         {
@@ -682,7 +692,21 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
             Ok(api::ok())
         }
         _ => Err(Fault::invalid("Choose a conversation action.")),
+    };
+    if result.is_ok()
+        && matches!(
+            r.path.as_str(),
+            "/conversations/pin" | "/conversations/delete" | "/history/clear"
+        )
+    {
+        s.turns.conversations_changed();
     }
+    result
+}
+/// The Markdown of one conversation and a file name for it.
+pub(super) fn markdown(s: &Session, id: &str) -> Result {
+    let chat = s.archive.get(id)?;
+    Ok(json!({"ok":true,"title":chat.title,"markdown":chat.markdown(1)}))
 }
 #[cfg(test)]
 mod tests {

@@ -27,7 +27,9 @@ A turn that a phone started keeps that origin until it ends:
 - `danger` needs the phone's `danger` permission **and** a signature that the
   phone's hardware gives only after a fingerprint, face or PIN check. The daemon
   checks the signature against the exact text it sent.
-- Without `approve`, the phone shows the prompt and only the computer can answer.
+- An action the phone may not approve asks at the computer, whatever the
+  desktop's own policy says: in the app when it is open, and as a desktop
+  notification with Approve and Decline.
 
 Direct changes, such as the volume or a new task, count as an approved change:
 they need `approve`. The power buttons, locks and doors need `danger` and a
@@ -58,6 +60,18 @@ that can do nearly the same. The boundary is in the code:
 | `phone/routes.rs` | What a phone may call |
 | `phone/desk.rs` | What the app, Settings and the CLI may call (`/phones…`) |
 | `phone/announce.rs` | The announcement on the home network |
+| `phone/chat.rs` | Asking, following, stopping, approvals, saved chats and the state feed |
+| `phone/ledger.rs` | `requests.json`: the requests already sent, so that none runs twice |
+| `phone/confirm.rs` | The text of a dangerous action and the check of its signature |
+| `phone/ask_here.rs` | The desktop notification for what a phone may not approve |
+| `phone/pictures.rs` | Pictures of an answer, by reference and in a small size |
+| `phone/news.rs` | What phones are told, in words |
+| `phone/outbox.rs` | `outbox.json`: what waits for each phone |
+| `phone/push.rs` | Encrypted wake-ups through the push service that the phone chose |
+
+`session/turns.rs` is shared: it numbers the events of every running turn, so a
+phone can come back after a lost connection and carry on where it was. A desktop
+turn still ends when its reader hangs up. A phone's turn runs to its end.
 
 ## Rules
 
@@ -66,8 +80,13 @@ that can do nearly the same. The boundary is in the code:
 - The listener binds every address on port 47800, or another port chosen in
   Settings. It never changes a firewall. Settings and `happy-bot phone status`
   say which port to allow and show the command for UFW and firewalld.
-- Private files: `phones/phones.json` and `phones/computer.key` under the data
-  folder, mode 0600. They are not part of the settings export.
+- Private files: everything in `phones/` under the data folder, mode 0600. They are not part of the settings export.
+- `phones/outbox.json` holds the text of notifications that are not delivered yet,
+  for three days at most. Deleting a chat deletes them, and a temporary chat, or
+  any chat while history is off, is told without its text.
+- A push goes to a public `https` address only, encrypted for the phone
+  (RFC 8291). The service sees an address, a size and a time.
+  `phones/push.key` identifies the sender to it and opens nothing.
 - A phone's name is written to the action history with everything it changes.
 - Logs hold no phone name, address, key, code, question or answer.
 
@@ -80,5 +99,10 @@ that can do nearly the same. The boundary is in the code:
 - `h2` comes with HTTP/2, so that streams and calls share one connection and the
   phone's hardware signs once.
 - `qrcodegen` draws the picture code. It has no dependencies.
+- `image` makes the small copies of pictures in an answer. Only the JPEG, PNG,
+  WebP and GIF decoders are built.
+- Wake-ups use what was already there: AWS-LC for the encryption and `reqwest` to
+  send. The two RFCs are about a hundred lines, so no push library was added.
+- All of these are Linux dependencies. On Windows nothing listens for phones.
 - Avahi announces the computer when it is running. Without it, pairing by code
   still works, because the code holds the addresses.

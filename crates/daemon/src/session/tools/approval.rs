@@ -274,7 +274,7 @@ pub(in crate::session) async fn dispatch(
         if ran {
             outcome = if ok { "done" } else { "failed" };
             if !ok {
-                let _ = permissions::audit(call, risk, "failed");
+                let _ = permissions::audit_for(call, risk, "failed", &turn.running().client, None);
             }
         }
         if !blocked {

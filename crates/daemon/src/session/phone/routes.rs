@@ -3,16 +3,17 @@
 //! `answer` runs for each request of an encrypted connection. It looks up the phone
 //! behind the connection's key again each time, so a removal or a changed permission
 //! counts from the next request on. The table in `kept` names the permission that
-//! each call needs. The wire format is the phone app's link contract.
+//! each call needs. The wire format is the phone app's link contract. `chat` carries
+//! out everything about conversations.
 use super::{
     super::{
         Session, api,
         api::{Fault, Result},
         search,
     },
-    LINK_VERSION, Peer, Who, computer_name,
+    LINK_VERSION, Peer, Who, chat, computer_name, outbox,
     pairing::Stage,
-    store,
+    pictures, push, store,
 };
 use axum::{
     body::Body,
@@ -24,11 +25,11 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 const MAX_BODY: usize = 1024 * 1024;
 
 /// One decoded request.
-struct Call {
+pub(super) struct Call {
     method: Method,
     path: String,
     query: BTreeMap<String, String>,
-    body: Value,
+    pub body: Value,
 }
 impl Call {
     async fn read(request: Request<Body>) -> Result<Self> {
@@ -61,7 +62,10 @@ impl Call {
             body,
         })
     }
-    fn arg(&self, key: &str) -> &str {
+    pub fn flag(&self, key: &str) -> bool {
+        self.body[key] == true || self.query.get(key).is_some_and(|v| v == "true")
+    }
+    pub fn arg(&self, key: &str) -> &str {
         self.body[key]
             .as_str()
             .or_else(|| self.query.get(key).map(String::as_str))
@@ -69,13 +73,17 @@ impl Call {
     }
 }
 
-fn not_allowed(needed: &str) -> Fault {
+pub(super) fn not_allowed(needed: &str) -> Fault {
     Fault::new(
         "not_allowed",
         format!(
             "This phone may not do that. Allow “{needed}” for it in Happy Bot's settings on the computer."
         ),
     )
+}
+/// Refuses a call when the phone lacks the named permission.
+pub(super) fn allowed(on: bool, needed: &str) -> Result<()> {
+    if on { Ok(()) } else { Err(not_allowed(needed)) }
 }
 fn unknown() -> Fault {
     Fault::new("unknown", "unknown endpoint")
@@ -97,30 +105,35 @@ pub(super) async fn answer(
     let path = request.uri().path();
     let result = if path.starts_with("/v1/pair/") {
         match Call::read(request).await {
-            Ok(call) => pair(&session, peer, &call, &app).await,
+            Ok(call) => pair(&session, peer, &call, &app).await.map(json_reply),
             Err(e) => Err(e),
         }
     } else {
         match session.phones.who(&peer.0) {
             Who::Phone(phone) => match Call::read(request).await {
-                Ok(call) => kept(session, phone, &call).await,
+                Ok(call) => kept(session, *phone, &call).await,
                 Err(e) => Err(e),
             },
             Who::Trial(candidate) => match Call::read(request).await {
-                Ok(call) => trial(session, &candidate, &call).await,
+                Ok(call) => trial(session, &candidate, &call).await.map(json_reply),
                 Err(e) => Err(e),
             },
             Who::Stranger => Err(Fault::new("not_paired", "This phone is not paired.")),
         }
     };
     match result {
-        Ok(value) => super::super::reply(StatusCode::OK, value),
-        Err(fault) if matches!(fault.code, "not_allowed" | "not_paired") => super::super::reply(
-            StatusCode::FORBIDDEN,
-            json!({"ok":false,"code":fault.code,"error":fault.message}),
-        ),
+        Ok(response) => response,
+        Err(fault) if matches!(fault.code, "not_allowed" | "not_paired" | "not_confirmed") => {
+            super::super::reply(
+                StatusCode::FORBIDDEN,
+                json!({"ok":false,"code":fault.code,"error":fault.message}),
+            )
+        }
         Err(fault) => fault.response(),
     }
+}
+fn json_reply(value: Value) -> Response<Body> {
+    super::super::reply(StatusCode::OK, value)
 }
 
 /// The calls of an unfinished pairing (link contract, "Pairing").
@@ -211,27 +224,94 @@ async fn trial(
     }
 }
 
-async fn kept(session: Arc<Session>, phone: store::Phone, call: &Call) -> Result {
-    let _allowed = |on: bool, name: &str| if on { Ok(()) } else { Err(not_allowed(name)) };
-    match (call.method.as_str(), call.path.as_str()) {
-        ("GET", "/v1/status") => status(&session, &phone.name, phone.permissions.names()).await,
-        ("GET", "/v1/search") => files(session, call).await,
-        ("POST", "/v1/unpair") => {
-            session.phones.remove(&phone.id)?;
-            Ok(api::ok())
+/// The calls of a paired phone, with the permission that each one needs.
+async fn kept(session: Arc<Session>, phone: store::Phone, call: &Call) -> Result<Response<Body>> {
+    let path = call.path.strip_prefix("/v1/").ok_or_else(unknown)?;
+    let parts: Vec<&str> = path.split('/').collect();
+    let may = phone.permissions;
+    let chat_allowed = || allowed(may.chat, "Chat");
+    // An update waits for changes that have begun. A turn holds its own guard.
+    let _change =
+        if call.method == Method::POST && !matches!(parts[0], "ask" | "approvals" | "turns") {
+            Some(crate::runtime::hold_update().map_err(|_| super::super::updating())?)
+        } else {
+            None
+        };
+    let value = match (call.method.as_str(), parts.as_slice()) {
+        ("GET", ["status"]) => status(&session, &phone.name, may.names()).await?,
+        ("GET", ["search"]) => files(session, call).await?,
+        ("GET", ["feed"]) => return Ok(chat::feed(session, &phone)),
+        ("POST", ["unpair"]) => {
+            super::remove(&session, &phone.id)?;
+            api::ok()
         }
-        _ => Err(unknown()),
-    }
+        ("POST", ["ask"]) => {
+            chat_allowed()?;
+            chat::ask(&session, &phone, call).await?
+        }
+        ("GET", ["turns"]) => {
+            chat_allowed()?;
+            chat::turns(&session, &phone)
+        }
+        ("GET", ["turns", id, "events"]) => {
+            chat_allowed()?;
+            return chat::events(&session, &phone, id, call.arg("after"));
+        }
+        ("POST", ["turns", id, "stop"]) => {
+            chat_allowed()?;
+            chat::stop(&session, &phone, id)?
+        }
+        ("GET", ["approvals"]) => {
+            chat_allowed()?;
+            json!({"ok":true,"approvals":chat::approvals(&session, &phone)})
+        }
+        ("POST", ["approvals", id]) => chat::answer(&session, &phone, id, call)?,
+        (_, ["conversations", rest @ ..]) => {
+            chat_allowed()?;
+            chat::conversations(&session, &phone, &call.method, rest, call).await?
+        }
+        ("GET", ["context"]) => {
+            chat_allowed()?;
+            chat::meter(&session, call).await?
+        }
+        ("GET", ["outbox"]) => {
+            json!({"ok":true,"items":outbox::view(&session.phones.waiting(&phone.id))})
+        }
+        ("POST", ["outbox", "done"]) => {
+            session.phones.done(&phone.id, &call.body["ids"])?;
+            api::ok()
+        }
+        ("GET", ["notify", "key"]) => json!({"ok":true,"key":push::public_key()?}),
+        ("POST", ["notify"]) => {
+            push::subscribe(&session.phones, &phone.id, &call.body)?;
+            api::ok()
+        }
+        ("GET", ["pictures", reference]) => {
+            let small = call.arg("size") == "small";
+            let (bytes, kind) = pictures::read(&phone.id, reference, small).await?;
+            return Ok(bytes_reply(bytes, kind));
+        }
+        _ => return Err(unknown()),
+    };
+    Ok(json_reply(value))
+}
+fn bytes_reply(bytes: Vec<u8>, kind: &str) -> Response<Body> {
+    Response::builder()
+        .header("content-type", kind)
+        .header("content-length", bytes.len())
+        .header("cache-control", "no-store")
+        .body(Body::from(bytes))
+        .expect("static picture headers")
 }
 
 fn link() -> Value {
-    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search"]})
+    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify"]})
 }
 
 /// What the phone's status line shows. No path, address, key or user name.
-async fn status(session: &Session, phone: &str, permissions: Vec<&str>) -> Result {
-    let (state, ui, setup) = match &session.settings {
-        Err(_) => ("recovery", Value::Null, json!({})),
+pub(super) async fn status(session: &Session, phone: &str, permissions: Vec<&str>) -> Result {
+    let (state, ui, setup, models) = match &session.settings {
+        Err(_) => ("recovery", Value::Null, json!({}), Value::Null),
         Ok(_) => {
             let settings = session.settings();
             let c = &settings.value;
@@ -241,14 +321,28 @@ async fn status(session: &Session, phone: &str, permissions: Vec<&str>) -> Resul
                 json!({"robot_mascot":c.ui.robot_mascot,"robot_style":c.ui.robot_style}),
                 json!({"model":!c.models.is_empty(),"file_search":c.roles.contains_key("file_search"),
                     "history":c.history_days > 0}),
+                models(session)?,
             )
         }
     };
     Ok(
         json!({"ok":true,"link":link(),"version":env!("CARGO_PKG_VERSION"),
         "computer":computer_name(),"state":state,"phone":phone,"permissions":permissions,
-        "look":ui,"setup":setup}),
+        "look":ui,"setup":setup,"models":models}),
     )
+}
+/// The models in the person's order, as the desktop's picker shows them. No address,
+/// key or cost.
+fn models(session: &Session) -> Result {
+    let settings = session.settings();
+    let costs = if settings.needs_accounting() {
+        super::super::platform::monthly_costs()
+    } else {
+        happy_bot_core::MonthlyCosts::empty()
+    };
+    let health = serde_json::to_value(settings.health(session.state.clone(), &costs))
+        .map_err(|_| super::files::storage())?;
+    Ok(health["models"].clone())
 }
 
 /// Names from the configured file index. Never contacts a model.

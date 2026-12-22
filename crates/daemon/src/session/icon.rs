@@ -107,22 +107,30 @@ impl Activity {
         }
         Ok(api::ok())
     }
-    /// Show the nudges whose condition holds. `None` means it is not known.
-    pub fn nudges(&self, ui: &Ui, conditions: [Option<bool>; 4]) {
+    /// Show the nudges whose condition holds. `None` means it is not known. Returns
+    /// the ones that were not shown before.
+    pub fn nudges(&self, ui: &Ui, conditions: [Option<bool>; 4]) -> Vec<&'static str> {
         let available = enabled(ui);
         let Ok(mut hidden) = self.dismissed.lock() else {
-            return;
+            return vec![];
         };
+        let before = self.state.borrow()["nudges"].clone();
         let mut items = Vec::new();
         for (i, kind) in KINDS.iter().enumerate() {
             if conditions[i] == Some(false) {
                 hidden[i] = false
             }
             if conditions[i] == Some(true) && available[i] && !hidden[i] {
-                items.push(kind)
+                items.push(*kind)
             }
         }
-        self.publish(json!({"nudges":items}))
+        self.publish(json!({"nudges":items}));
+        items.retain(|kind| {
+            !before
+                .as_array()
+                .is_some_and(|l| l.iter().any(|k| k == kind))
+        });
+        items
     }
 }
 pub(super) async fn route(s: &Session, r: &Input) -> Result {

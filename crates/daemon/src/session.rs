@@ -58,6 +58,7 @@ mod storage;
 mod store;
 mod tasks;
 mod tools;
+mod turns;
 mod undo;
 mod web;
 // These need Linux desktop services. `absent` stands in for the ones that
@@ -140,6 +141,7 @@ struct Session {
     phones: Arc<phone::Hub>,
     archive: history::Archive,
     gate: Arc<permissions::Gate>,
+    turns: turns::Registry,
     settings: std::result::Result<preferences::Profile, String>,
     state: SessionState,
     token: String,
@@ -415,6 +417,7 @@ async fn serve() -> Result<()> {
         phones: Default::default(),
         archive: Default::default(),
         gate: Default::default(),
+        turns: Default::default(),
         recent: Default::default(),
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
     };
@@ -548,6 +551,7 @@ mod tests {
             phones: Default::default(),
             archive: Default::default(),
             gate: Default::default(),
+            turns: Default::default(),
             recent: Default::default(),
             hosts: [addr.to_string(), format!("localhost:{}", addr.port())],
             token: "test".into(),

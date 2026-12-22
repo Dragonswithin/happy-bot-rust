@@ -250,7 +250,7 @@ pub(in crate::session) async fn route(s: &Session, r: &Input) -> Result {
             })?;
         }
         ("POST", "/phones/remove") => {
-            hub.remove(r.arg("id"))?;
+            super::remove(s, r.arg("id"))?;
             return Ok(api::ok());
         }
         _ => return Err(Fault::new("unknown", "unknown endpoint")),

@@ -1,10 +1,15 @@
 //! Single-use approval handles, revocation on cancellation, and an action journal.
+//! A turn keeps the rights of the client that started it (`turns::Client`): Skynet
+//! mode and grants remembered on the computer do not reach a phone's turn, and a
+//! phone that may not approve something leaves the answer to the computer. The
+//! journal names the phone that asked and the phone that answered.
 //! The approval card's detail is the call's arguments, preceded by the reason a
 //! per-call assessment gave (`tools::gate`), such as a complete rename preview.
 use super::{
     api::{self, Fault, Input, Result},
     assistant::Turn,
     platform, store,
+    turns::{Client, Running},
 };
 use happy_bot_core::schema::Approval;
 use serde_json::{Value, json};
@@ -14,19 +19,35 @@ use std::{
     time::Duration,
 };
 use tokio::sync::oneshot;
+struct Answer {
+    allow: bool,
+    remember: bool,
+    by: Client,
+}
+struct Waiting {
+    answer: oneshot::Sender<Answer>,
+    /// The `approval_required` event as every client got it.
+    event: Value,
+    turn: Arc<Running>,
+}
 #[derive(Default)]
 pub(super) struct Gate {
-    waiting: Mutex<BTreeMap<String, oneshot::Sender<(bool, bool)>>>,
-    grants: Mutex<BTreeSet<String>>,
+    waiting: Mutex<BTreeMap<String, Waiting>>,
+    /// Tools allowed for the session, each for one client only (`Client::key`).
+    grants: Mutex<BTreeSet<(String, String)>>,
 }
-struct Handle(Arc<Gate>, String);
+struct Handle(Arc<Gate>, String, Arc<super::Session>);
 impl Drop for Handle {
     fn drop(&mut self) {
         if let Ok(mut wait) = self.0.waiting.lock() {
             wait.remove(&self.1);
         }
+        self.2.phones.withdraw("approval", Some(&self.1));
+        self.2.turns.changed();
     }
 }
+/// How long an approval waits for an answer.
+const WAIT: Duration = Duration::from_secs(300);
 fn expired() -> Fault {
     Fault::missing("That request is no longer waiting for an answer.")
 }
@@ -37,17 +58,69 @@ impl Gate {
             "deny" => false,
             _ => return Err(Fault::invalid("Choose allow or deny.")),
         };
+        self.answer(r.arg("id"), allow, r.flag("remember"), Client::Computer)?;
+        Ok(api::ok())
+    }
+    /// Answers a waiting approval once. The caller has checked that `by` may.
+    pub fn answer(&self, id: &str, allow: bool, remember: bool, by: Client) -> Result<()> {
         self.waiting
             .lock()
             .map_err(|_| expired())?
-            .remove(r.arg("id"))
+            .remove(id)
             .ok_or_else(expired)?
-            .send((allow, r.flag("remember")))
-            .map_err(|_| expired())?;
-        Ok(api::ok())
+            .answer
+            .send(Answer {
+                allow,
+                remember,
+                by,
+            })
+            .map_err(|_| expired())
     }
-    fn granted(&self, tool: &str) -> bool {
-        self.grants.lock().is_ok_and(|set| set.contains(tool))
+    /// A waiting approval's event and turn, for a client that wants to answer it.
+    pub fn find(&self, id: &str, client: &Client) -> Result<(Value, Arc<Running>)> {
+        self.waiting
+            .lock()
+            .map_err(|_| expired())?
+            .get(id)
+            .filter(|w| w.turn.visible_to(client))
+            .map(|w| (w.event.clone(), w.turn.clone()))
+            .ok_or_else(expired)
+    }
+    /// Every approval `client` may see, oldest first.
+    pub fn open(&self, client: &Client) -> Vec<(Value, Arc<Running>)> {
+        let Ok(waiting) = self.waiting.lock() else {
+            return vec![];
+        };
+        let mut found: Vec<_> = waiting
+            .values()
+            .filter(|w| w.turn.visible_to(client))
+            .map(|w| (w.event.clone(), w.turn.clone()))
+            .collect();
+        found.sort_by(|a, b| {
+            a.0["asked"]
+                .as_f64()
+                .partial_cmp(&b.0["asked"].as_f64())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        found
+    }
+    /// Forgets what a removed phone was allowed for the session.
+    pub fn forget(&self, client: &str) {
+        if let Ok(mut grants) = self.grants.lock() {
+            grants.retain(|(key, _)| key != client);
+        }
+    }
+    fn granted(&self, client: &Client, tool: &str) -> bool {
+        self.grants
+            .lock()
+            .is_ok_and(|set| set.contains(&(client.key().to_owned(), tool.to_owned())))
+    }
+}
+/// Whether `client` may let an action of this risk happen. The computer always may.
+fn may(session: &super::Session, client: &Client, risk: &str) -> bool {
+    match client {
+        Client::Computer => true,
+        Client::Phone { id, .. } => session.phones.may(id, risk),
     }
 }
 static AUDIT: Mutex<()> = Mutex::new(());
@@ -71,6 +144,16 @@ pub(super) fn clear() -> Result {
     Ok(api::ok())
 }
 pub(super) fn audit(call: &Value, risk: &str, outcome: &str) -> Result<()> {
+    audit_for(call, risk, outcome, &Client::Computer, None)
+}
+/// `audit` for a turn of `client`, with the client that answered its approval.
+pub(super) fn audit_for(
+    call: &Value,
+    risk: &str,
+    outcome: &str,
+    client: &Client,
+    answered: Option<&Client>,
+) -> Result<()> {
     if risk == "read" {
         return Ok(());
     }
@@ -87,7 +170,13 @@ pub(super) fn audit(call: &Value, risk: &str, outcome: &str) -> Result<()> {
             .map_or(data.len(), |n| halfway + n + 1);
         data.drain(..drop);
     }
-    let row = json!({"time":chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string(),"tool":call["name"],"risk":risk,"outcome":outcome,"arguments":call["arguments"].to_string().chars().take(2000).collect::<String>()});
+    let mut row = json!({"time":chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string(),"tool":call["name"],"risk":risk,"outcome":outcome,"arguments":call["arguments"].to_string().chars().take(2000).collect::<String>()});
+    if let Some(name) = client.phone() {
+        row["phone"] = name.into();
+    }
+    if let Some(name) = answered.and_then(Client::phone) {
+        row["answered_on"] = name.into();
+    }
     data.extend_from_slice(row.to_string().as_bytes());
     data.push(b'\n');
     store::replace(&path, &data)
@@ -121,31 +210,52 @@ pub(super) async fn check_with(
         .ok_or_else(|| Fault::invalid("Missing tool."))?;
     let gate = turn.session.gate.clone();
     let danger = risk == "danger";
-    let ask = needs_approval(&config.approval_policy, risk);
-    if !force && (!ask || config.skynet_mode || !danger && gate.granted(tool)) {
-        return audit(call, risk, "ran without asking");
+    let client = turn.running().client.clone();
+    let allowed = may(&turn.session, &client, risk);
+    let ask = needs_approval(&config.approval_policy, risk) || risk != "read" && !allowed;
+    let trusted = allowed
+        && (config.skynet_mode && client == Client::Computer
+            || !danger && gate.granted(&client, tool));
+    if !force && (!ask || trusted) {
+        return audit_for(call, risk, "ran without asking", &client, None);
     }
     let id = store::random_id()?;
     let (tx, rx) = oneshot::channel();
-    gate.waiting
-        .lock()
-        .map_err(|_| expired())?
-        .insert(id.clone(), tx);
-    let _handle = Handle(gate.clone(), id.clone());
-    let rememberable = !danger && !force;
+    let rememberable = !danger && !force && allowed;
     let mut detail = serde_json::to_string_pretty(&call["arguments"]).unwrap_or_default();
     if let Some(reason) = reason.filter(|r| !r.is_empty()) {
         detail = format!("{reason}\n\n{detail}");
     }
-    turn.emit(json!({"type":"approval_required","id":id,"call_id":call["id"],"tool":tool,"risk":risk,"summary":summary,"detail":detail,"can_remember":rememberable})).await?;
-    let (decision, remember) = match tokio::time::timeout(Duration::from_secs(300), rx).await {
-        Ok(Ok((true, remember))) => ("allow", remember),
-        Ok(Ok((false, _))) => ("deny", false),
-        _ => ("timeout", false),
+    let now = store::now();
+    let mut event = json!({"type":"approval_required","id":id,"call_id":call["id"],"tool":tool,"risk":risk,"summary":summary,"detail":detail,"can_remember":rememberable,"asked":now,"expires":now + WAIT.as_secs_f64()});
+    if danger {
+        // A phone signs this together with the text it showed (docs/PHONE.md).
+        event["challenge"] = store::random_id()?.into();
+    }
+    gate.waiting.lock().map_err(|_| expired())?.insert(
+        id.clone(),
+        Waiting {
+            answer: tx,
+            event: event.clone(),
+            turn: turn.running().clone(),
+        },
+    );
+    let _handle = Handle(gate.clone(), id.clone(), turn.session.clone());
+    turn.session.turns.changed();
+    let _asking = super::phone::ask_here(&turn.session, &event, &client, allowed);
+    super::phone::tell_approval(&turn.session, &event, turn.running());
+    turn.emit(event).await?;
+    let (decision, remember, by) = match tokio::time::timeout(WAIT, rx).await {
+        Ok(Ok(a)) if a.allow => ("allow", a.remember, Some(a.by)),
+        Ok(Ok(a)) => ("deny", false, Some(a.by)),
+        _ => ("timeout", false, None),
     };
-    turn.emit(json!({"type":"approval_resolved","id":id,"decision":decision}))
-        .await?;
-    audit(call, risk, decision)?;
+    let mut resolved = json!({"type":"approval_resolved","id":id,"decision":decision});
+    if let Some(name) = by.as_ref().and_then(Client::phone) {
+        resolved["by"] = name.into();
+    }
+    turn.emit(resolved).await?;
+    audit_for(call, risk, decision, &client, by.as_ref())?;
     if decision != "allow" {
         return Err(Fault::denied(if decision == "deny" {
             "The user declined this action. Do not retry it."
@@ -153,11 +263,11 @@ pub(super) async fn check_with(
             "The approval request expired."
         }));
     }
-    if remember && rememberable {
+    if remember && rememberable && by.as_ref() == Some(&client) {
         gate.grants
             .lock()
             .map_err(|_| expired())?
-            .insert(tool.to_owned());
+            .insert((client.key().to_owned(), tool.to_owned()));
     }
     Ok(())
 }

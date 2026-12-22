@@ -10,9 +10,17 @@
 //! Every change bumps `changes`, which wakes the listener, open connections (so that a
 //! removed phone is cut off at once) and the Settings page.
 mod announce;
+mod ask_here;
+mod chat;
+mod confirm;
 pub(super) mod desk;
+mod ledger;
 mod listener;
+mod news;
+mod outbox;
 mod pairing;
+mod pictures;
+mod push;
 mod routes;
 mod store;
 mod tls;
@@ -22,6 +30,9 @@ use super::{
     api::{Fault, Result},
     process, store as files,
 };
+pub(super) use ask_here::ask_here;
+pub(super) use news::{nudge, tell_approval, tell_reminder, tell_result};
+pub(super) use outbox::News;
 use pairing::{Pairing, Stage};
 use serde_json::Value;
 use std::{
@@ -41,7 +52,7 @@ struct Peer(Pin);
 
 /// Who stands behind a key right now.
 enum Who {
-    Phone(Phone),
+    Phone(Box<Phone>),
     /// Confirmed at the computer, not kept yet: may only run its test.
     Trial(pairing::Candidate),
     Stranger,
@@ -72,6 +83,9 @@ pub(super) struct Hub {
     connected: Mutex<BTreeMap<Pin, usize>>,
     status: Mutex<Status>,
     changes: watch::Sender<u64>,
+    /// Keeps requests in order while `ledger` decides whether one is new.
+    asking: tokio::sync::Mutex<()>,
+    outbox: Mutex<outbox::Outbox>,
 }
 impl Default for Hub {
     fn default() -> Self {
@@ -82,6 +96,8 @@ impl Default for Hub {
             connected: Mutex::default(),
             status: Mutex::new(Status::Off),
             changes: watch::Sender::default(),
+            asking: Default::default(),
+            outbox: Default::default(),
         }
     }
 }
@@ -142,7 +158,7 @@ impl Hub {
         if let Ok(book) = &*lock(&self.book)
             && let Some(phone) = book.phone(pin)
         {
-            return Who::Phone(phone.clone());
+            return Who::Phone(Box::new(phone.clone()));
         }
         Who::Stranger
     }
@@ -196,6 +212,7 @@ impl Hub {
             permissions: candidate.permissions,
             read_folders: vec![],
             write_folders: vec![],
+            notify: Default::default(),
             added: now,
             seen: now,
             app: app.to_owned(),
@@ -212,6 +229,17 @@ impl Hub {
             let name = book.by_id(id)?.name.clone();
             book.phones.retain(|p| p.id != id);
             Ok(name)
+        })
+    }
+    /// Whether a phone may let an action of this risk happen without the computer.
+    pub fn may(&self, id: &str, risk: &str) -> bool {
+        let Ok(mut book) = self.book() else {
+            return false;
+        };
+        book.by_id(id).is_ok_and(|phone| match risk {
+            "read" => true,
+            "danger" => phone.permissions.danger,
+            _ => phone.permissions.approve,
         })
     }
     /// The self-check's row, or nothing while phone access is off.
@@ -246,6 +274,16 @@ impl Hub {
     }
 }
 
+/// Ends a pairing: its connections, running turns, session grants and records.
+fn remove(session: &Session, id: &str) -> Result<()> {
+    session.phones.remove(id)?;
+    session.turns.stop_all_of(id);
+    session.gate.forget(id);
+    session.phones.drop_outbox(id);
+    // Only ids are left in there, and they expire by themselves.
+    let _ = ledger::forget(id);
+    Ok(())
+}
 /// The computer's name as the person knows it.
 fn computer_name() -> String {
     let pretty = std::fs::read_to_string("/etc/machine-info")
@@ -296,6 +334,7 @@ async fn addresses() -> Vec<String> {
 
 /// Keeps the listener in step with the switch until the session ends.
 pub(super) async fn run(session: Arc<Session>) {
+    tokio::spawn(push::run(session.clone()));
     let hub = session.phones.clone();
     let mut changes = hub.changes();
     let mut open: Option<(u16, listener::Listener, Option<announce::Announcement>)> = None;

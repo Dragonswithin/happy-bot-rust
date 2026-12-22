@@ -153,6 +153,12 @@ pub(super) async fn sample(s: Arc<Session>) {
                 .publish(cues.update(history.current(), boot.elapsed().as_secs_f64()))
         }
         for n in pending {
+            s.phones.tell(super::phone::News {
+                kind: "alert",
+                title: n.title.into(),
+                text: n.message.clone(),
+                ..Default::default()
+            });
             if notify(n.title, &n.message, n.urgency).await {
                 alerts.sent(&n)
             }

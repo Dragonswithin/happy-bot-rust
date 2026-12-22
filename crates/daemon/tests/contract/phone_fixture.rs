@@ -10,7 +10,10 @@ use aws_lc_rs::hmac;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P256_SHA256, PublicKeyData};
 use sha2::{Digest, Sha256};
-use std::sync::{Arc, Mutex};
+use std::{
+    io::BufRead,
+    sync::{Arc, Mutex},
+};
 use tokio_rustls::rustls::{
     self, ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -160,6 +163,42 @@ impl FakePhone {
         let (status, body) = self.call("POST", path, &body).unwrap();
         assert_eq!(status, 200, "{path}: {body}");
         body
+    }
+    /// The events of a stream, each with its number. Dropping it hangs up.
+    pub fn stream(&self, path: &str) -> impl Iterator<Item = (u64, Value)> + use<> {
+        let (mut stream, _) = self.connect().unwrap();
+        send(&mut stream, "GET", path, &Value::Null, "close").unwrap();
+        let mut lines = std::io::BufReader::new(stream).lines();
+        let head = lines.next().unwrap().unwrap();
+        assert!(head.contains(" 200 "), "{path}: {head}");
+        let mut number = 0;
+        std::iter::from_fn(move || {
+            loop {
+                let line = lines.next()?.ok()?;
+                if let Some(n) = line.strip_prefix("id: ") {
+                    number = n.trim().parse().unwrap();
+                } else if let Some(data) = line.strip_prefix("data: ") {
+                    return Some((number, serde_json::from_str(data).unwrap()));
+                }
+            }
+        })
+    }
+    /// The confirmation that the phone's hardware gives after a fingerprint.
+    pub fn confirm(&self, event: &Value, decision: &str) -> String {
+        let shown = format!(
+            "{}\n{}",
+            event["summary"].as_str().unwrap(),
+            event["detail"].as_str().unwrap()
+        );
+        let digest: String = Sha256::digest(shown)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let text = format!(
+            "happybot-confirm-v1\n{}\n{decision}\n{digest}",
+            event["challenge"].as_str().unwrap()
+        );
+        b64(&rcgen::SigningKey::sign(&self.confirm, text.as_bytes()).unwrap())
     }
     /// Steps 1 and 2 of the pairing. Returns the check words this side computes.
     pub fn prove(&mut self, code: &str) -> Result<Vec<String>, Value> {
