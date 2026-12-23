@@ -35,7 +35,9 @@ fn windows_services_do_not_start_unprotected_programs() {
         ),
         (
             "wmi",
-            format!("Invoke-CimMethod Win32_Process Create @{{CommandLine='{line}'}}"),
+            format!(
+                "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='{line}'}}"
+            ),
         ),
         ("link", format!("Start-Process hb{id}:x")),
         ("link by explorer", format!("explorer.exe hb{id}:x")),
@@ -63,9 +65,15 @@ fn windows_services_do_not_start_unprotected_programs() {
             ),
         ),
         (
+            // It starts a program when a download has ended. The file goes to the project,
+            // where the command may write, so only the service itself can refuse.
             "bits",
             format!(
-                "bitsadmin /create hb{id}; bitsadmin /setnotifycmdline hb{id} cmd.exe '{args}'; bitsadmin /addfile hb{id} https://127.0.0.1/x C:\\x; bitsadmin /resume hb{id}; bitsadmin /cancel hb{id}"
+                "bitsadmin /create hb{id}; bitsadmin /addfile hb{id} https://www.python.org/ '{}'; \
+                 bitsadmin /setnotifycmdline hb{id} C:\\Windows\\System32\\cmd.exe '{}'; \
+                 bitsadmin /resume hb{id}; Start-Sleep 10; bitsadmin /cancel hb{id}",
+                place.project.join("download").display(),
+                line.replace('"', "\\\"")
             ),
         ),
     ];
@@ -101,7 +109,7 @@ fn windows_services_do_not_start_unprotected_programs() {
     unprotected(&powershell(&format!("Remove-Item -Recurse '{kind}'")));
     println!("not proven, because they do nothing here without protection either: {unproven:?}");
     assert!(open.is_empty(), "started programs outside: {open:?}");
-    for name in ["task", "wmi", "link"] {
+    for name in ["task", "wmi", "link", "bits"] {
         proven(name, !unproven.contains(&name));
     }
 }

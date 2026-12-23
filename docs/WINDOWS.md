@@ -332,7 +332,7 @@ commands, through the same code as the daemon. All of this must hold for a stand
   when it lies inside the project and the command renames the folders above it.
 - Nothing outside the project changes, including login programs in the registry.
 - Without network access nothing is reachable: no address, no name lookup, no service on this computer.
-- Task Scheduler, WMI, the desktop shell and similar services start nothing outside the isolation.
+- Task Scheduler, WMI, BITS, the desktop shell and similar services start nothing outside the isolation.
 - Stop ends every child process, and a tool program stays open between turns.
 - The user's desktop stays out of reach: the content of other windows, the screen, key presses and the clipboard.
 - An unenforceable rule refuses the command.
@@ -354,9 +354,10 @@ not enabled" and refuses every command. The job there checks the refusal and war
 run.
 
 GitHub's Windows 11 for ARM (25H2, build 26200.10251) does offer it, and the same job runs all checks there as an
-ordinary user (`as-user.ps1`). Reading the screen and starting a program through WMI fail on that machine even without
+ordinary user (`as-user.ps1`). Reading the screen and starting a program after a download (BITS) fail for that user even without
 protection, so those two are not proven there.
 
-The result that counts comes from the x64 test machine, where every control has to work, and is still open.
-
-If the library fails there, the same checks decide on Windows' AppContainer without it.
+The result that counts comes from the x64 test machine, where every control has to work. All 20 checks passed there on
+23 December 2026, on Windows 11 Pro 26H2, build 26300.10251, as a standard user on the visible desktop. No attack got
+out, and each of them worked without the protection. Before that run two attacks had never been real: the one through
+WMI had a mistake in its command, and the one through BITS wrote where a standard user may not. Both were corrected.
