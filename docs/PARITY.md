@@ -572,15 +572,16 @@ result text, errors and approval risk:
 
 - Windows and observe: `list_windows`, `active_window`, `focus_window`,
   `close_window`, `arrange_window`, `move_resize_window`, `set_window_state`
-  (`tools/windows.rs`, KWin snippets in `tools/window_scripts.rs`). Window
+  (`tools/windows.rs`, KWin snippets in `tools/windows/scripts.rs`). Window
   references accept an id, text or `current`. None or several matches fail
   with the candidate list, so a stale id never acts. Placements are recorded
   for `undo_change`. `close_window` polls KWin for three seconds and reports a
   window kept open by an unsaved-work prompt.
-- Workspaces: `list_workspaces`, `desktop_action`, `activity_action`,
-  `show_desktop`, `close_other_windows`, `find_window_with_text` and the
-  saved layouts `save_layout`, `restore_layout`, `list_layouts` and
-  `delete_layout` (`tools/workspace.rs`, layouts in the validated settings).
+- Workspaces: `list_workspaces`, `desktop_action`, `activity_action`
+  (`tools/workspace.rs`), and for all windows at once `show_desktop`,
+  `close_other_windows`, `find_window_with_text` and the saved layouts
+  `save_layout`, `restore_layout`, `list_layouts` and `delete_layout`
+  (`tools/all_windows.rs`, layouts in the validated settings).
 - Plasma: `list_panels`, `change_panel` (`tools/panels.rs`) and
   `list_widgets`, `add_widget`, `configure_widget`, `remove_widget`
   (`tools/widgets.rs`, weather stations in `tools/weather.rs`). Every change

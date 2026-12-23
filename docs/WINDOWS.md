@@ -11,8 +11,8 @@ Ken decided on 22 December 2026:
 - Start the Windows port now. The open Linux items of [stage 6](ROADMAP.md#stage-6-ship-linux-then-expand) stay open.
 - The first version covers the everyday core: app window, setup, chat with the user's own model,
   finding and opening files and apps, history, reminders, file tools, settings and an installer.
-  Control of windows, volume and displays, voice, photos, pictures and local models follow later.
-  A missing feature says so.
+  Voice, photos, pictures and local models follow later. A missing feature says so.
+- Build [control of sound, displays and program windows](#windows-displays-and-sound) before the first trial.
 - A keyboard shortcut opens a search bar above the taskbar. A tray icon and the floating mascot
   button are the other ways in. Only supported Windows interfaces are used.
 - Commands and add-on tool programs work in the first version, and only inside Windows' own
@@ -45,6 +45,11 @@ isolation. Linux tests must give the same results after every move.
 | Origin of a download | extended attributes of the browser | the mark Windows keeps on the file (`origin`) |
 | Notifications | `notify-send` | Windows notifications under the name "Happy Bot" (`notice`) |
 | Sounds | `pw-play`, `paplay` or `aplay` | `PlaySoundW` (`sound`) |
+| Windows of programs (`window`) | KWin scripts | Windows' own window list; every move is requested, then measured |
+| Displays (`displays`) | `kscreen-doctor` | the modes the display offers, checked by Windows before use |
+| Volume (`mixer`) | `pactl` and `wpctl` | the level of Windows' own volume slider, also for single programs |
+| Media players (`players`) | MPRIS | the players that Windows' media keys reach |
+| Battery, lock, sleep, restart (`power`) | UPower, logind and the session manager | Windows' power functions; a restart can be stopped by unsaved work |
 | Starting routines | systemd units, UPower, BlueZ | the daemon itself (`routines/keeper.rs`), with `surroundings` telling what is connected |
 | Space and folder sizes | `df` and `du` | the drive's own numbers and a walk through the folder (`usage`) |
 | Isolated commands | bubblewrap | Windows' process isolation (`protection`), only in builds with the feature `commands` |
@@ -132,6 +137,29 @@ the protection. `crates/daemon/tests/session/computer.rs` checks these through t
 
 `crates/daemon/tests/session/tools.rs` lets a scripted model use the tools through the running daemon and then looks at
 the disk. Both systems run it. The Recycle Bin has a scenario of its own on Windows.
+
+### Windows, displays and sound
+
+The assistant's window tools share their rules on both systems (`tools/windows.rs`, `tools/all_windows.rs`): one request
+means one window, several matches move none, and each move can be undone. Below them `tools/windows/linux.rs` asks KWin
+and `tools/windows/windows.rs` asks Windows. Quick settings, power buttons and typed commands such as "volume 30" are
+shared the same way (`controls.rs`), and sound, players and displays have their own code (`system_tools/windows.rs`).
+
+- **Moving windows.** Windows adds an invisible border around each window. Positions are those of the visible edge, so two
+  halves meet without a gap. A program that hangs is not waited for. The answer says where the window really is, since
+  a program may limit its size. Windows protects the windows of programs that run as administrator.
+- **Displays.** Only a mode that the display offers is used, and it can be undone.
+- **Volume** goes from 0 to 100 %, because Windows does not amplify.
+
+Not offered, because Windows has no documented way: choosing the default sound device, the scale of a display, the night
+light, and moving a window to another virtual desktop. Only windows of the current one are listed. Fullscreen is up
+to each program. Not written yet: turning a display off, the brightness, Wi-Fi and Bluetooth switches, the light or dark
+appearance, and reading what another program's window shows. The first two need hardware that neither GitHub's machines nor
+the test machine have.
+
+`crates/daemon/tests/session/desktop.rs` moves real windows through the daemon and measures them without it. Set
+`HAPPY_BOT_SOUND_REQUIRED` where a sound device must exist. Without one the check prints "NOT CHECKED". Sleep, sign out,
+restart and shut down would end the test, so a person has to try them in the test machine.
 
 ### Mail, calendars, documents and tool servers
 
@@ -259,8 +287,8 @@ Setup is not signed yet, so Windows warns about it.
 6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
 7. [ ] Chat and everyday tools. Written, and tested by the native GitHub job. The run in the test machine is open.
 8. [ ] Protected commands and tool programs. [Commands](#commands) and [tool programs](#tool-programs) are written and
-   switched off, and so is reading a Git repository. Conversions and developer tools are written, and tested by the
-   native GitHub job. The run in the test machine is open.
+   switched off, and so is reading a Git repository. Conversions, developer tools and the control of windows,
+   displays and sound are written, and tested by the native GitHub job as far as its machines have the hardware. The run in the test machine is open.
 9. [ ] Installer: per user, without administrator rights, with update, rollback and removal. Written, and used by the
    native GitHub job. The run in the test machine is open.
 
