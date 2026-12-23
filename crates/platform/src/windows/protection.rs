@@ -166,12 +166,15 @@ pub fn offered() -> bool {
 /// form PowerShell would write errors as XML. The exit code is that of the last
 /// command: PowerShell itself would turn every code of a program into 1.
 ///
-/// The execution policy is `Bypass`, because the isolation is what protects. Any
-/// other makes PowerShell check the signatures of its own modules, and without
-/// network each start then waits half a minute for the certificates.
+/// The execution policy is `Bypass`, because the isolation is what protects.
+/// The modules of the everyday commands are loaded by their path. PowerShell
+/// would otherwise read every module of the computer to find the first command,
+/// which takes up to half a minute where it has no index of them yet. It cannot
+/// save one from the isolation.
 fn powershell(script: &str) -> io::Result<String> {
     const BEFORE: &str = "$ProgressPreference='SilentlyContinue'\n\
-        try{[Console]::OutputEncoding=$OutputEncoding=New-Object Text.UTF8Encoding $false}catch{}";
+        try{[Console]::OutputEncoding=$OutputEncoding=[Text.UTF8Encoding]::new($false)}catch{}\n\
+        foreach($m in 'Management','Utility'){Import-Module \"$PSHOME\\Modules\\Microsoft.PowerShell.$m\"}";
     const AFTER: &str = "if($?){exit 0}elseif($LASTEXITCODE){exit $LASTEXITCODE}else{exit 1}";
     Ok(format!(
         "\"{}\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoLogo -NoProfile -NonInteractive \

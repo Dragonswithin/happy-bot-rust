@@ -84,19 +84,20 @@ fn what_a_start_waits_for() {
     let since = "'{0:n0} ms since the process began' -f ([DateTime]::Now - [Diagnostics.Process]::GetCurrentProcess().StartTime).TotalMilliseconds";
     timed("until its first line", powershell(since), &rules);
     timed("a cmdlet", powershell("Get-ChildItem | Out-Null"), &rules);
-    timed(
-        "New-Object",
-        powershell("$null = New-Object Text.UTF8Encoding $false"),
-        &rules,
-    );
-    timed(
-        "the encoding",
-        powershell("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)"),
-        &rules,
-    );
+    let script = |text: &str| Program::Script(text.into());
     timed(
         "as a command of Happy Bot",
-        Program::Script("'x'".into()),
+        script("Get-ChildItem | Out-Null"),
+        &rules,
+    );
+    timed(
+        "a command of another module",
+        script("Get-CimInstance -ClassName x -ErrorAction 0"),
+        &rules,
+    );
+    timed(
+        "an unknown command",
+        script("happy-bot-no-such-command"),
         &rules,
     );
     let with = |name: &str, value: String| {
@@ -114,8 +115,25 @@ fn what_a_start_waits_for() {
     let modules = std::env::var("PSModulePath").unwrap_or_default();
     timed(
         "all module folders",
-        powershell("exit 0"),
+        script("happy-bot-no-such-command"),
         &with("PSModulePath", modules),
+    );
+    // PowerShell saves its index of all modules ten seconds after it made it.
+    let index = place.project.join("index");
+    let kept = with(
+        "PSModuleAnalysisCachePath",
+        index.to_str().expect("Unicode path").to_owned(),
+    );
+    timed(
+        "making an index",
+        script("Get-Command | Out-Null; Start-Sleep 14"),
+        &kept,
+    );
+    println!("{:?}", std::fs::metadata(&index).map(|about| about.len()));
+    timed(
+        "an unknown command with it",
+        script("happy-bot-no-such-command"),
+        &kept,
     );
     let mut open = place.rules(Network::None);
     open.hidden.clear();

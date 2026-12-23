@@ -149,8 +149,7 @@ What a command may do is decided in `tools/sandbox/windows.rs`:
 `happy_bot_platform::protection` enforces this. The daemon starts itself as the starter of a command. The starter makes
 a new desktop, starts itself once more on it, and that process hands the rules to Windows and starts PowerShell.
 The detour keeps the program's windows off the user's screen, because a program inherits the desktop of whoever starts
-it. PowerShell runs without its signature checks (`Bypass`): the isolation protects, and each check would wait for
-certificates from a network that is closed. The starter keeps the hidden folders
+it. The starter keeps the hidden folders
 open while the command runs: Windows denies them by path, and a folder with something open inside cannot be renamed.
 All processes are in the daemon's job, so Stop, a time limit and a crash of the daemon end everything.
 
@@ -229,8 +228,7 @@ Setup is not signed yet, so Windows warns about it.
 6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
 7. [ ] Chat and everyday tools. Written, and tested by the native GitHub job. The run in the test machine is open.
 8. [ ] Protected commands and tool programs. [Commands](#commands) and [tool programs](#tool-programs) are written and
-   switched off, and so is reading a Git repository. A start is too slow on GitHub's machine, which is being
-   measured. Conversions and developer tools are open.
+   switched off, and so is reading a Git repository. Conversions and developer tools are open.
 9. [ ] Installer: per user, without administrator rights, with update, rollback and removal. Written, and used by the
    native GitHub job. The run in the test machine is open.
 
