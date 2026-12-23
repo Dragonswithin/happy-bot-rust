@@ -325,6 +325,11 @@ def opens(combination, seconds=1.0):
     return until(lambda: (w := shown(BAR)) and w.active and w, seconds)
 
 
+def closes():
+    """Closes the search bar. Escape clears typed text first, and the shortcut would open a closed bar."""
+    return until(lambda: press("esc") or until(lambda: not shown(BAR), 1))
+
+
 def search_bar(app, check, scale=1.0):
     # The app knows its shortcut only after the first answer from the daemon.
     bar = until(lambda: opens("ctrl+alt+space"))
@@ -431,8 +436,7 @@ def finding(app, check):
     write(word[:2])
     time.sleep(3)
     picture(check.pictures, "programs")
-    press("esc")
-    until(lambda: not shown(BAR))
+    closes()
     enter("bluetooth", lambda: quick("bluetooth"))
     opened(check, "a settings page opens in front", lambda w: w.kind == "ApplicationFrameWindow")
 
@@ -522,8 +526,7 @@ def scenario(app, model, check):
 
     app.ask("POST", "/ui", {"changes": {"search_shortcut": "Ctrl+Shift+F9"}})
     check("a changed shortcut works", until(lambda: opens("ctrl+shift+f9"), 20))
-    press("esc")
-    until(lambda: not shown(BAR))
+    closes()
     check("and the old one no longer does", not opens("ctrl+alt+space", 1.5))
 
     app.ask("POST", "/app", {"autostart": True})
@@ -548,14 +551,12 @@ def scenario(app, model, check):
     consoles = [w.title for w in windows() if w.kind in CONSOLES and w.handle not in before]
     check("no console window opened", not consoles, consoles)
     # What Setup does before it replaces the programs.
-    press("esc")
-    until(lambda: not shown(BAR))
+    closes()
     until(lambda: opens("ctrl+alt+space"))
     refused = app.command("quit")
     check("an open search bar keeps an update away", refused.returncode != 0 and "unfinished" in refused.stderr
           and app.process.poll() is None, (refused.stdout, refused.stderr))
-    press("esc")
-    until(lambda: not shown(BAR))
+    closes()
     ended = until(lambda: (done := app.command("quit")).returncode == 0 and done, 10)
     check("`happy-bot quit` ends app and daemon", ended and json.loads(ended.stdout).get("app") is True
           and app.process.wait(1) == 0 and app.command("status").returncode != 0, ended)

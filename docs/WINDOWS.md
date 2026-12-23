@@ -154,15 +154,15 @@ Wine's own. A result under Wine is never the evidence for a step.
 
 `desktop/windows/installer.py` makes one file of that folder, `HappyBot-VERSION-COMMIT.exe`, with Inno Setup.
 `setup.iss` holds what it does. It needs no administrator rights and installs for one user in
-`%LOCALAPPDATA%\Programs\Happy Bot`.
+`%LOCALAPPDATA%\Programs\Happy Bot`. `happy-bot` joins the user's PATH, so a new terminal finds it.
 
 - **Update:** run the newer Setup. It first asks `happy-bot quit` to end app and daemon. That refuses while an answer, a
   background job or typed text is unfinished, and then nothing changes. The app holds the same lock as the daemon's
   work for this (`UpdateGuard`). Setup opens the app again afterwards.
 - **Back to the build before:** run the older of the two Setups in `setups` in the program folder. Setup does this by
   itself when the new daemon does not answer.
-- **Uninstall:** in Windows' settings. It takes the login entry and Happy Bot's name among the senders of notifications
-  along. It asks before it deletes conversations and settings, and keeps them if nobody answers.
+- **Uninstall:** in Windows' settings. It takes the login entry, the PATH entry and Happy Bot's name among the senders of
+  notifications along. It asks before it deletes conversations and settings, and keeps them if nobody answers.
 - **Scripts:** `/VERYSILENT /SUPPRESSMSGBOXES`. The exit code is 10 when the new build did not start. The uninstaller
   deletes conversations and settings with `/PURGE`.
 
@@ -218,7 +218,11 @@ workspace. All of this must hold for a standard user:
 - Without network access nothing is reachable: no address, no name lookup, no service on this computer.
 - Task Scheduler, WMI, the desktop shell and similar services start nothing outside the isolation.
 - Stop ends every child process, and a tool program stays open between turns.
+- The user's desktop stays out of reach: other windows, the screen, key presses and the clipboard.
 - An unenforceable rule refuses the command.
+
+PowerShell, Git and Node need Windows' window layer to start; without it they hang. The trial therefore turns
+that layer on and keeps the library's limits for clipboard, simulated input, foreign windows and system settings.
 
 **Reporting to Microsoft.** A release build of the library made on Windows includes a signed component
 that reports each run, with no switch at run time. `MXC_TELEMETRY_COMPONENT_PATH` set to an empty value leaves it
@@ -226,6 +230,7 @@ out at build time. Happy Bot ships only without it.
 
 GitHub's Windows Server 2025 (24H2, build 26100.34034) does not offer this isolation: the library answers "PSEC is
 not enabled" and refuses every command. The job there checks the refusal and warns that the other checks did not
-run. The result that counts comes from the test machine and is still open.
+run. The same job also tries GitHub's Windows 11 for ARM, there as an ordinary user (`as-user.ps1`). The result that
+counts comes from the test machine and is still open.
 
 If the library fails, the same checks decide on Windows' AppContainer without it.

@@ -157,13 +157,28 @@ jobs:
           path: ${{ runner.temp }}/pictures
           retention-days: 7
           if-no-files-found: ignore
-      # Trial of Windows' process isolation (docs/WINDOWS.md). The account here
-      # is an administrator, so the test machine's run is the one that counts.
-      # Where Windows does not offer it, every command must still be refused.
+
+  # Trial of Windows' process isolation (docs/WINDOWS.md). The test machine's run
+  # is the one that counts, so a failure here is shown without failing the checks.
+  # Where Windows does not offer the isolation, every command must be refused.
+  windows-protection:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 45
+    env:
+      # An ordinary user has to read the test programs.
+      CARGO_TARGET_DIR: C:\protection
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.99 --profile minimal
+      - run: rustup default 1.99
       - name: Windows build
         run: Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select-Object ProductName, DisplayVersion, CurrentBuild, UBR
       - run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml --no-run
-      - run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml a_rule_that_cannot_be_enforced_is_refused -- --nocapture
       - name: Is the protection offered here?
         id: protection
         shell: bash
@@ -173,6 +188,9 @@ jobs:
           else
             echo "::warning title=Protection checks did not run::This Windows does not offer the process isolation Happy Bot needs. The other hostile checks were skipped, not passed."
           fi
-      - name: Protection checks
+      - name: Every command is refused without it
+        if: steps.protection.outputs.offered != 'true'
+        run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml a_rule_that_cannot_be_enforced_is_refused -- --nocapture
+      - name: Protection checks as an ordinary user
         if: steps.protection.outputs.offered == 'true'
-        run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml --no-fail-fast -- --test-threads 1 --nocapture
+        run: tests/windows/protection/as-user.ps1

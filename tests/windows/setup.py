@@ -105,6 +105,7 @@ def scenario(app, model, setup, first, second, broken, check):
     def open_again():
         return desk.until(lambda: desk.shown(desk.BUTTON), 40)
 
+    path = desk.registry("Environment", "Path")
     names = [about(package)["commit"] for package in (first[0], second[0])]
     if not check("Setup installs without questions", setup(first[1]) == 0 and build() == names[0], setup.tail()):
         return
@@ -114,6 +115,9 @@ def scenario(app, model, setup, first, second, broken, check):
           desk.registry(ENTRY, "DisplayName"))
     link = Path(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", "Happy Bot.lnk")
     check("the Start menu has it", link.is_file())
+    found = desk.registry("Environment", "Path")
+    check("a terminal finds the command line", found is not None and found[0].split(";")[-1] == str(PROGRAMS / "bin")
+          and (path is None or found[0].startswith(path[0].rstrip(";"))), found)
     needed = b"vcruntime140"
     check("the programs bring their C runtime along",
           all(needed not in (PROGRAMS / "bin" / name).read_bytes().lower() for name in ("happy-bot.exe", "happy-bot-daemon.exe")))
@@ -164,6 +168,9 @@ def scenario(app, model, setup, first, second, broken, check):
     check("the app has ended", desk.until(lambda: not desk.shown(desk.BUTTON)))
     check("nothing is left in the Start menu", not link.exists())
     check("nor at login", desk.registry(desk.RUN, "Happy Bot") is None, desk.registry(desk.RUN, "Happy Bot"))
+    left = desk.registry("Environment", "Path")
+    check("nor in the PATH, which is as before", (left and left[0].rstrip(";")) == (path and path[0].rstrip(";")),
+          (path, left))
     check("nor among the senders of notifications", not key_exists(IDENTITY))
     check("the conversations stay", (desk.STORAGE / "Data").is_dir())
     check("a new installation finds them", setup(first[1]) == 0 and chats() == 2, setup.tail())

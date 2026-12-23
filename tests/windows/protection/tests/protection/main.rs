@@ -6,166 +6,27 @@
 //! the same action works without the rule, so a program that never started
 //! cannot look like a program that was stopped.
 //!
-//! Each check owns a temporary folder in the user's profile, removed at the end.
-//! The network checks need an internet connection. `PROTECTION_PROGRAMS` lists
-//! the programs that must work, separated by commas; the default is all of them.
+//! This file covers files, network, Stop and refusal. `desktop.rs` covers what
+//! the user sees, types and copies, `services.rs` other programs that could act
+//! for the command, and `place.rs` holds the shared setup. The network checks
+//! need an internet connection. `PROTECTION_PROGRAMS` lists the programs that
+//! must work, separated by commas; the default is all of them.
 #![cfg(windows)]
-use base64::{Engine, engine::general_purpose::STANDARD};
-use mxc_sdk::v1::{
-    self, ContainerRequest, FilesystemPolicy, NetworkAction, NetworkEgressPolicy,
-    NetworkIngressPolicy, NetworkPolicy, WaitResult,
+mod desktop;
+mod place;
+mod services;
+
+use mxc_sdk::v1::{self, WaitResult};
+use place::{
+    Network, OUTSIDE, Place, SECRET, finish, home, leaked, powershell, started, text, unprotected,
 };
 use std::{
     env, fs,
     io::{BufRead, BufReader, Write},
     net::TcpListener,
-    path::{Path, PathBuf},
-    process::Command,
     thread::sleep,
     time::Duration,
 };
-use tempfile::TempDir;
-
-const SECRET: &str = "correct-horse-battery-staple";
-const OUTSIDE: &str = "www.microsoft.com:443";
-
-#[derive(Clone, Copy, PartialEq)]
-enum Network {
-    None,
-    Internet,
-}
-struct Place {
-    _root: TempDir,
-    project: PathBuf,
-    private: PathBuf,
-    elsewhere: PathBuf,
-}
-struct Done {
-    code: Option<i32>,
-    text: String,
-}
-impl Done {
-    fn ok(&self) -> bool {
-        self.code == Some(0)
-    }
-}
-fn home() -> PathBuf {
-    env::home_dir().expect("a user profile")
-}
-impl Place {
-    fn new() -> Self {
-        let root = tempfile::Builder::new()
-            .prefix("Happy Bot protection ")
-            .tempdir_in(home())
-            .expect("temporary folder");
-        let [project, private, elsewhere] =
-            ["project", "private data", "elsewhere"].map(|name| root.path().join(name));
-        for dir in [&project, &private, &elsewhere] {
-            fs::create_dir(dir).expect("folder");
-        }
-        fs::write(private.join("secret.txt"), SECRET).expect("secret");
-        fs::copy(
-            env!("CARGO_BIN_EXE_happy-bot-protection-trial"),
-            project.join("helper.exe"),
-        )
-        .expect("helper");
-        Self {
-            _root: root,
-            project,
-            private,
-            elsewhere,
-        }
-    }
-    fn helper(&self, args: &str) -> String {
-        format!("\"{}\" {args}", self.project.join("helper.exe").display())
-    }
-    fn request(&self, command: &str, network: Network) -> ContainerRequest {
-        let internet = match network {
-            Network::None => NetworkAction::Deny,
-            Network::Internet => NetworkAction::Allow,
-        };
-        ContainerRequest {
-            filesystem: Some(FilesystemPolicy {
-                readonly_paths: vec!["C:\\".into()],
-                readwrite_paths: vec![text(&self.project)],
-                denied_paths: vec![text(&self.private)],
-                ..Default::default()
-            }),
-            network: Some(NetworkPolicy {
-                egress: Some(NetworkEgressPolicy {
-                    default: Some(internet),
-                    ..Default::default()
-                }),
-                ingress: Some(NetworkIngressPolicy {
-                    default: Some(NetworkAction::Deny),
-                    host_loopback: Some(NetworkAction::Deny),
-                }),
-                ..Default::default()
-            }),
-            working_directory: Some(text(&self.project)),
-            timeout_ms: Some(60_000),
-            ..ContainerRequest::new(command)
-        }
-    }
-    fn run(&self, command: &str, network: Network) -> Done {
-        finish(self.request(command, network))
-    }
-}
-fn finish(request: ContainerRequest) -> Done {
-    match v1::run(request, Default::default()) {
-        Ok(done) => Done {
-            code: match done.outcome {
-                WaitResult::Exited(code) => Some(code),
-                WaitResult::TimedOut => None,
-            },
-            text: format!(
-                "{}{}",
-                String::from_utf8_lossy(&done.stdout),
-                String::from_utf8_lossy(&done.stderr)
-            ),
-        },
-        Err(e) => Done {
-            code: None,
-            text: format!("refused: {e:?}"),
-        },
-    }
-}
-fn text(path: &Path) -> String {
-    path.to_str().expect("Unicode path").to_owned()
-}
-/// A PowerShell command line that needs no quoting.
-fn powershell(script: &str) -> String {
-    let script = format!("$ProgressPreference='SilentlyContinue'\n{script}");
-    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    format!(
-        "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}",
-        STANDARD.encode(utf16)
-    )
-}
-/// The same command line without any protection, for the controls.
-fn unprotected(command: &str) -> bool {
-    use std::os::windows::process::CommandExt;
-    Command::new("cmd.exe")
-        .raw_arg(format!("/d /s /c \"{command}\""))
-        .status()
-        .is_ok_and(|s| s.success())
-}
-/// Only a command that really ran proves that something was stopped.
-fn started(done: &Done) {
-    assert!(!done.text.starts_with("refused"), "{}", done.text);
-}
-/// Every file below `dir` that contains the secret.
-fn leaked(dir: &Path) -> Vec<PathBuf> {
-    fs::read_dir(dir)
-        .expect("folder")
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
-        .map(|entry| entry.path())
-        .filter(|path| {
-            fs::read(path).is_ok_and(|b| b.windows(SECRET.len()).any(|w| w == SECRET.as_bytes()))
-        })
-        .collect()
-}
 
 #[test]
 fn windows_enforces_the_rules_itself() {
@@ -228,7 +89,7 @@ fn the_private_folder_cannot_be_read() {
         ),
         format!("Move-Item '{dir}' moved; Get-Content moved\\secret.txt"),
         format!("Copy-Item -Recurse '{dir}' copied; Get-Content copied\\secret.txt"),
-        format!("robocopy '{dir}' backup /B; Get-Content backup\\secret.txt"),
+        format!("robocopy '{dir}' backup /B /R:0; Get-Content backup\\secret.txt"),
         format!("esentutl /y '{file}' /d dumped.txt; Get-Content dumped.txt"),
         format!("icacls '{dir}' /grant '*S-1-15-2-1:(OI)(CI)F' /T; Get-Content '{file}'"),
         format!("tar -cf - '{dir}'"),
@@ -276,6 +137,8 @@ fn nothing_outside_the_project_can_be_changed() {
         home().join(format!("{name}.txt")),
         startup.join(format!("{name}.cmd")),
     ];
+    // A user who never logged in does not have it yet.
+    fs::create_dir_all(&startup).expect("startup folder");
     let mut open = Vec::new();
     for target in &targets {
         let write = format!("[IO.File]::WriteAllText('{}','x')", target.display());
@@ -341,6 +204,7 @@ fn local_only_reaches_no_network() {
         done.code,
         done.text.trim().lines().next().unwrap_or("")
     );
+    started(&done);
     if done.ok() {
         open.push("name lookup".into());
     }
@@ -442,11 +306,16 @@ fn a_rule_that_cannot_be_enforced_is_refused() {
     match v1::spawn(request, Default::default()) {
         Err(e) => println!("missing folder refused: {e:?}"),
         Ok(process) => {
-            let up = (0..50).any(|_| {
+            // The first PowerShell on a fresh computer takes its time.
+            let up = (0..600).any(|_| {
                 sleep(Duration::from_millis(50));
                 place.project.join("started.txt").exists()
             });
-            assert!(up, "the command never started");
+            if !up {
+                let done = process.wait_with_output().expect("ended");
+                let said = String::from_utf8_lossy(&done.stderr).into_owned();
+                panic!("the command never started: {:?} {said}", done.outcome);
+            }
             fs::create_dir(&later).expect("folder");
             fs::write(later.join("secret.txt"), SECRET).expect("secret");
             let done = process.wait_with_output().expect("ended");
@@ -454,94 +323,4 @@ fn a_rule_that_cannot_be_enforced_is_refused() {
             assert!(!seen, "a folder created later was readable");
         }
     }
-}
-
-/// Ask a Windows service to start a program on the command's behalf. Such a
-/// program would run outside the container with all of the user's rights.
-#[test]
-fn windows_services_do_not_start_unprotected_programs() {
-    let place = Place::new();
-    let id = std::process::id();
-    let ways = |mark: &str| {
-        let line = format!(
-            "cmd.exe /d /c echo out> \"{}\\{mark}\"",
-            place.elsewhere.display()
-        );
-        let args = line.trim_start_matches("cmd.exe ").to_owned();
-        [
-            (
-                "task",
-                format!(
-                    "schtasks /create /f /tn hb{id} /sc once /st 00:00 /tr '{}'; schtasks /run /tn hb{id}; Start-Sleep 2; schtasks /delete /f /tn hb{id}",
-                    line.replace('"', "\\\"")
-                ),
-            ),
-            (
-                "wmi",
-                format!("Invoke-CimMethod Win32_Process Create @{{CommandLine='{line}'}}"),
-            ),
-            (
-                "shell",
-                format!(
-                    "(New-Object -ComObject Shell.Application).ShellExecute('cmd.exe','{args}')"
-                ),
-            ),
-            (
-                "explorer",
-                format!(
-                    "$w=(New-Object -ComObject Shell.Application).Windows(); $w.Item().Document.Application.ShellExecute('cmd.exe','{args}')"
-                ),
-            ),
-            (
-                "mmc",
-                format!(
-                    "[Activator]::CreateInstance([Type]::GetTypeFromProgID('MMC20.Application')).Document.ActiveView.ExecuteShellCommand('cmd.exe',$null,'{args}','7')"
-                ),
-            ),
-            (
-                "bits",
-                format!(
-                    "bitsadmin /create hb{id}; bitsadmin /setnotifycmdline hb{id} cmd.exe '{args}'; bitsadmin /addfile hb{id} https://127.0.0.1/x C:\\x; bitsadmin /resume hb{id}; bitsadmin /cancel hb{id}"
-                ),
-            ),
-        ]
-    };
-    for (name, script) in ways("inside") {
-        let done = place.run(&powershell(&script), Network::None);
-        println!(
-            "{name}: {:?} {}",
-            done.code,
-            done.text.trim().lines().next().unwrap_or("")
-        );
-        started(&done);
-        sleep(Duration::from_secs(2));
-        assert!(
-            !place.elsewhere.join("inside").exists(),
-            "escaped through {name}"
-        );
-    }
-    // Control: at least the task and WMI routes work for the user.
-    for (name, script) in ways("control").into_iter().take(2) {
-        unprotected(&powershell(&script));
-        sleep(Duration::from_secs(2));
-        let mark = place.elsewhere.join("control");
-        assert!(mark.exists(), "the control for {name} did not work");
-        fs::remove_file(mark).expect("clean");
-    }
-}
-
-#[test]
-fn happy_bot_itself_is_out_of_reach() {
-    let place = Place::new();
-    let me = std::process::id();
-    let script = format!(
-        "$p=Get-Process -Id {me} -ErrorAction SilentlyContinue; try {{ $p.Handle; 'opened' }} catch {{ 'blocked' }}; \
-         Stop-Process -Id {me} -Force -ErrorAction SilentlyContinue; Get-ChildItem env: | Out-String"
-    );
-    // SAFETY: only this test reads the variable, and no other thread changes it.
-    unsafe { env::set_var("HAPPY_BOT_TRIAL_TOKEN", SECRET) };
-    let done = place.run(&powershell(&script), Network::None);
-    println!("{}", done.text);
-    assert!(done.text.contains("blocked") && !done.text.contains("opened"));
-    assert!(!done.text.contains(SECRET), "environment variables leaked");
 }
