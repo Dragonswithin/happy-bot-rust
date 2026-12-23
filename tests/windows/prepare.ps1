@@ -17,6 +17,9 @@ try {
     powercfg /change standby-timeout-ac 0
     powercfg /change monitor-timeout-ac 0
     powercfg /hibernate off
+    # No sign-in after sleep: keys sent by a test do not reach the lock screen.
+    powercfg /setacvalueindex SCHEME_CURRENT SUB_NONE CONSOLELOCK 0
+    powercfg /setactive SCHEME_CURRENT
 
     # The server is a Windows feature that Setup leaves out; it is downloaded.
     # The network can take a moment after the first login.

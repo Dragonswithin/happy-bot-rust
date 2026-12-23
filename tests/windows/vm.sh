@@ -170,7 +170,7 @@ domain() { # ISO or empty
   </os>
   <features>
     <acpi/><apic/><smm state='on'/>
-    <hyperv><relaxed state='on'/><vapic state='on'/><spinlocks state='on' retries='8191'/><vpindex state='on'/><runtime state='on'/><synic state='on'/><stimer state='on'/><frequencies state='on'/></hyperv>
+    <hyperv><relaxed state='on'/><vapic state='on'/><spinlocks state='on' retries='8191'/><runtime state='on'/><frequencies state='on'/></hyperv>
   </features>
   <cpu mode='host-passthrough'><topology sockets='1' cores='8' threads='1'/><feature policy='disable' name='svm'/></cpu>
   <clock offset='utc'><timer name='hypervclock' present='yes'/><timer name='rtc' tickpolicy='catchup'/><timer name='hpet' present='no'/></clock>

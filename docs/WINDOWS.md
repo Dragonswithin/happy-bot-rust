@@ -148,14 +148,15 @@ shared the same way (`controls.rs`), and sound, players and displays have their 
 - **Moving windows.** Windows adds an invisible border around each window. Positions are those of the visible edge, so two
   halves meet without a gap. A program that hangs is not waited for. The answer says where the window really is, since
   a program may limit its size. Windows protects the windows of programs that run as administrator.
-- **Displays.** Only a mode that the display offers is used, and it can be undone.
+- **Displays.** Only a mode that the display offers is used, and it can be undone. A display that is turned off stays in the
+  list, so it can be turned on again. The last one stays on.
+- **Wi-Fi and Bluetooth** are switched as in Windows' settings. A computer without them is told so.
 - **Volume** goes from 0 to 100 %, because Windows does not amplify.
 
 Not offered, because Windows has no documented way: choosing the default sound device, the scale of a display, the night
 light, and moving a window to another virtual desktop. Only windows of the current one are listed. Fullscreen is up
-to each program. Not written yet: turning a display off, the brightness, Wi-Fi and Bluetooth switches, the light or dark
-appearance, and reading what another program's window shows. The first two need hardware that neither GitHub's machines nor
-the test machine have.
+to each program. Not written yet: the brightness, the light or dark appearance, and reading what another program's window
+shows. The brightness needs a display that neither GitHub's machines nor the test machine have.
 
 `crates/daemon/tests/session/desktop.rs` moves real windows through the daemon and measures them without it. Set
 `HAPPY_BOT_SOUND_REQUIRED` where a sound device must exist. Without one the check prints "NOT CHECKED". Sleep, sign out,
@@ -288,13 +289,18 @@ builds and as a standard user. The native GitHub jobs repeat the checks for ever
 6. [x] Search and open.
 7. [x] Chat and everyday tools, against a model in the test.
 8. [x] Protected [commands](#commands) and [tool programs](#tool-programs), conversions, developer tools and the control of
-   windows, displays and sound. Tried by hand: lock, sign out, restart and shut down.
+   windows, displays and sound. Tried by hand: lock, sleep and waking, sign out, restart and shut down.
 9. [x] Installer: per user, without administrator rights, with update, rollback and removal.
+
+Tried by hand with a real model, `qwen3.5:4b` in Ollama on the test machine's processor: the setup wizard, a question about
+an indexed document, changing the resolution, turning a display off and on, and sleep. Ollama gives a model
+4,096 tokens there, too few for a chat with tools. The wizard says so and names the setting. The first answer takes about
+two minutes without a graphics card, and the next ones about half a minute.
 
 Still open:
 
-- Real hardware. The test machine cannot sleep and has one resolution, no battery and no Bluetooth.
-- A conversation with a real model. The test machine reaches models on the internet, but none on its own computer.
+- Real hardware. The test machine has no battery, Wi-Fi or Bluetooth, so nobody has seen those two being switched.
+- Calendar, mail and Home Assistant with a real server.
 - A complete `vm.sh create` with the present `prepare.ps1`. Its last changes were made in the running machine as well.
 - A person who uses it for a while.
 
@@ -312,6 +318,9 @@ and up to 100 GB of disk space, or 200 GB on a filesystem without reflinks.
 2. Run `tests/windows/vm.sh create ISO SHA256` with the checksum Microsoft publishes, and add `pro` for the ISO of the
    download page. Windows installs without questions.
 3. `vm.sh start`, `update` and `programs` install Windows' updates and the Git, Python and Node that the checks use.
+   `graphics ISO` installs the graphics driver from the
+   [virtio-win ISO](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/), without which the
+   machine has one display with one resolution and cannot sleep.
    `stop` and `keep` then make that state the clean copy, to which `reset` returns.
 4. `vm.sh ssh tester COMMAND`, `copy` and `screenshot` drive it. A login over SSH has no screen and no sound, so
    `vm.sh desktop COMMAND` runs a command on the visible desktop. The script's header lists the rest.
@@ -319,6 +328,9 @@ and up to 100 GB of disk space, or 200 GB on a filesystem without reflinks.
    of a part, such as `protection`, to run only that. Nobody else may use the machine meanwhile.
 6. `tests/windows/package.sh SETUP PICTURES` returns to the clean copy and uses a finished Setup there with `app.py` and
    `setup.py`. The job `windows-setup` on GitHub keeps its Setup for a week as `windows-setup-test-build`.
+
+`virsh -c qemu:///session dompmwakeup happy-bot-win11` wakes the machine from sleep. It has fewer of Hyper-V's timers than
+usual, because Windows never came back from sleep with them.
 
 Tests run as `tester`, a standard user. `setup` is an administrator for maintenance only. The
 machine starts only on request, holds no real account or data, and accepts connections only from
