@@ -1,4 +1,4 @@
-//! What a command of the assistant may do on Windows.
+//! What a command of the assistant and a tool program may do on Windows.
 //!
 //! Linux decides the same in `tools/sandbox.rs`. `platform::protection` asks
 //! Windows to enforce it, and a command that Windows cannot protect does not
@@ -6,7 +6,8 @@
 //! folders (`storage_root` and the programs), reaches no service of this
 //! computer and no window of the user, and changes the working folder and a
 //! temporary folder of its own. `Access::Look` takes the network and the working
-//! folder away as well.
+//! folder away as well. A tool program (`search::stdio`) starts in the home
+//! folder and changes only its temporary folder.
 //!
 //! A private file with another hard link makes commands unavailable, because
 //! the other name could expose it.
@@ -23,10 +24,12 @@ pub(super) enum Access {
     Look,
     /// Work in its folder; the internet unless Local Only is on.
     Work { local_only: bool },
+    /// Read files and change nothing; the internet unless Local Only is on.
+    Tool { local_only: bool },
 }
 /// The `TEMP` of one command, deleted when this goes away. Windows needs a
 /// moment to close the files of a program that was stopped.
-pub(super) struct Temporary(Option<TempDir>);
+pub(in crate::session) struct Temporary(Option<TempDir>);
 impl Drop for Temporary {
     fn drop(&mut self) {
         let Some(folder) = self.0.take().map(TempDir::keep) else {
@@ -44,7 +47,7 @@ impl Drop for Temporary {
 }
 
 /// Whether this Windows can protect a command.
-pub(super) fn offered() -> bool {
+pub(in crate::session) fn offered() -> bool {
     protection::offered()
 }
 fn linked(entry: &Path, budget: &mut usize) -> bool {
@@ -75,6 +78,39 @@ pub(super) fn shell(
     access: Access,
 ) -> Result<(Command, Temporary)> {
     paths::checked(directory, false)?;
+    protected(
+        protection::Program::Script(script.into()),
+        directory,
+        access,
+        BTreeMap::new(),
+        protection::Errors::WithOutput,
+    )
+}
+/// Prepare the tool program that people call `command`. Keep the second value
+/// until it has ended.
+pub(in crate::session) fn program(
+    command: &str,
+    arguments: &[String],
+    variables: &BTreeMap<String, String>,
+    local_only: bool,
+) -> Result<(Command, Temporary)> {
+    let program = protection::Program::named(command, arguments)
+        .map_err(|e| Fault::invalid(e.to_string()))?;
+    protected(
+        program,
+        &platform::home(),
+        Access::Tool { local_only },
+        variables.clone(),
+        protection::Errors::Apart,
+    )
+}
+fn protected(
+    program: protection::Program,
+    directory: &Path,
+    access: Access,
+    variables: BTreeMap<String, String>,
+    errors: protection::Errors,
+) -> Result<(Command, Temporary)> {
     let directory = disk::canonicalize(directory).map_err(|_| {
         Fault::invalid(format!(
             "the working directory {} does not exist",
@@ -105,18 +141,20 @@ pub(super) fn shell(
     let rules = protection::Rules {
         directory: directory.clone(),
         writable: match access {
-            Access::Look => vec![],
+            Access::Look | Access::Tool { .. } => vec![],
             Access::Work { .. } => vec![directory],
         },
         // The long name: Windows compares the text of a path.
         temporary: disk::canonicalize(temporary.path())
             .map_err(|_| Fault::failed("could not use the command's temporary folder"))?,
         hidden,
-        internet: access == Access::Work { local_only: false },
-        variables: BTreeMap::new(),
+        internet: matches!(
+            access,
+            Access::Work { local_only: false } | Access::Tool { local_only: false }
+        ),
+        variables,
     };
-    let script = protection::Program::Script(script.into());
-    let command = protection::command(&starter, script, &rules, protection::Errors::WithOutput)
+    let command = protection::command(&starter, program, &rules, errors)
         .map_err(|e| Fault::invalid(e.to_string()))?;
     Ok((command.into(), Temporary(Some(temporary))))
 }

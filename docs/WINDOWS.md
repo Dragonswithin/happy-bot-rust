@@ -148,9 +148,27 @@ What a command may do is decided in `tools/sandbox/windows.rs`:
 
 `happy_bot_platform::protection` enforces this. The daemon starts itself as the starter of a command. The starter makes
 a new desktop, starts itself once more on it, and that process hands the rules to Windows and starts PowerShell.
-The detour is needed because a program inherits the desktop of whoever starts it. The starter keeps the hidden folders
+The detour keeps the program's windows off the user's screen, because a program inherits the desktop of whoever starts
+it. PowerShell runs without its signature checks (`Bypass`): the isolation protects, and each check would wait for
+certificates from a network that is closed. The starter keeps the hidden folders
 open while the command runs: Windows denies them by path, and a folder with something open inside cannot be renamed.
 All processes are in the daemon's job, so Stop, a time limit and a crash of the daemon end everything.
+
+### Tool programs
+
+A tool server can be a program that talks over its input and output (`search/stdio.rs`). On Windows it runs in the same
+isolation as a command, in the same builds. It reads the drives without Happy Bot's own folders, changes only a temporary
+folder and reaches the internet unless Local Only is on. A service of this computer stays out of its reach, which
+differs from Linux.
+
+`protection/programs.rs` finds the program people mean, in the `PATH` it will get: a name such as `uvx`, a full
+path, or what follows `cmd /c`. A batch file never starts, because `cmd` would read the arguments as commands.
+Those that npm writes, `npx` included, only start Node with a script, so Node is started with that script directly. A
+program that downloads itself on first use must be installed first, as on Linux. Settings finds the servers that other
+apps on this computer have set up (`search/discovery.rs`).
+
+Applications that bring their own tool server (`app_servers`) are not started here. On Linux they run with the
+user's access, and nothing on Windows runs unprotected.
 
 ### App window
 
@@ -207,8 +225,8 @@ Setup is not signed yet, so Windows warns about it.
    run in the test machine is open.
 6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
 7. [ ] Chat and everyday tools. Written, and tested by the native GitHub job. The run in the test machine is open.
-8. [ ] Protected commands and tool programs. [Commands](#commands) are written and switched off. Tool programs, Git,
-   conversions and developer tools are open.
+8. [ ] Protected commands and tool programs. [Commands](#commands) and [tool programs](#tool-programs) are written and
+   switched off. Git, conversions and developer tools are open.
 9. [ ] Installer: per user, without administrator rights, with update, rollback and removal. Written, and used by the
    native GitHub job. The run in the test machine is open.
 
@@ -246,12 +264,14 @@ commands, through the same code as the daemon. All of this must hold for a stand
 - Without network access nothing is reachable: no address, no name lookup, no service on this computer.
 - Task Scheduler, WMI, the desktop shell and similar services start nothing outside the isolation.
 - Stop ends every child process, and a tool program stays open between turns.
-- The user's desktop stays out of reach: other windows, the screen, key presses and the clipboard.
+- The user's desktop stays out of reach: the content of other windows, the screen, key presses and the clipboard.
 - An unenforceable rule refuses the command.
 
 PowerShell, Git and Node need Windows' window layer to start; without it they hang. The rules therefore turn
 that layer on and keep the library's limits for clipboard, simulated input, foreign windows and system settings. On the
-user's desktop a command could still tell that a window with a certain title exists, which is why it gets its own.
+user's desktop a command can still tell that a window exists if it already knows the title. It therefore starts on
+its own, which also keeps its windows off the user's screen. **Known limit:** Windows lets every isolated program move to the
+user's desktop, so a hostile command can still ask for a title. It cannot read, copy, rename or control the window.
 
 `crates/daemon/tests/session/commands.rs` then uses commands through the running daemon.
 

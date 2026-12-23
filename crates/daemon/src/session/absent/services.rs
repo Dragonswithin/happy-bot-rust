@@ -135,7 +135,9 @@ pub(in crate::session) mod radicale {
     }
 }
 
-/// Tool programs that talk over their standard input and output.
+/// Tool programs that talk over their standard input and output, in a build
+/// without the isolation.
+#[cfg(not(feature = "commands"))]
 pub(in crate::session) mod stdio {
     use super::Value;
     use happy_bot_core::search::{Outcome, Problem, Source};

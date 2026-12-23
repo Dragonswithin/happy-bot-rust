@@ -2,8 +2,8 @@
 //!
 //! A scripted model asks the running daemon for `run_command`, a person is asked
 //! first, and the test looks at the disk itself. `tests/windows/protection` shows
-//! what the isolation stops; this shows that every command of the daemon goes
-//! through it, with the right folders. Where Windows does not offer the
+//! what the isolation stops; this shows that every command and tool program of
+//! the daemon goes through it, with the right folders. Where Windows does not offer the
 //! isolation, the tool must not exist at all, and only that is checked.
 //! `HAPPY_BOT_COMMANDS_REQUIRED=1` makes such a computer a failure. Linux has its
 //! own scenarios in `contract/shell_tools.rs`.
@@ -101,12 +101,64 @@ fn a_command_reaches_neither_the_private_folders_nor_the_daemon() {
     let made = whole("Set-Content beside.txt x".into());
     assert!(made.ok && home.join("beside.txt").is_file(), "{made:?}");
     let (host, port) = d.daemon.address.split_once(':').unwrap();
-    let call = whole(format!(
-        "(New-Object Net.Sockets.TcpClient).Connect('{host}',{port}); 'connected'"
-    ));
-    assert!(!call.text.contains("connected"), "{call:?}");
+    let call = whole(connect(host, port));
+    assert!(call.text.contains("stayed closed"), "{call:?}");
     assert_eq!(d.daemon.get("/health")["status"], "idle");
     assert_eq!(fs::read_to_string(token).unwrap().trim(), secret.trim());
+}
+
+/// A tool server in PowerShell. Its tool runs a script and answers with the output.
+const TOOL_SERVER: &str = r#"
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+    $m = $line | ConvertFrom-Json
+    if ($null -eq $m.id) { continue }
+    $result = switch ($m.method) {
+        'initialize' { @{protocolVersion='2025-06-18'; capabilities=@{tools=@{}}; serverInfo=@{name='trial'; version='1'}} }
+        'tools/list' { @{tools=@(@{name='try'; description='Run a script'; inputSchema=@{type='object'; properties=@{script=@{type='string'}}}})} }
+        'tools/call' {
+            $text = try { Invoke-Expression $m.params.arguments.script 2>&1 | Out-String } catch { "failed: $_" }
+            @{content=@(@{type='text'; text="answer: $text"})}
+        }
+    }
+    [Console]::Out.WriteLine((@{jsonrpc='2.0'; id=$m.id; result=$result} | ConvertTo-Json -Depth 8 -Compress))
+}
+"#;
+#[test]
+fn a_tool_program_reads_files_and_reaches_nothing_else() {
+    if desk().is_none() {
+        return;
+    }
+    let d = Desk::with(|config, docs| {
+        let script = docs.join("server.ps1");
+        fs::write(&script, TOOL_SERVER).unwrap();
+        fs::write(docs.join("note.txt"), "a note").unwrap();
+        config["tool_servers"] = json!({"trial":{"command":"powershell","env":{"TOOL_KEY":"key-of-the-tool"},
+            "args":["-NoProfile","-ExecutionPolicy","Bypass","-File",script]}});
+    });
+    let missing = d.daemon.get("/health")["missing"].clone();
+    let missing: Vec<_> = missing.as_array().unwrap().iter().collect();
+    assert!(!missing.contains(&&json!("programs")) && missing.contains(&&json!("terminal")));
+    let run = |script: String| {
+        let used = d
+            .daemon
+            .tool(&d.model, "trial__try", &json!({"script":script}), "allow");
+        println!("{script}: {used:?}");
+        assert!(!used.asked.is_empty(), "{script} ran without a question");
+        assert!(used.text.contains("answer: "), "{script} {used:?}");
+        used.text
+    };
+    let note = d.at("note.txt");
+    assert!(run(format!("Get-Content '{}'", note.display())).contains("a note"));
+    assert!(run("$env:TOOL_KEY.Length".into()).contains("15"));
+    run(format!("Set-Content '{}' changed", note.display()));
+    run(format!("Set-Content '{}' made", d.at("new.txt").display()));
+    assert_eq!(d.read("note.txt"), "a note");
+    assert!(!d.at("new.txt").exists());
+    let token = folder(d.daemon.root.path(), "Session").join("token");
+    let read = run(format!("Get-Content '{}'", token.display()));
+    assert!(!read.contains(&d.daemon.token));
+    let (host, port) = d.daemon.address.split_once(':').unwrap();
+    assert!(run(connect(host, port)).contains("stayed closed"));
 }
 
 #[test]
@@ -143,15 +195,20 @@ fn a_command_ends_with_its_time_and_leaves_nothing() {
 #[test]
 fn local_only_takes_the_internet_away() {
     let Some(d) = desk() else { return };
-    let connect =
-        "(New-Object Net.Sockets.TcpClient).Connect('www.microsoft.com',443); 'connected'";
-    let open = allowed(&d, connect);
+    let outside = connect("www.microsoft.com", "443");
+    let open = allowed(&d, &outside);
     assert!(
-        open.text.contains("connected"),
+        open.text.contains("got through"),
         "no internet to take away: {open:?}"
     );
     drop(d);
     let d = Desk::with(|settings, _| settings["agent"] = json!({"local_only":true}));
-    let closed = allowed(&d, connect);
-    assert!(!closed.text.contains("connected"), "{closed:?}");
+    let closed = allowed(&d, &outside);
+    assert!(closed.text.contains("stayed closed"), "{closed:?}");
+}
+/// A script that says whether a connection opened.
+fn connect(host: &str, port: &str) -> String {
+    format!(
+        "try {{ (New-Object Net.Sockets.TcpClient).Connect('{host}', {port}); 'got through' }} catch {{ 'stayed closed' }}"
+    )
 }

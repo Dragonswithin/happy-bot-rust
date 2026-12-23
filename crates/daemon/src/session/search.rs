@@ -7,10 +7,12 @@ pub(super) mod mcp;
 pub(super) mod searxng;
 pub(super) mod served;
 pub(super) mod setup;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", feature = "commands"))]
 mod stdio;
 #[cfg(windows)]
-pub(super) use super::absent::{searxng, stdio};
+pub(super) use super::absent::searxng;
+#[cfg(all(windows, not(feature = "commands")))]
+use super::absent::stdio;
 use super::{Session, bounded, redaction::secrets};
 use happy_bot_core::{
     schema::{Config, FactInput},

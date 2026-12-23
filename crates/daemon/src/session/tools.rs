@@ -65,7 +65,7 @@ pub(super) mod reversal;
 pub(super) mod sandbox;
 #[cfg(all(windows, feature = "commands"))]
 #[path = "tools/sandbox/windows.rs"]
-mod sandbox;
+pub(super) mod sandbox;
 #[cfg(any(windows, test))]
 mod scan;
 #[cfg(target_os = "linux")]

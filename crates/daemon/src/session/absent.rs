@@ -15,9 +15,9 @@ use serde_json::Value;
 pub(super) use services::*;
 
 /// What the app leaves out, by id: setup steps (FirstRunSetup.qml), start tiles
-/// (AssistantWelcome.qml) and groups of tools (SetupBehavior.qml). The last four
-/// are parts of pages: tool programs and plugins, text in PDF files and pictures,
-/// and servers that Happy Bot runs itself. `/health` reports `missing`.
+/// (AssistantWelcome.qml) and groups of tools (SetupBehavior.qml). The last six
+/// are parts of pages: the terminal, tool programs, plugins, text in PDF files and
+/// pictures, and servers that Happy Bot runs itself. `/health` reports `missing`.
 const MISSING: &[&str] = &[
     "storage",
     "voice",
@@ -36,7 +36,9 @@ const MISSING: &[&str] = &[
     "notifications",
     "browser",
     "shell",
+    "terminal",
     "programs",
+    "plugins",
     "scans",
     "own_home",
     "own_calendar",
@@ -44,11 +46,12 @@ const MISSING: &[&str] = &[
 
 /// `MISSING` without what this build and this Windows do offer.
 pub(super) fn missing() -> Vec<&'static str> {
+    // Both need the isolation that `commands_offered` asks for.
     let commands = super::tools::commands_offered();
     MISSING
         .iter()
         .copied()
-        .filter(|id| !(commands && *id == "shell"))
+        .filter(|id| !(commands && matches!(*id, "shell" | "programs")))
         .collect()
 }
 
