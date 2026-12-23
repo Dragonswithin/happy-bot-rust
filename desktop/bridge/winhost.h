@@ -27,6 +27,6 @@ QIcon onTaskbar(const QIcon &icon);
 class ShellIcons final : public QQuickImageProvider {
 public:
     ShellIcons() : QQuickImageProvider(Image, ForceAsynchronousImageLoading) {}
-    QImage requestImage(const QString &address, QSize *size, const QSize &wanted) override;
+    QImage requestImage(const QString &escaped, QSize *size, const QSize &wanted) override;
 };
 }

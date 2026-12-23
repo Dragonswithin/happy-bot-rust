@@ -272,6 +272,7 @@ class App:
         self.client = folder / "bin" / "happy-bot.exe"
         self.session = STORAGE / "Session"
         self.process = None
+        self.log = Path(tempfile.gettempdir(), f"happy-bot-check-{os.getpid()}.txt")
         settings = STORAGE / "Settings"
         settings.mkdir(parents=True)
         (settings / "config.json").write_text(json.dumps({
@@ -280,7 +281,10 @@ class App:
         }), encoding="utf-8")
 
     def start(self, **extra):
-        self.process = subprocess.Popen([self.ui, "start"], env={**os.environ, **extra})
+        # What Qt says about the app's pages, which has no other place without a console.
+        with open(self.log, "ab") as log:
+            self.process = subprocess.Popen([self.ui, "start"], stderr=log,
+                                            env={**os.environ, "QT_FORCE_STDERR_LOGGING": "1", **extra})
         return until(lambda: shown(BUTTON), 40)
 
     def open(self, view):
@@ -291,6 +295,8 @@ class App:
             self.process.kill()
             self.process.wait(10)
             self.process = None
+        with contextlib.suppress(OSError):
+            self.log.unlink(missing_ok=True)
 
     def command(self, *words):
         return subprocess.run([self.client, *words], timeout=60, capture_output=True, text=True)
@@ -419,6 +425,9 @@ def finding(app, check):
         document, second = Path(folder, f"{word} notes.txt"), Path(folder, "Second.txt")
         document.write_text("A test file of Happy Bot.", encoding="utf-8")
         second.write_text(f"It mentions {word}x.", encoding="utf-8")
+        concealed = Path(folder, f"{word} hidden.txt")
+        concealed.write_text("Windows' own lists leave it out.", encoding="utf-8")
+        kernel32.SetFileAttributesW(str(concealed), 2)
         choices = app.ask("POST", "/search/choices", {"role": "file_search"}).get("choices", [])
         offered = [choice["id"] for choice in choices]
         check("a search through the folders is offered", "builtin:folders" in offered, offered)
@@ -426,10 +435,12 @@ def finding(app, check):
         check("and can be chosen", used.get("ok") is True, used)
         enter(word, lambda: files(word))
         opened(check, "Enter opens the found document in front", lambda w: word in w.title)
+        check("a hidden file is not offered", str(concealed) not in files(word), files(word))
         if "builtin:windows" in offered:
             used = app.ask("POST", "/search/use", {"role": "file_search", "choice": "builtin:windows"})
             check("Windows Search can be chosen", used.get("ok") is True, used)
             check("it finds a new document by its name", until(lambda: files(word)[:1] == [str(document)], 90), files(word))
+            check("but no hidden one", str(concealed) not in files(word), files(word))
             check("and another by a word in it", until(lambda: str(second) in files(f"{word}x"), 60), files(f"{word}x"))
         else:
             print("SKIP Windows Search does not run here", flush=True)
@@ -466,6 +477,9 @@ def finding(app, check):
     write(word[:2])
     time.sleep(3)
     picture(check.pictures, "programs")
+    missing = [line for line in app.log.read_text(encoding="utf-8", errors="replace").splitlines()
+               if "Failed to get image" in line]
+    check("programs show their own icons", not missing, missing[:3])
     closes()
     enter("bluetooth", lambda: quick("bluetooth"))
     opened(check, "a settings page opens in front", lambda w: w.kind == "ApplicationFrameWindow")

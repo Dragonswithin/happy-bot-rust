@@ -8,6 +8,7 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QUrl>
 #include <QWinEventNotifier>
 #include <objbase.h>
 #include <shobjidl.h>
@@ -67,7 +68,9 @@ QIcon onTaskbar(const QIcon &icon) {
     return painted;
 }
 
-QImage ShellIcons::requestImage(const QString &address, QSize *size, const QSize &wanted) {
+QImage ShellIcons::requestImage(const QString &escaped, QSize *size, const QSize &wanted) {
+    // Qt leaves the backslashes and braces as the page had to write them, such as %5C.
+    const auto address = QUrl::fromPercentEncoding(escaped.toUtf8());
     QImage image;
     const int side = qBound(16, qMax(wanted.width(), wanted.height()), 256);
     if (address.startsWith(QStringLiteral("shell:AppsFolder\\"))) {

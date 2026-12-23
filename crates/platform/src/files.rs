@@ -22,6 +22,7 @@ use happy_bot_core::{
 };
 use std::{
     collections::{HashSet, VecDeque},
+    fs::DirEntry,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -161,6 +162,11 @@ fn visible(path: &Path, base: &Path) -> bool {
     })
 }
 
+/// Windows has the attributes of an entry from listing its folder.
+fn concealed(entry: &DirEntry) -> bool {
+    entry.metadata().is_ok_and(|entry| disk::concealed(&entry))
+}
+
 fn rank(mut paths: Vec<PathBuf>, text: &str) -> Vec<Candidate> {
     let phrase = caseless::default_case_fold_str(
         &text
@@ -204,7 +210,12 @@ pub fn read(backend: Backend, text: &str, limit: usize) -> Outcome<Vec<Candidate
     }
     let bases = bases();
     let mut paths = system_index(text, limit * 4)?;
-    paths.retain(|path| bases.iter().any(|base| visible(path, base)));
+    // One that is gone stays for now. `hits` leaves it out.
+    let concealed = |path: &PathBuf| {
+        path.symlink_metadata()
+            .is_ok_and(|entry| disk::concealed(&entry))
+    };
+    paths.retain(|path| bases.iter().any(|base| visible(path, base)) && !concealed(path));
     Ok(rank(paths, text))
 }
 
@@ -238,7 +249,7 @@ fn folders(text: &str, limit: usize) -> Vec<Candidate> {
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
-            if kind.is_symlink() {
+            if kind.is_symlink() || (cfg!(windows) && concealed(&entry)) {
                 continue;
             }
             if kind.is_dir() {

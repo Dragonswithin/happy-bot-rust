@@ -1,7 +1,7 @@
 // Kirigami's icon item for Qt controls: `source` is a name of the icon theme, a
 // local file or, on Windows, the address of an application, whose own icon the
 // host draws (`ShellIcons` in desktop/bridge/winhost.h). `fallback` is a name for
-// when there is none. An icon of one color takes `color`, or the text color
+// when there is none; an application has the general one for programs without it. An icon of one color takes `color`, or the text color
 // without one. A colored icon keeps its own colors (Bridge.Icons).
 import QtQuick
 import QtQuick.Controls.impl as Impl
@@ -36,7 +36,7 @@ Item {
         anchors.fill: parent
         // It would keep showing its picture after `name` is cleared.
         visible: themed.status !== Image.Ready
-        name: visible ? icon.fallback : ""
+        name: visible ? icon.fallback || (icon.path.startsWith("image://shell/") ? "application-x-executable" : "") : ""
         sourceSize: Qt.size(width, height)
         color: Bridge.Icons.plain(name, width) ? icon.ink : "transparent"
     }
