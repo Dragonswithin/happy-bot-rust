@@ -19,7 +19,10 @@ macro_rules! file_tools {
         }
     )*};
 }
-file_tools! { conversions git }
+file_tools! { conversions }
+// It comes together with the protection, like the commands below.
+#[cfg(not(feature = "commands"))]
+file_tools! { git }
 
 /// Tools that act on the desktop or ask it something.
 macro_rules! desktop_tools {

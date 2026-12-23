@@ -30,7 +30,7 @@ mod developer;
 mod differences;
 mod files;
 pub(super) mod gate;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", feature = "commands"))]
 mod git;
 #[cfg(target_os = "linux")]
 mod gui;
@@ -223,7 +223,9 @@ pub(super) fn registry(
             {
                 continue;
             }
-            n if shell::NAMES.contains(&n) && !commands_offered() => continue,
+            n if (shell::NAMES.contains(&n) || git::NAMES.contains(&n)) && !commands_offered() => {
+                continue;
+            }
             n if basics::NAMES.contains(&n) || gate::owns(n) => (),
             n if apps::NAMES.contains(&n)
                 || defaults::NAMES.contains(&n)

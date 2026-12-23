@@ -162,6 +162,48 @@ fn a_tool_program_reads_files_and_reaches_nothing_else() {
 }
 
 #[test]
+fn a_repository_is_read_without_running_its_programs() {
+    let Some(d) = desk() else { return };
+    let git = |arguments: &[&str]| {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&d.docs)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(arguments)
+            .output()
+            .expect("Git for Windows");
+        assert!(done.status.success(), "{arguments:?} {done:?}");
+    };
+    fs::write(d.at("notes.txt"), "one\n").unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "First note"]);
+    fs::write(d.at("notes.txt"), "one\ntwo\n").unwrap();
+    // What a repository from somebody else could bring along.
+    git(&["config", "filter.own.clean", "echo ran > owned.txt; cat"]);
+    fs::write(d.at(".git/info/attributes"), "*.txt filter=own\n").unwrap();
+    let args = json!({"repository":d.docs});
+    let summary = d.quiet("git_summary", args.clone());
+    assert!(
+        [
+            "Branch: main",
+            "Unstaged: 1",
+            "modified notes.txt",
+            "First note"
+        ]
+        .iter()
+        .all(|part| summary.contains(part)),
+        "{summary}"
+    );
+    let changes = d.quiet("git_diff", args.clone());
+    assert!(changes.contains("+two"), "{changes}");
+    assert!(!d.at("owned.txt").exists());
+    // Control: outside the isolation the repository's program does run.
+    git(&["status"]);
+    assert!(d.at("owned.txt").exists(), "this proves nothing");
+}
+
+#[test]
 fn a_command_ends_with_its_time_and_leaves_nothing() {
     let Some(d) = desk() else { return };
     let script = "$env:TEMP; Set-Content \"$env:TEMP\\left.txt\" x; Start-Process powershell '-NoProfile -Command while(1){Add-Content beat.txt x; Start-Sleep -Milliseconds 300}' -WindowStyle Hidden; Start-Sleep 90";

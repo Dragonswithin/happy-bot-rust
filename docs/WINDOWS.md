@@ -154,6 +154,9 @@ certificates from a network that is closed. The starter keeps the hidden folders
 open while the command runs: Windows denies them by path, and a folder with something open inside cannot be renamed.
 All processes are in the daemon's job, so Stop, a time limit and a crash of the daemon end everything.
 
+`git_summary` and `git_diff` run Git for Windows in the same isolation, without network and without a folder it could
+change: a repository from somebody else can name programs that Git would start.
+
 ### Tool programs
 
 A tool server can be a program that talks over its input and output (`search/stdio.rs`). On Windows it runs in the same
@@ -226,7 +229,8 @@ Setup is not signed yet, so Windows warns about it.
 6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
 7. [ ] Chat and everyday tools. Written, and tested by the native GitHub job. The run in the test machine is open.
 8. [ ] Protected commands and tool programs. [Commands](#commands) and [tool programs](#tool-programs) are written and
-   switched off. Git, conversions and developer tools are open.
+   switched off, and so is reading a Git repository. A start is too slow on GitHub's machine, which is being
+   measured. Conversions and developer tools are open.
 9. [ ] Installer: per user, without administrator rights, with update, rollback and removal. Written, and used by the
    native GitHub job. The run in the test machine is open.
 

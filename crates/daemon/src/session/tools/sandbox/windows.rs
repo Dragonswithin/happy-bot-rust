@@ -7,7 +7,8 @@
 //! computer and no window of the user, and changes the working folder and a
 //! temporary folder of its own. `Access::Look` takes the network and the working
 //! folder away as well. A tool program (`search::stdio`) starts in the home
-//! folder and changes only its temporary folder.
+//! folder and changes only its temporary folder. `git` looks at a repository
+//! with `Access::Look`, because a repository can name programs of its own.
 //!
 //! A private file with another hard link makes commands unavailable, because
 //! the other name could expose it.
@@ -84,6 +85,21 @@ pub(super) fn shell(
         access,
         BTreeMap::new(),
         protection::Errors::WithOutput,
+    )
+}
+/// Prepare Git to look at the repository in `directory`, with its error output
+/// apart. Keep the second value until it has ended.
+pub(super) fn git(arguments: &[&str], directory: &Path) -> Result<(Command, Temporary)> {
+    paths::checked(directory, false)?;
+    let arguments: Vec<_> = arguments.iter().map(|a| a.to_string()).collect();
+    let program = protection::Program::named("git", &arguments)
+        .map_err(|_| Fault::new("unavailable", "Git for Windows is not installed."))?;
+    protected(
+        program,
+        directory,
+        Access::Look,
+        BTreeMap::new(),
+        protection::Errors::Apart,
     )
 }
 /// Prepare the tool program that people call `command`. Keep the second value
