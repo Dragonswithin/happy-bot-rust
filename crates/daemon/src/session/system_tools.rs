@@ -32,7 +32,7 @@ mod displays;
 mod drives;
 mod input;
 pub(super) mod kde;
-mod media;
+pub(super) mod media;
 mod network;
 mod printers;
 mod schemas;

@@ -14,6 +14,15 @@ use serde_json::{Value, json};
 use std::{sync::Mutex, time::Duration};
 use tokio::sync::watch;
 
+/// The states of the computer that the mascot shows.
+pub(super) const MOODS: [&str; 6] = [
+    "hot",
+    "busy",
+    "low_memory",
+    "downloading",
+    "uploading",
+    "recording",
+];
 const KINDS: [&str; 4] = ["battery", "disk", "restart", "updates"];
 pub(super) fn enabled(ui: &Ui) -> [bool; 4] {
     [
@@ -82,6 +91,10 @@ impl Activity {
                 .into();
             true
         });
+    }
+    /// The current cues, without waiting for a change.
+    pub fn now(&self) -> Value {
+        self.state.borrow().clone()
     }
     async fn wait(&self, seen: &str) -> Result {
         let mut rx = self.state.subscribe();

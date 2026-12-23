@@ -110,6 +110,20 @@ pub(super) fn recent(limit: usize) -> Result<Vec<Value>> {
         })
         .collect())
 }
+/// Whether undoing a change takes something away that was made or written.
+pub(super) fn removes(entry: &Value) -> bool {
+    matches!(
+        entry["kind"].as_str(),
+        Some(
+            "file_created"
+                | "file_replaced"
+                | "copied"
+                | "file_appended"
+                | "widget_added"
+                | "output_created"
+        )
+    )
+}
 /// The id of the newest change, or nothing before the first.
 pub(super) fn newest() -> String {
     let Ok(_guard) = LOCK.lock() else {

@@ -38,7 +38,8 @@ use serde_json::{Value, json};
 pub(super) const NAMES: &[&str] = &["list_routines", "save_routine", "delete_routine"];
 const BRIEFING_NAME: &str = "Morning briefing";
 const BRIEFING_REQUEST: &str = "Give me my morning briefing: today's weather in {place}, what is on my calendar today, my reminders and to-dos due today, whether software updates are waiting, and the notifications from the last 12 hours. Keep it short, and skip any part you cannot check.";
-fn describe(name: &str, r: &Routine) -> String {
+/// When a routine runs by itself, in words.
+pub(super) fn timing(r: &Routine) -> String {
     let mut when = vec![];
     if !r.schedule.is_empty() {
         when.push(format!("on schedule '{}'", r.schedule));
@@ -74,11 +75,18 @@ fn describe(name: &str, r: &Routine) -> String {
     if r.at_login {
         when.push("at login".into());
     }
-    let timing = if when.is_empty() {
+    if when.is_empty() {
         "only when asked".into()
     } else {
         when.join(" and ")
-    };
+    }
+}
+/// Whether the morning briefing is one of the routines.
+pub(super) fn is_briefing(c: &Config) -> bool {
+    c.routines.keys().any(|n| n.starts_with(BRIEFING_NAME))
+}
+fn describe(name: &str, r: &Routine) -> String {
+    let timing = timing(r);
     let paused = if r.enabled { "" } else { ", paused" };
     format!("{name} ({timing}{paused}): {}", r.request)
 }

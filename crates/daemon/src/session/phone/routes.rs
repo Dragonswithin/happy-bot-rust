@@ -13,7 +13,7 @@ use super::{
         api::{Fault, Result},
         engine, platform, search, speech,
     },
-    LINK_VERSION, Peer, Who, chat, computer_name, direct, everyday, fetch, outbox,
+    LINK_VERSION, Peer, Who, chat, computer, computer_name, direct, everyday, fetch, outbox,
     pairing::Stage,
     pictures, push, saves, store, uploads,
 };
@@ -34,6 +34,15 @@ pub(super) struct Call {
     pub body: Value,
 }
 impl Call {
+    /// A call that another one leads to.
+    pub fn post(body: Value) -> Self {
+        Self {
+            method: Method::POST,
+            path: String::new(),
+            query: BTreeMap::new(),
+            body,
+        }
+    }
     /// The request, and its body when that is not JSON and still to be read.
     async fn read(request: Request<Body>) -> Result<(Self, Option<Body>)> {
         let (parts, body) = request.into_parts();
@@ -410,7 +419,7 @@ async fn kept(
             let (bytes, kind) = pictures::read(&phone, reference, small).await?;
             return Ok(bytes_reply(bytes, kind));
         }
-        _ => return Err(unknown()),
+        (method, parts) => computer::answer(&session, &phone, method, parts, call).await?,
     };
     Ok(json_reply(value))
 }
@@ -424,7 +433,7 @@ fn bytes_reply(bytes: Vec<u8>, kind: &str) -> Response<Body> {
 }
 
 fn link() -> Value {
-    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct","lists","quick","away"]})
+    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct","lists","quick","away","files","computer"]})
 }
 
 /// The status of a paired phone, with its ways to come back from outside the home network.

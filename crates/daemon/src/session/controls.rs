@@ -3,7 +3,7 @@
 //! reverses its own kinds, asks `tools::reversal` first for files and hands
 //! device and settings kinds to `system_tools::reverse`; `danger` also applies
 //! that owner's rules. A paired phone comes through `for_phone`, which refuses
-//! everything that is `danger`.
+//! everything that is `danger`, or with a signature through `confirmed_for_phone`.
 mod change;
 mod commands;
 mod state;
@@ -276,6 +276,15 @@ pub(super) async fn for_phone(
     if danger(name, &args) {
         return Err(Fault::denied("Do this at the computer."));
     }
+    direct(s, name, args, "the phone", client).await
+}
+/// A tool that may be `danger`. The caller has the person's signature for it.
+pub(super) async fn confirmed_for_phone(
+    s: &Session,
+    client: &Client,
+    name: &str,
+    args: Value,
+) -> Result<String> {
     direct(s, name, args, "the phone", client).await
 }
 /// What a typed command would do, when it is one that a phone may run.

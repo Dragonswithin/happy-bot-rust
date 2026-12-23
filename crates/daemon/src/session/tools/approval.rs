@@ -12,7 +12,7 @@ use crate::session::undo;
 /// this key: calls are validated before it is added.
 pub(super) const WEB_APPROVED: &str = "\u{0}web_typing_approved";
 
-fn summary(name: &str, args: &Value) -> String {
+pub(in crate::session) fn summary(name: &str, args: &Value) -> String {
     let verb = match name {
         "remember" => "Remember".into(),
         "forget" => "Forget facts about".into(),
@@ -132,19 +132,7 @@ pub(in crate::session) async fn dispatch(
             risk
         } else if super::super::controls::danger(name, args)
             || escalated(config, name, args).await
-            || entry.as_ref().is_some_and(|e| {
-                matches!(
-                    e["kind"].as_str(),
-                    Some(
-                        "file_created"
-                            | "file_replaced"
-                            | "copied"
-                            | "file_appended"
-                            | "widget_added"
-                            | "output_created"
-                    )
-                )
-            })
+            || entry.as_ref().is_some_and(undo::removes)
         {
             "danger"
         } else {

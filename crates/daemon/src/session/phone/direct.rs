@@ -10,7 +10,8 @@ use super::{
     super::{
         Session, actions, api,
         api::{Fault, Result},
-        history, permissions, rewrite, speech, tasks,
+        controls, history, home, permissions, pim, rewrite, routines, speech, system_tools, tasks,
+        tools,
     },
     chat, ledger,
     routes::Call,
@@ -52,6 +53,43 @@ pub(super) fn noted(phone: &Phone, tool: &str, arguments: &Value) -> Result<()> 
         &chat::client(phone),
         None,
     )
+}
+/// Runs one tool for a phone as a button would, without a model. The tool settings of
+/// the computer count, and the history has the result. The caller has checked the
+/// permission, and for `danger` the signature.
+pub(super) async fn by_tool(
+    session: &Session,
+    phone: &Phone,
+    name: &str,
+    args: &Value,
+    risk: &str,
+) -> Result<String> {
+    let settings = session.settings();
+    let config = &settings.value;
+    if !tools::enabled(config, name) {
+        return Err(Fault::denied(
+            "The tools for this are switched off in Happy Bot's settings.",
+        ));
+    }
+    let result = match name {
+        "seek_media" => system_tools::media::run(name, args).await,
+        "home_control" => home::run(config, name, args).await,
+        "add_event" | "change_event" | "delete_event" => pim::run(config, name, args).await,
+        "save_routine" | "delete_routine" => routines::run(session, name, args),
+        _ => controls::run(session, name, args).await,
+    };
+    permissions::audit_for(
+        &json!({"name":name,"arguments":args}),
+        risk,
+        if result.is_ok() {
+            "ran from the phone"
+        } else {
+            "failed from the phone"
+        },
+        &chat::client(phone),
+        None,
+    )?;
+    result
 }
 /// `POST /v1/notes` and `POST /v1/tasks`: one line in the person's own list.
 pub(super) async fn add(

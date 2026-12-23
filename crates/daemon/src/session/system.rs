@@ -91,9 +91,13 @@ pub(super) async fn route(s: Arc<Session>, r: Input) -> Result {
             .await
         }
         "/system/smart-access" => drives::change(&s, &r).await,
-        "/system/stop" => api::blocking(move || programs::stop(&r)).await,
+        "/system/stop" => api::blocking(move || stop(&r, &super::turns::Client::Computer)).await,
         _ => Err(Fault::invalid("Unknown system request.")),
     }
+}
+/// Asks a program from the list to quit, for the computer or a phone.
+pub(super) fn stop(r: &Input, client: &super::turns::Client) -> Result {
+    programs::stop(r, client)
 }
 pub(super) async fn notify(title: &str, message: &str, urgency: &str) -> bool {
     let Ok(mut cmd) = process::command("notify-send") else {

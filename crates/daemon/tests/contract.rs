@@ -1242,6 +1242,8 @@ mod office;
 mod phone_access;
 #[path = "contract/phone_chat.rs"]
 mod phone_chat;
+#[path = "contract/phone_computer.rs"]
+mod phone_computer;
 #[path = "contract/phone_everyday.rs"]
 mod phone_everyday;
 #[path = "contract/phone_fetch.rs"]
