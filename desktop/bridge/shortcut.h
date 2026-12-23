@@ -4,10 +4,15 @@
 // program come to the front. So the app owns the shortcut and not the daemon.
 // One combination belongs to one program at a time; `problem` says when
 // another one has it. The registration ends with this object.
+//
+// While Start, Search or another panel of the taskbar is open, Windows lets no
+// program come to the front. `activated` therefore waits until such a panel has
+// closed, for which this object presses Escape as a person would.
 #pragma once
 #include <QAbstractNativeEventFilter>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 class GlobalShortcut : public QObject, public QAbstractNativeEventFilter {
     Q_OBJECT
@@ -18,8 +23,11 @@ class GlobalShortcut : public QObject, public QAbstractNativeEventFilter {
     QString keys;
     QString reason;
     int id = 0;
+    QTimer closing;  // runs while a panel is asked to close
+    int looks = 0;   // how often it was looked at since
 
     void release();
+    void lookAgain();
 public:
     explicit GlobalShortcut(QObject *parent = nullptr);
     ~GlobalShortcut() override;

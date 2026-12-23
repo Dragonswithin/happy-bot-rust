@@ -237,7 +237,8 @@ The app is the portable Qt Quick build that Linux desktops without Plasma use. `
 adds the parts from `desktop/windows`, and `desktop/bridge` holds the little native code:
 
 - `SearchBar.qml` is the panel's field in a window above the taskbar. Ctrl+Alt+Space opens and closes it. Settings
-  changes the shortcut, and says so when another program has it already.
+  changes the shortcut, and says so when another program has it already. While Start, Search or quick settings are open,
+  Windows gives the keyboard to no other program, so the shortcut closes them first, with Escape.
 - `PositionedWindow.qml` places the floating button, which works as on Plasma. The tray icon has the same menu.
 - Windows has no icon theme, so `icons.py` packs the Breeze icons the app uses. The app paints icons of one color like
   the text around them. The tray icon follows the taskbar's own light or dark setting.

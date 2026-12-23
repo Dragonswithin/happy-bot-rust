@@ -1,9 +1,11 @@
 // See shortcut.h.
 #include "shortcut.h"
 #include <QCoreApplication>
+#include <QDir>
 #include <QKeySequence>
 #include <QStringList>
 #include <windows.h>
+#include <vector>
 
 namespace {
 struct Keys {
@@ -54,10 +56,51 @@ QString taken(const QString &sequence) {
 // Numbers for this process only. Windows reserves those from 0xC000 for libraries.
 int nextId = 1;
 QStringList held;  // the working shortcuts of this process
+
+constexpr int lookEvery = 15;    // milliseconds
+constexpr int pressEvery = 20;   // looks; a panel needs about 200 ms to close
+constexpr int looksInAll = 40;
+
+// Whether Start, Search, quick settings or the notifications have the keyboard.
+bool panelInFront() {
+    DWORD process = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &process);
+    const HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    if (!handle) return false;
+    wchar_t path[MAX_PATH];
+    DWORD length = MAX_PATH;
+    const bool known = QueryFullProcessImageNameW(handle, 0, path, &length);
+    CloseHandle(handle);
+    if (!known) return false;
+    const auto file = QDir::fromNativeSeparators(QString::fromWCharArray(path, int(length)));
+    static const QStringList panels{"SearchHost.exe", "StartMenuExperienceHost.exe", "ShellHost.exe",
+                                    "ShellExperienceHost.exe"};
+    return panels.contains(file.section('/', -1), Qt::CaseInsensitive);
+}
+
+void pressEscape() {
+    std::vector<INPUT> events;
+    const auto add = [&events](WORD key, DWORD flags) {
+        INPUT event{};
+        event.type = INPUT_KEYBOARD;
+        event.ki.wVk = key;
+        event.ki.wScan = WORD(MapVirtualKeyW(key, MAPVK_VK_TO_VSC));
+        event.ki.dwFlags = flags;
+        events.push_back(event);
+    };
+    // The shortcut's own keys are still down, and Ctrl+Escape would open Start.
+    for (const WORD key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN})
+        if (GetAsyncKeyState(key) < 0) add(key, KEYEVENTF_KEYUP);
+    add(VK_ESCAPE, 0);
+    add(VK_ESCAPE, KEYEVENTF_KEYUP);
+    SendInput(UINT(events.size()), events.data(), sizeof(INPUT));
+}
 }
 
 GlobalShortcut::GlobalShortcut(QObject *parent) : QObject(parent) {
     qApp->installNativeEventFilter(this);
+    closing.setInterval(lookEvery);
+    connect(&closing, &QTimer::timeout, this, &GlobalShortcut::lookAgain);
 }
 
 GlobalShortcut::~GlobalShortcut() {
@@ -115,6 +158,25 @@ QString GlobalShortcut::written(int key, int modifiers) const {
 bool GlobalShortcut::nativeEventFilter(const QByteArray &, void *message, qintptr *) {
     const auto *event = static_cast<MSG *>(message);
     if (!id || event->message != WM_HOTKEY || event->hwnd || int(event->wParam) != id) return false;
-    emit activated();
+    if (closing.isActive()) return true;
+    if (panelInFront()) {
+        looks = 0;
+        pressEscape();
+        closing.start();
+    } else {
+        emit activated();
+    }
     return true;
+}
+
+void GlobalShortcut::lookAgain() {
+    ++looks;
+    const bool open = panelInFront();
+    if (open && looks < looksInAll) {
+        // The first Escape may only have cleared what was typed there.
+        if (looks % pressEvery == 0) pressEscape();
+        return;
+    }
+    closing.stop();
+    emit activated();
 }

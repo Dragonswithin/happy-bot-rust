@@ -49,13 +49,14 @@ kernel32 = ctypes.WinDLL("kernel32")
 
 BUTTON, BAR, SETTINGS = "Happy Bot", "Search with Happy Bot", "Happy Bot Settings"
 CONSOLES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"}
+PANEL = "Windows.UI.Core.CoreWindow"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 CHOICE = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 # Programs that change nothing when they open. Servers lack some of them.
 PROGRAMS = ("Notepad", "Paint", "Character Map", "Calculator", "WordPad", "Resource Monitor", "System Information")
 STORAGE = Path(os.environ["LOCALAPPDATA"], "Happy Bot")
 THEME = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-KEYS = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "space": 0x20, "enter": 0x0D, "esc": 0x1B, "f9": 0x78}
+KEYS = {"win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "space": 0x20, "enter": 0x0D, "esc": 0x1B, "f9": 0x78}
 
 
 # --- Windows -----------------------------------------------------------------
@@ -500,6 +501,14 @@ def scenario(app, model, check):
         opens("ctrl+alt+space", 5)
         press("esc")
         check("Escape closes the bar", until(lambda: not shown(BAR)))
+        # Windows keeps the keyboard in Start while that is open.
+        press("win")
+        if "WINEPREFIX" in os.environ or not until(lambda: any(w.active and w.kind == PANEL for w in windows()), 5):
+            print("SKIP the Start menu does not open here", flush=True)
+        else:
+            check("the shortcut also works while Start is open", opens("ctrl+alt+space", 3),
+                  [(w.title, w.kind) for w in windows() if w.active])
+            closes()
         opens("ctrl+alt+space", 5)
 
     check("a second start hands over to the first", app.open("settings") == 0)
