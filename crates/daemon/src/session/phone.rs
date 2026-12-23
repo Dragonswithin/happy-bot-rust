@@ -6,7 +6,8 @@
 //! `desk` everything the computer's own clients may call. The rules are in
 //! docs/PHONE.md, the wire format in the phone app's link contract. `away` and `relay`
 //! are the ways in from outside the home network. `calls` and `provider` go the other
-//! way: what the assistant has a phone do.
+//! way: what the assistant has a phone do. `no_desktop` is what a phone is told while
+//! this Happy Bot runs without a desktop.
 //!
 //! Locks are held for memory and one small file write only, never across an await.
 //! Every change bumps `changes`, which wakes the listener, open connections (so that a
@@ -30,6 +31,7 @@ mod house;
 mod ledger;
 mod listener;
 mod news;
+mod no_desktop;
 mod once;
 mod outbox;
 mod pairing;

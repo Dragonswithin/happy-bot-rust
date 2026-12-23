@@ -6,8 +6,9 @@
 //! owner asks `on` where a desktop would be needed:
 //!
 //! - nothing is started that watches or serves a desktop (`session::serve`);
-//! - a call of the computer's own clients that needs a screen or a desktop's services
-//!   answers `no_desktop` with a sentence (`refuses`);
+//! - a paired phone reads `desktop: false` in its status, and a call that needs a screen
+//!   or a desktop's services answers `no_desktop` with a sentence (`phone::no_desktop`,
+//!   `refuses` for the computer's own clients);
 //! - the assistant is not offered the tools that need a desktop (`tools::desktop_only`);
 //! - an approval that the asking phone may not give is declined at once, because nobody
 //!   can be asked at the computer (`permissions`);

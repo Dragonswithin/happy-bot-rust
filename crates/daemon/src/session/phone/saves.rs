@@ -12,7 +12,7 @@
 //! Copying blocks and runs to its end on Tokio's blocking pool.
 use super::{
     super::{
-        Session, actions,
+        Session, actions, always_on,
         api::{Fault, Result},
         attachments, documents, permissions,
         platform::{self, DesktopPlatform},
@@ -82,7 +82,7 @@ fn target(phone: &Phone, raw: &str) -> Result<PathBuf> {
 }
 /// `POST /v1/uploads/ID/save`. Never replaces a file: a taken name gets a number.
 ///
-/// `open` also shows it on the computer, once. With `once` a file that this phone saved
+/// `open` also shows it on the computer, once, where there is a screen. With `once` a file that this phone saved
 /// into the folder before gets its first answer and `repeated` in place of a second copy,
 /// also when its bytes have not been sent again.
 pub(super) async fn save(session: &Session, phone: &Phone, id: &str, call: &Call) -> Result {
@@ -137,8 +137,9 @@ pub(super) async fn save(session: &Session, phone: &Phone, id: &str, call: &Call
             kind: ActionType::Open,
             target: done["path"].as_str().unwrap_or_default().to_owned(),
         };
-        // The file is safe. Whether a program could show it is another matter.
-        let shown = actions::quick_action(session, action).await.is_ok();
+        // The file is safe. Whether a program could show it is another matter, and
+        // without a desktop there is no screen to show it on.
+        let shown = !always_on::on() && actions::quick_action(session, action).await.is_ok();
         let mut done = done;
         done["opened"] = shown.into();
         return Ok(done);

@@ -32,6 +32,8 @@ A turn that a phone started keeps that origin until it ends:
 - An action the phone may not approve asks at the computer, whatever the
   desktop's own policy says: in the app when it is open, and as a desktop
   notification with Approve and Decline.
+- A Happy Bot [without a desktop](#without-a-desktop) has nobody at the computer.
+  There such an action is declined at once, and the answer says why.
 
 Direct changes, such as the volume or a new task, count as an approved change:
 they need `approve`, and follow the same tool switches as the desktop's Quick Settings.
@@ -89,6 +91,7 @@ that can do nearly the same. The boundary is in the code:
 | `phone/everyday.rs` | Tasks, notes, reminders and timers, typed commands and the quick controls |
 | `phone/calls.rs` | What the assistant asks a phone to do: the queue, the one hand-over, the bounded wait and what each phone offers |
 | `phone/provider.rs` | The assistant's phone tools on top of that, and the phone as a stand-in for a calendar and contacts |
+| `phone/no_desktop.rs` | The calls that need a desktop, and what they answer where there is none |
 | `phone/news.rs` | What phones are told, in words |
 | `phone/outbox.rs` | `outbox.json`: what waits for each phone |
 | `phone/push.rs` | Encrypted wake-ups through the push service that the phone chose |
@@ -207,6 +210,30 @@ minute. Settings and the self-check show its state.
 
 `crates/daemon/tests/contract/phone_relay.rs` tests this against a stand-in. Set
 `HAPPY_BOT_RELAY` to the built relay program to run the same tests against the real one.
+
+## Without a desktop
+
+Happy Bot also runs on a computer that has no desktop and is always on
+([INSTALL.md](INSTALL.md#a-small-computer-that-is-always-on)). `session/always_on.rs`
+is that mode. A phone is then the only window, so everything a phone needs keeps
+working: asking, saved chats, files and search, tasks, notes, reminders, routines,
+pictures, uploads, the phone's own tools and wake-ups. Phones are paired and allowed
+from a terminal with `happy-bot phone`.
+
+- The status says `desktop: false`. On every other computer it says `true`.
+- What needs a screen or a desktop's services answers 409 with `no_desktop` and one
+  sentence that begins "This Happy Bot runs without a desktop, so". `phone/no_desktop.rs`
+  lists these calls: opening something on the computer, the picture of a window, the
+  clipboard, the quick controls, media, the power buttons, the wallpaper and the
+  notifications that were missed. A typed command gets the same answer when its tool
+  needs a desktop, and the search does not offer it. Timers and alarms still work.
+- A file that is saved with `open` is saved, and `opened` is false.
+- The assistant is not offered the tools that need a desktop (`tools/desktop_only.rs`),
+  and its instructions say that this computer has none.
+- An action that the asking phone may not approve is declined at once. The reply names
+  the phone and says that nobody can be asked at the computer.
+- Reminders, alarms and hardware alerts go to the phones that asked for them. Nothing
+  is shown or played on the computer.
 
 ## Rules
 

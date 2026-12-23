@@ -7,6 +7,8 @@ for the issues that led to these decisions.
 
 One desktop-session daemon owns the user's configuration and exposes authenticated HTTP on IPv4 loopback. The panel, application and CLI are clients. Model aliases, endpoints and tools belong to the user's settings. Reading status never starts an engine, contacts a provider, starts an MCP child or modifies settings.
 
+The same daemon also runs without a desktop, as `happy-bot-daemon --foreground --always-on` ([install](INSTALL.md#a-small-computer-that-is-always-on)). It is then started by the user's own service manager from the computer's start, for a user with lingering, and is still one user's service on loopback with the same private runtime directory. `session/always_on.rs` holds the mode. With it the session starts nothing that watches or serves a desktop, tells a paired phone `desktop: false`, answers what needs a screen with one plain sentence ([PHONE.md](PHONE.md#without-a-desktop)), offers a model no tool that needs a desktop (`tools/desktop_only.rs`) and declines at once what the asking phone may not approve. Reminders and hardware alerts go to paired phones, because the computer shows and plays nothing. The CLI is the way to set it up.
+
 ## Interface
 
 The Linux UI requires native Wayland. One application window serves Plasma, GNOME, Sway, COSMIC
@@ -62,7 +64,7 @@ One platform crate owns OS-dependent discovery and actions. The core knows JSON 
 | Clipboard | Desktop clipboard through Wayland integration | Win32 clipboard |
 | File search | Configured index via MCP, Baloo or existing plocate database | Configured index or Windows Search |
 | Packages | Detect apt, dnf, zypper, pacman and Flatpak independently | winget |
-| Background service | Logged-in user's service manager | Per-user logon startup |
+| Background service | Logged-in user's service manager, or the same manager from the computer's start for a user with lingering (always-on mode) | Per-user logon startup |
 | Phone link | [Phone access](PHONE.md) with the phone's own app, and KDE Connect where it is set up | Capability stub until supported integration is verified |
 
 Privileged operations use the external broker. Availability alone never authorizes a command.

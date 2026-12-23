@@ -6,7 +6,8 @@
 //! each call needs. The wire format is the phone app's link contract. `chat` carries
 //! out everything about conversations, `uploads` and `saves` receive files, and `direct`
 //! and `everyday` do what needs no model. Bodies are JSON, except that a file or a recording comes as
-//! plain bytes (`raw`), which its owner reads under its own limit.
+//! plain bytes (`raw`), which its owner reads under its own limit. `no_desktop` answers first for
+//! a call that needs a desktop while this Happy Bot runs without one.
 use super::{
     super::{
         Session, api,
@@ -14,7 +15,7 @@ use super::{
         engine, platform, search, speech,
     },
     LINK_VERSION, Peer, Who, calls, chat, computer, computer_name, direct, everyday, fetch, finds,
-    outbox,
+    no_desktop, outbox,
     pairing::Stage,
     pictures, push, saves, store, uploads,
 };
@@ -260,6 +261,7 @@ async fn kept(
     let change_allowed = || allowed(may.approve, "Approve changes");
     let tools_allowed = || allowed(may.tools, "Let the assistant use tools on this phone");
     let bytes = || raw.ok_or_else(|| Fault::invalid("Send the bytes as application/octet-stream."));
+    no_desktop::refuse(call.method.as_str(), &parts)?;
     // An update waits for changes that have begun. A turn holds its own guard, also while
     // it waits for a call that this phone carries out.
     let _change = if call.method == Method::POST
@@ -482,7 +484,7 @@ pub(super) async fn status(session: &Session, phone: &str, permissions: Vec<&str
     Ok(
         json!({"ok":true,"link":link(),"version":env!("CARGO_PKG_VERSION"),
         "computer":computer_name(),"state":state,"phone":phone,"permissions":permissions,
-        "look":ui,"setup":setup,"models":models}),
+        "look":ui,"setup":setup,"models":models,"desktop":!super::super::always_on::on()}),
     )
 }
 /// The models in the person's order, as the desktop's picker shows them. No address,
