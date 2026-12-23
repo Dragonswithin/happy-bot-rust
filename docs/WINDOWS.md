@@ -299,7 +299,8 @@ two minutes without a graphics card, and the next ones about half a minute.
 
 Still open:
 
-- Real hardware. The test machine has no battery, Wi-Fi or Bluetooth, so nobody has seen those two being switched.
+- Real hardware. The test machine has no battery and no Wi-Fi, so nobody has seen Wi-Fi being switched. Bluetooth was
+  switched off and on there with a borrowed USB adapter.
 - Calendar, mail and Home Assistant with a real server.
 - A complete `vm.sh create` with the present `prepare.ps1`. Its last changes were made in the running machine as well.
 - A person who uses it for a while.
