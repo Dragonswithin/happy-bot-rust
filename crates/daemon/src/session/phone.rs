@@ -30,6 +30,7 @@ mod house;
 mod ledger;
 mod listener;
 mod news;
+mod once;
 mod outbox;
 mod pairing;
 mod people;
@@ -56,6 +57,7 @@ use super::{
 };
 pub(super) use ask_here::ask_here;
 pub(super) use news::{nudge, tell_approval, tell_reminder, tell_result};
+pub(super) use once::undo as undo_saves;
 pub(super) use outbox::News;
 use pairing::{Pairing, Stage};
 use serde_json::Value;
@@ -353,6 +355,7 @@ fn remove(session: &Session, id: &str) -> Result<()> {
     // Only ids are left in there, and they expire by themselves.
     let _ = ledger::forget(id);
     uploads::forget(id);
+    once::forget(id);
     Ok(())
 }
 /// The computer's name as the person knows it.

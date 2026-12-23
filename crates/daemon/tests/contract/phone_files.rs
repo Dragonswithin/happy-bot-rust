@@ -1,6 +1,7 @@
 //! Files, voice and direct changes from a phone, from the outside: transfers that break
 //! off and continue, saves that happen once and only in open folders, attachments, and
 //! what a phone does without a model. Every program is a fake on the test's own `PATH`.
+//! `phone_once` uses the helpers here for pictures that a phone sends by itself.
 use super::{
     phone_fixture::*,
     turns::{answer, mock, request},
@@ -9,20 +10,20 @@ use super::{
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
-fn sum(bytes: &[u8]) -> String {
+pub(super) fn sum(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
 }
-fn announce(phone: &FakePhone, id: &str, name: &str, bytes: &[u8]) -> Value {
+pub(super) fn announce(phone: &FakePhone, id: &str, name: &str, bytes: &[u8]) -> Value {
     phone.post(
         "/v1/uploads",
         json!({"id":id,"name":name,"size":bytes.len(),"sha256":sum(bytes)}),
     )
 }
 /// Sends a whole file.
-fn upload(phone: &FakePhone, id: &str, name: &str, bytes: &[u8]) {
+pub(super) fn upload(phone: &FakePhone, id: &str, name: &str, bytes: &[u8]) {
     assert_eq!(announce(phone, id, name, bytes)["received"], 0);
     let path = format!("/v1/uploads/{id}?at=0");
     let (status, done) = phone.bytes("PUT", &path, bytes, bytes.len());
@@ -35,7 +36,7 @@ fn history(d: &Daemon) -> String {
     fs::read_to_string(d.root.path().join("runtime/happy-bot/actions.jsonl")).unwrap_or_default()
 }
 /// A daemon whose home has a Downloads folder, and a phone paired with it.
-fn ready(config: Value, permissions: Value) -> (Daemon, FakePhone, PathBuf) {
+pub(super) fn ready(config: Value, permissions: Value) -> (Daemon, FakePhone, PathBuf) {
     let root = make_root();
     let downloads = root.path().join("home/Downloads");
     fs::create_dir_all(&downloads).unwrap();

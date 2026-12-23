@@ -2,7 +2,8 @@
 //! A turn keeps the rights of the client that started it (`turns::Client`): Skynet
 //! mode and grants remembered on the computer do not reach a phone's turn, and a
 //! phone that may not approve something leaves the answer to the computer. The
-//! journal names the phone that asked and the phone that answered.
+//! journal names the phone that asked and the phone that answered. A run of like
+//! changes can stay one row of it (`audit_step`).
 //! The approval card's detail is the call's arguments, preceded by the reason a
 //! per-call assessment gave (`tools::gate`), such as a complete rename preview.
 use super::{
@@ -154,6 +155,18 @@ pub(super) fn audit_for(
     client: &Client,
     answered: Option<&Client>,
 ) -> Result<()> {
+    audit_step(risk, outcome, client, answered, |_| (call.clone(), false))
+}
+/// `audit_for` for a change that may be one more step of the newest row, such as the
+/// next picture of a run. `step` sees that row, or nothing in an empty journal, and
+/// answers with the call to write and with whether it takes the row's place.
+pub(super) fn audit_step(
+    risk: &str,
+    outcome: &str,
+    client: &Client,
+    answered: Option<&Client>,
+    step: impl FnOnce(Option<&Value>) -> (Value, bool),
+) -> Result<()> {
     if risk == "read" {
         return Ok(());
     }
@@ -170,6 +183,17 @@ pub(super) fn audit_for(
             .map_or(data.len(), |n| halfway + n + 1);
         data.drain(..drop);
     }
+    let end = data.len() - usize::from(data.ends_with(b"\n"));
+    let start = data[..end]
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |n| n + 1);
+    let newest: Option<Value> = serde_json::from_slice(&data[start..end]).ok();
+    let (call, replaces) = step(newest.as_ref());
+    if replaces && newest.is_some() {
+        data.truncate(start);
+    }
+    let call = &call;
     let mut row = json!({"time":chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string(),"tool":call["name"],"risk":risk,"outcome":outcome,"arguments":call["arguments"].to_string().chars().take(2000).collect::<String>()});
     if let Some(name) = client.phone() {
         row["phone"] = name.into();

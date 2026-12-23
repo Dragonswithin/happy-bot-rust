@@ -1,6 +1,7 @@
 //! Direct Quick Settings, typed commands and approved model actions share
 //! a typed implementation and the same per-group switches. `undo_change`
-//! reverses its own kinds, asks `tools::reversal` first for files and hands
+//! reverses its own kinds, asks `tools::reversal` first for files, hands a run of
+//! pictures from a phone to `phone::undo_saves` and hands
 //! device and settings kinds to `system_tools::reverse`; `danger` also applies
 //! that owner's rules. A paired phone comes through `for_phone`, which refuses
 //! everything that is `danger`, or with a signature through `confirmed_for_phone`.
@@ -111,6 +112,12 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
                 return Err(Fault::denied("The tool for this change is switched off."));
             }
             let report = super::wallpapers::undo(&entry["data"]).await?;
+            undo::mark(&entry["id"])?;
+            return Ok(report);
+        }
+        // The pictures that one phone sent in a row. The phone's own list knows them.
+        Some("phone_saves") => {
+            let report = super::phone::undo_saves(&entry["data"]).await?;
             undo::mark(&entry["id"])?;
             return Ok(report);
         }

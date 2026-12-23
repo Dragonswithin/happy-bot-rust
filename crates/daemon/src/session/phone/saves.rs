@@ -7,7 +7,9 @@
 //! The place is recorded before the file appears there. A save that a crash or a lost
 //! reply interrupted is therefore found again instead of being done twice. Each one is
 //! in the action history under the phone's name and can be undone, which moves the file
-//! to the trash. Copying blocks and runs to its end on Tokio's blocking pool.
+//! to the trash. A save with `once` is for pictures that a phone sends by itself: `once`
+//! knows which files came before and keeps a run of them as one line of the history.
+//! Copying blocks and runs to its end on Tokio's blocking pool.
 use super::{
     super::{
         Session, actions,
@@ -16,8 +18,9 @@ use super::{
         platform::{self, DesktopPlatform},
         store as files,
         tools::reversal,
+        turns::Client,
     },
-    chat,
+    chat, once,
     routes::Call,
     store::Phone,
     uploads::{Hold, Upload, clean_name, digest, gone, key, room, split},
@@ -79,12 +82,15 @@ fn target(phone: &Phone, raw: &str) -> Result<PathBuf> {
 }
 /// `POST /v1/uploads/ID/save`. Never replaces a file: a taken name gets a number.
 ///
-/// `open` also shows it on the computer, once.
+/// `open` also shows it on the computer, once. With `once` a file that this phone saved
+/// into the folder before gets its first answer and `repeated` in place of a second copy,
+/// also when its bytes have not been sent again.
 pub(super) async fn save(session: &Session, phone: &Phone, id: &str, call: &Call) -> Result {
     if let Some(done) = Upload::find(&phone.id, id)?.saved {
         return Ok(done);
     }
     let folder = target(phone, call.arg("folder"))?;
+    let only_once = call.flag("once");
     let hold = Hold::take(&key(&phone.id, id))?;
     let mut upload = Upload::find(&phone.id, id)?;
     let client = chat::client(phone);
@@ -97,21 +103,28 @@ pub(super) async fn save(session: &Session, phone: &Phone, id: &str, call: &Call
         if let Some(done) = upload.saved {
             return Ok(done);
         }
-        let path = match finished(&upload) {
-            Some(path) => path,
-            None => {
-                Upload::whole(&upload.phone, &upload.id)?;
-                place(&mut upload, &folder)?
+        let _order = only_once.then(once::order);
+        let before = match only_once {
+            true => once::first(&upload.phone, &folder, &upload.sha256)?,
+            false => None,
+        };
+        let done = if let Some(mut first) = before {
+            first["repeated"] = true.into();
+            first
+        } else {
+            let path = match finished(&upload) {
+                Some(path) => path,
+                None => {
+                    Upload::whole(&upload.phone, &upload.id)?;
+                    place(&mut upload, &folder)?
+                }
+            };
+            if only_once {
+                once::kept(&client, &folder, &upload, &path)?
+            } else {
+                noted(&client, &folder, &upload, &path)?
             }
         };
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let summary = format!("Saved {name} from {}", client.phone().unwrap_or("a phone"));
-        let undo = json!({"tool":"save_from_phone","copy":path});
-        let undoable = reversal::record("output_created", &summary, undo, &path).is_ok();
-        let note = json!({"name":"save_from_phone","arguments":{"path":path}});
-        permissions::audit_for(&note, "change", "ran without asking", &client, None)?;
-        let done = json!({"ok":true,"name":name,"path":path,"folder":folder,
-            "size":upload.size,"sha256":upload.sha256,"undo":undoable});
         upload.saved = Some(done.clone());
         upload.write()?;
         let _ = fs::remove_file(upload.bytes());
@@ -119,7 +132,7 @@ pub(super) async fn save(session: &Session, phone: &Phone, id: &str, call: &Call
     })
     .await
     .map_err(|_| files::storage())??;
-    if call.flag("open") {
+    if call.flag("open") && done["repeated"] != true {
         let action = Action {
             kind: ActionType::Open,
             target: done["path"].as_str().unwrap_or_default().to_owned(),
@@ -131,6 +144,18 @@ pub(super) async fn save(session: &Session, phone: &Phone, id: &str, call: &Call
         return Ok(done);
     }
     Ok(done)
+}
+/// Writes one saved file into the Undo journal and the action history, and answers the
+/// save.
+fn noted(client: &Client, folder: &Path, upload: &Upload, path: &Path) -> Result {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let summary = format!("Saved {name} from {}", client.phone().unwrap_or("a phone"));
+    let undo = json!({"tool":"save_from_phone","copy":path});
+    let undoable = reversal::record("output_created", &summary, undo, path).is_ok();
+    let note = json!({"name":"save_from_phone","arguments":{"path":path}});
+    permissions::audit_for(&note, "change", "ran without asking", client, None)?;
+    Ok(json!({"ok":true,"name":name,"path":path,"folder":folder,
+        "size":upload.size,"sha256":upload.sha256,"undo":undoable}))
 }
 /// Keeps a file that the phone sent because the assistant asked for it, such as a photo.
 /// It goes to the Pictures folder. The tool call is already in the history.

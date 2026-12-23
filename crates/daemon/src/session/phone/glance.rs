@@ -166,12 +166,18 @@ pub(super) async fn take_back(session: &Arc<Session>, phone: &Phone, call: &Call
     }
     if undo::removes(&entry) {
         let what = entry["summary"].as_str().unwrap_or("change");
+        let effect = match entry["kind"].as_str() {
+            Some("phone_saves") => {
+                "Every file of it that is still as it was saved goes to the trash."
+            }
+            _ => "The file goes away or gets back what it said before.",
+        };
         let asked = signed::needed(
             phone,
             call,
             json!({"undo":id}),
             &format!("Undo {what}"),
-            "The file goes away or gets back what it said before.",
+            effect,
         )?;
         if let Some(asked) = asked {
             return Ok(asked);

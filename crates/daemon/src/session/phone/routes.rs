@@ -451,7 +451,7 @@ fn bytes_reply(bytes: Vec<u8>, kind: &str) -> Response<Body> {
 }
 
 fn link() -> Value {
-    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct","lists","quick","away","files","computer","tools","handover"]})
+    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct","lists","quick","away","files","computer","tools","handover","once"]})
 }
 
 /// The status of a paired phone, with its ways to come back from outside the home network.

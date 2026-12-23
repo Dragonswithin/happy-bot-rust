@@ -1265,6 +1265,8 @@ mod phone_finds;
 mod phone_fixture;
 #[path = "contract/phone_handover.rs"]
 mod phone_handover;
+#[path = "contract/phone_once.rs"]
+mod phone_once;
 #[path = "contract/phone_relay.rs"]
 mod phone_relay;
 #[path = "contract/phone_tools.rs"]

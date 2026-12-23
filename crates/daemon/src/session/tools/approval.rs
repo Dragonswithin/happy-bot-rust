@@ -16,6 +16,16 @@ pub(in crate::session) fn summary(name: &str, args: &Value) -> String {
     let verb = match name {
         "remember" => "Remember".into(),
         "forget" => "Forget facts about".into(),
+        // A run of pictures that a phone sent by itself is one line of the history.
+        "save_from_phone" if args["count"].as_u64().is_some_and(|n| n > 1) => format!(
+            "Save {} files from phone{}",
+            args["count"],
+            if args["folder"].is_string() {
+                " into"
+            } else {
+                ""
+            }
+        ),
         n => {
             let s = n.replace('_', " ");
             let mut it = s.chars();

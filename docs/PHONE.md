@@ -73,6 +73,7 @@ that can do nearly the same. The boundary is in the code:
 | `phone/pictures.rs` | Pictures of an answer, by reference and in a small size |
 | `phone/uploads.rs` | Files on their way from a phone: pieces, checksums, limits, clean-up |
 | `phone/saves.rs` | Saving such a file into a folder that was opened for the phone |
+| `phone/once.rs` | Pictures that a phone sends by itself: which ones are here already, and a run of them as one line of the history |
 | `phone/direct.rs` | What needs no conversation: notes, tasks, links, rewriting, being heard |
 | `phone/fetch.rs` | Files on their way to a phone: the folders it may read, checksums, resuming |
 | `phone/shown.rs` | References to files that one phone may read, in place of paths |
@@ -225,6 +226,16 @@ minute. Settings and the self-check show its state.
 - A phone saves only inside the folders listed for it in Settings, with `approve`.
   A new phone gets the Downloads folder. A save never replaces a file, happens once
   however often it is asked for, and can be undone, which moves the file to the trash.
+- Pictures that a phone sends by itself are saved with `once`. The computer remembers
+  each by its checksum, for that phone and that folder, in `phones/once`: about 40,000
+  files for one phone. The same picture then gets its first answer again and no second
+  copy, also when the person has deleted it here. The checksum is enough for that, so
+  the phone does not have to send the bytes again.
+- A run of such saves is one line of the action history, which counts the files, and
+  one change to undo. A run ends when the phone sent nothing for ten minutes, when
+  anything else was done in between and when Happy Bot restarts. Undo moves every file
+  of the run that is still exactly as it was saved to the trash and says how many it
+  left alone. What it took away is forgotten, so the phone may send it again.
 - A file that a phone fetches is at most 4 GB. A broken transfer continues with the same
   version only, and the phone checks the SHA-256.
 - Speech from a phone is held in memory, or in a private file while a program on this

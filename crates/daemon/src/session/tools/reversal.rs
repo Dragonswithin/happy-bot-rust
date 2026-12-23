@@ -12,7 +12,10 @@
 //! `file_replaced`) keep their hash-checked reversal in `documents::restore`.
 //! Reversals do not add journal entries, so undoing twice steps further back.
 //! `tools::dispatch` already makes reversals that remove data `danger`.
-use super::{Fault, Result, Value, gate, paths, transfer, trash};
+//! An owner that keeps the list of its files elsewhere, such as the pictures a
+//! phone sent in one run (`phone::once`), notes each with `print` and takes it
+//! away again with `discard`, under the same check as a copy made here.
+use super::{Fault, Result, Value, gate, json, paths, transfer, trash};
 use crate::session::{Session, documents, store, tasks, undo};
 use happy_bot_platform::disk;
 use sha2::{Digest, Sha256};
@@ -121,11 +124,34 @@ pub(in crate::session) fn record(
     undo::record(kind, summary, data)
 }
 
+/// What `record` notes about `item`, for a change whose files are listed elsewhere.
+#[cfg(target_os = "linux")]
+pub(in crate::session) fn print(item: &Path) -> Result<String> {
+    fingerprint(item)
+}
 fn verify(data: &Value, item: &Path) -> Result<()> {
     if data["fingerprint"] != fingerprint(item)? {
         return Err(changed());
     }
     Ok(())
+}
+/// Moves something that was made to the trash, when it is still exactly what `print`
+/// described. `not_found` says that it is gone and `conflict` that it changed.
+pub(in crate::session) async fn discard(made: PathBuf, print: Value) -> Result<PathBuf> {
+    if !paths::present(&made) {
+        return Err(Fault::missing(format!(
+            "{} no longer exists, so there is nothing to remove",
+            made.display()
+        )));
+    }
+    let made = gate::work(move || {
+        paths::checked(&made, made.is_dir())?;
+        verify(&json!({"fingerprint":print}), &made)?;
+        Ok(made)
+    })
+    .await?;
+    trash::put(&made).await?;
+    Ok(made)
 }
 fn moved_back(data: &Value) -> Result<String> {
     let (source, landing) = (path(data, "source")?, path(data, "landing")?);
@@ -263,20 +289,7 @@ async fn reverse(entry: &Value) -> Result<String> {
         Some("file_appended") => gate::commit(move || appended(&data)).await,
         Some("folder_created") => gate::commit(move || folders(&data)).await,
         Some("copied" | "output_created") => {
-            let copy = path(&data, "copy")?;
-            if !paths::present(&copy) {
-                return Err(Fault::missing(format!(
-                    "{} no longer exists, so there is nothing to remove",
-                    copy.display()
-                )));
-            }
-            let copy = gate::work(move || {
-                paths::checked(&copy, copy.is_dir())?;
-                verify(&data, &copy)?;
-                Ok(copy)
-            })
-            .await?;
-            trash::put(&copy).await?;
+            let copy = discard(path(&data, "copy")?, data["fingerprint"].clone()).await?;
             Ok(format!("Moved {} to the {}.", copy.display(), trash::NAME))
         }
         Some("trashed") => {
