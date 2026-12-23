@@ -268,11 +268,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> super::api::Re
                 return Ok(json!({"ok":true,"query":text,"results":results}));
             }
             "/quick/recent" => {
-                let selected = recent(&s).await?;
-                let rows = bounded(&QUICK, WAIT, move || suggestions(&s, selected))
-                    .await
-                    .map_err(|_| BUSY)?;
-                return Ok(json!({"ok":true,"results":rows}));
+                return Ok(json!({"ok":true,"results":recent_items(&s).await?}));
             }
             _ => {}
         }
@@ -293,6 +289,13 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> super::api::Re
     Err(Problem::new("unknown", "unknown endpoint").into())
 }
 
+/// What was used last: applications, documents, settings pages, sites and chats.
+pub(super) async fn recent_items(s: &Arc<Session>) -> Outcome<Vec<Value>> {
+    let (selected, s) = (recent(s).await?, s.clone());
+    bounded(&QUICK, WAIT, move || suggestions(&s, selected))
+        .await
+        .map_err(|_| BUSY)
+}
 fn chats(s: &Session, text: &str, since: f64) -> Vec<Value> {
     if s.settings().value.history_days <= 0 {
         return vec![];

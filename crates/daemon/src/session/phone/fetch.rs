@@ -127,6 +127,39 @@ pub(super) async fn list(phone: &Phone, call: &Call) -> Result {
     .await
 }
 
+/// The files of this computer that a question takes along, with their checksums. `sent`
+/// is how many come from the phone.
+pub(super) async fn chosen(
+    phone: &Phone,
+    paths: &Value,
+    sent: usize,
+) -> Result<(Vec<String>, Vec<String>)> {
+    let none = vec![];
+    let list = match paths {
+        Value::Null => &none,
+        other => other
+            .as_array()
+            .ok_or_else(|| Fault::invalid("Attach files by their path."))?,
+    };
+    if list.len() + sent > attachments::MAX_FILES {
+        return Err(Fault::invalid("Attach up to eight files."));
+    }
+    let list: Vec<_> = list.iter().map(|p| p.as_str().map(str::to_owned)).collect();
+    let phone = phone.clone();
+    api::blocking(move || {
+        let mut found = (vec![], vec![]);
+        for raw in list {
+            let path = readable(&phone, Path::new(&raw.ok_or_else(gone)?))?;
+            let bytes = happy_bot_core::read_regular(&path, attachments::MAX_BYTES)
+                .map_err(|_| Fault::invalid("An attached file can be up to 8 MiB."))?;
+            found.0.push(path.to_str().ok_or_else(gone)?.to_owned());
+            found.1.push(files::hash(&bytes));
+        }
+        Ok(found)
+    })
+    .await
+}
+
 /// `POST /v1/downloads` `{path}` or `{id}`: which bytes will come. An `id` is a reference
 /// that the phone already has, from an answer or from an earlier call.
 pub(super) async fn prepare(phone: &Phone, call: &Call) -> Result {

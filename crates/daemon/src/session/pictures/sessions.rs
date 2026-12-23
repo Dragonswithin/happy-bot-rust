@@ -118,7 +118,7 @@ pub(super) fn add(id: &str, asked: &str, made: &[Value]) -> Result {
     Ok(record)
 }
 /// A session with each picture's kept `file` ("" when it is gone).
-pub(super) fn shown(id: &str) -> Option<Value> {
+pub(in crate::session) fn shown(id: &str) -> Option<Value> {
     let mut record = load(id)?;
     for item in record["pictures"].as_array_mut()? {
         let file = kept::picture(item["id"].as_str().unwrap_or_default())

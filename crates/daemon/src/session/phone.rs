@@ -18,8 +18,10 @@ mod computer;
 mod confirm;
 pub(super) mod desk;
 mod direct;
+mod drawing;
 mod everyday;
 mod fetch;
+mod finds;
 mod glance;
 mod house;
 mod ledger;
@@ -39,6 +41,7 @@ mod signed;
 mod store;
 mod tls;
 mod uploads;
+mod window;
 
 use super::{
     Session,
@@ -314,10 +317,14 @@ impl Hub {
 }
 
 /// The files of a phone's question. The computer's own clients have no uploads.
-pub(super) async fn attached(session: &Session, client: &Client, ids: &Value) -> Result<Files> {
+pub(super) async fn attached(
+    session: &Session,
+    client: &Client,
+    question: &Value,
+) -> Result<Files> {
     match client {
         Client::Computer => Ok(Files::default()),
-        Client::Phone { id, .. } => uploads::attach(session, id, ids).await,
+        Client::Phone { id, .. } => uploads::attach(session, id, question).await,
     }
 }
 /// Ends a pairing: its connections, running turns, session grants and records.

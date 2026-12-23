@@ -21,9 +21,12 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
-    time::Instant,
+    time::{Duration, Instant},
 };
 use tokio::sync::Notify;
+
+/// How long a search through what was said may read saved chats.
+const SAID_LIMIT: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Chat {
@@ -718,6 +721,66 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
         s.turns.conversations_changed();
     }
     result
+}
+/// Saved conversations in which every word of `text` was said in one message, newest
+/// first, each with the place where it was. Stops looking after a few seconds.
+pub(super) fn said(s: &Session, text: &str, limit: usize) -> Result {
+    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() || s.settings().value.history_days <= 0 {
+        return Ok(json!({"ok":true,"query":text,"available":!words.is_empty(),"hits":[]}));
+    }
+    let mut chats = s.archive.suggestions()?;
+    chats.sort_by(|a, b| {
+        b["updated"]
+            .as_f64()
+            .partial_cmp(&a["updated"].as_f64())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let started = Instant::now();
+    let (mut hits, mut cut) = (vec![], false);
+    for mut chat in chats {
+        if hits.len() == limit || started.elapsed() > SAID_LIMIT {
+            cut = true;
+            break;
+        }
+        // Read without the lock, so that a search never holds up an answer.
+        let Ok(found) = s.archive.get(chat["id"].as_str().unwrap_or_default()) else {
+            continue;
+        };
+        let place = found.events.iter().find_map(|event| {
+            let who = match event["type"].as_str()? {
+                "user" => "user",
+                "text_delta" => "assistant",
+                _ => return None,
+            };
+            Some((who, excerpt(event["text"].as_str()?, &words)?))
+        });
+        if let Some((who, snippet)) = place {
+            chat["who"] = who.into();
+            chat["snippet"] = snippet.into();
+            hits.push(chat);
+        }
+    }
+    Ok(json!({"ok":true,"query":text,"available":true,"hits":hits,"cut":cut}))
+}
+/// The words around the first match, when `text` has all of them.
+fn excerpt(text: &str, words: &[String]) -> Option<String> {
+    let lower = text.to_lowercase();
+    if !words.iter().all(|word| lower.contains(word)) {
+        return None;
+    }
+    // Lowering can change lengths, so count characters up to the match instead of bytes.
+    let at = lower[..lower.find(&words[0])?].chars().count();
+    let all: Vec<char> = text.chars().collect();
+    let from = at.saturating_sub(60).min(all.len());
+    let to = (at + 120).min(all.len());
+    let part: String = all[from..to].iter().collect();
+    let part = part.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (before, after) = (
+        if from > 0 { "…" } else { "" },
+        if to < all.len() { "…" } else { "" },
+    );
+    Some(format!("{before}{part}{after}"))
 }
 /// The Markdown of one conversation and a file name for it.
 pub(super) fn markdown(s: &Session, id: &str) -> Result {

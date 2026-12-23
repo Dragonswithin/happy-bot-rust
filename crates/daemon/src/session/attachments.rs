@@ -140,6 +140,10 @@ impl Files {
 }
 pub(super) async fn load(s: &Session, paths: &Value) -> Result<Files> {
     let mut files = Files::default();
+    load_into(&mut files, s, paths).await?;
+    Ok(files)
+}
+pub(super) async fn load_into(files: &mut Files, s: &Session, paths: &Value) -> Result<()> {
     let list = paths
         .as_array()
         .filter(|l| l.len() <= MAX_FILES)
@@ -162,5 +166,5 @@ pub(super) async fn load(s: &Session, paths: &Value) -> Result<Files> {
             .unwrap_or_default();
         files.add(s, name, Some(&path), bytes).await?;
     }
-    Ok(files)
+    Ok(())
 }

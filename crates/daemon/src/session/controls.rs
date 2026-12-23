@@ -15,6 +15,8 @@ use super::{
     undo,
 };
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
+pub(super) use state::locked;
 use std::time::Duration;
 use tokio::sync::{Mutex, Semaphore};
 

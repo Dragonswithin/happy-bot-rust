@@ -1,14 +1,14 @@
-//! What a phone does on this computer without a model: a note, a task, opening a link,
-//! rewriting text, and its voice.
+//! What a phone does on this computer without a model: a note, a task, rewriting text,
+//! its voice, and one tool pressed like a button.
 //!
 //! A note or a task carries the phone's `request_id`. It is written to the ledger first,
 //! so a request that the phone repeats after a lost reply changes nothing the second
 //! time. A failed one is taken out again and may be repeated. Each change is in the
-//! action history under the phone's name. The owners do the work: `tasks`, `actions`,
+//! action history under the phone's name. The owners do the work: `tasks`,
 //! `rewrite` and `speech`.
 use super::{
     super::{
-        Session, actions, api,
+        Session, api,
         api::{Fault, Result},
         controls, history, home, permissions, pim, rewrite, routines, speech, system_tools, tasks,
         tools,
@@ -18,7 +18,6 @@ use super::{
     store::Phone,
 };
 use axum::body::Body;
-use happy_bot_core::search::{Action, ActionType};
 use serde_json::{Value, json};
 use std::{future::Future, sync::Arc, time::Duration};
 
@@ -113,17 +112,6 @@ pub(super) async fn add(
         Ok(json!({"ok":true,"message":message}))
     })
     .await
-}
-/// `POST /v1/open`: a web address in the computer's browser.
-pub(super) async fn open(session: &Session, phone: &Phone, call: &Call) -> Result {
-    let target = call.arg("url");
-    let action = Action {
-        kind: ActionType::Bookmark,
-        target: target.to_owned(),
-    };
-    actions::quick_action(session, action).await?;
-    noted(phone, "open_url", &json!({"url":target}))?;
-    Ok(api::ok())
 }
 /// `POST /v1/rewrite`: the desktop's rewriting, for text the phone sends.
 pub(super) async fn rewritten(session: &Session, call: &Call) -> Result {

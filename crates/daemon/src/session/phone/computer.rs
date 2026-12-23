@@ -9,9 +9,10 @@ use super::{
         Session,
         api::{Fault, Result},
     },
-    glance, house, people, remote,
+    drawing, finds, glance, house, people, remote,
     routes::{Call, allowed},
     store::Phone,
+    window,
 };
 use std::sync::Arc;
 
@@ -26,6 +27,33 @@ pub(super) async fn answer(
     let personal = || allowed(may.chat, "Chat");
     let change = || allowed(may.approve, "Approve changes");
     match (method, parts) {
+        ("GET", ["find", kind]) => finds::find(session, phone, kind, call).await,
+        ("GET", ["library"]) => finds::article(session, call).await,
+        ("GET", ["drawing"]) => {
+            personal()?;
+            Ok(drawing::state(session, phone))
+        }
+        ("GET", ["drawing", "sessions", id]) => {
+            personal()?;
+            drawing::session(phone, id).await
+        }
+        ("GET", ["window"]) => {
+            personal()?;
+            window::front(session).await
+        }
+        ("POST", ["window"]) => {
+            personal()?;
+            change()?;
+            window::take(session, phone, call).await
+        }
+        ("POST", ["drawing"]) => {
+            change()?;
+            drawing::start(session, phone, call).await
+        }
+        ("POST", ["drawing", action]) => {
+            change()?;
+            drawing::act(session, phone, action, call).await
+        }
         ("GET", ["system"]) => glance::system(session).await,
         ("GET", ["programs"]) => glance::programs(session, call).await,
         ("GET", ["work"]) => glance::work(session).await,

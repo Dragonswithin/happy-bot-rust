@@ -48,7 +48,7 @@ pub(super) async fn brightness() -> Result<(Option<Proxy<'static>>, i32, i32)> {
     Ok((None, now, max))
 }
 /// Whether the desktop's lock screen is up. None when no desktop can say.
-pub(super) async fn locked() -> Option<bool> {
+pub(in crate::session) async fn locked() -> Option<bool> {
     let service = "org.freedesktop.ScreenSaver";
     let ask = async {
         bus::running(service, "/ScreenSaver", service)

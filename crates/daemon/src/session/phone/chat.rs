@@ -9,20 +9,20 @@ use super::{
     super::{
         Session,
         api::{self, Fault, Result},
-        assistant, context, history,
+        assistant, context, desktop, history,
         turns::{Client, Next, Running},
     },
-    confirm, fetch, input, ledger, pictures,
+    confirm, direct, fetch, input, ledger, pictures,
     routes::{Call, allowed, not_allowed},
     store::Phone,
-    uploads,
+    uploads, window,
 };
 use axum::{
     body::Body,
     http::{Method, Response},
 };
 use serde_json::{Value, json};
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{convert::Infallible, path::Path, sync::Arc, time::Duration};
 use tokio::sync::watch;
 
 /// A comment line this often keeps a quiet stream alive and shows a dead one.
@@ -67,18 +67,28 @@ pub(super) async fn ask(session: &Arc<Session>, phone: &Phone, call: &Call) -> R
         });
     }
     // Refuse before the request counts as used: the phone sends it again later.
-    let sums = match call.body.get("uploads") {
+    let mut sums = match call.body.get("uploads") {
         Some(ids) => uploads::checked(phone, ids)?,
         None => vec![],
+    };
+    let (files, more) = fetch::chosen(phone, &call.body["files"], sums.len()).await?;
+    sums.extend(more);
+    let project = match call.arg("project") {
+        "" => None,
+        raw => Some(fetch::readable(phone, Path::new(raw))?),
     };
     session.archive.free(call.arg("conversation_id"))?;
     drop(crate::runtime::hold_update().map_err(|_| super::super::updating())?);
     let id = super::files::random_id()?;
-    ledger::add(&phone.id, request, &id)?;
-    let body = json!({"message":message,"buttons":true,
+    let mut body = json!({"message":message,"buttons":true,
         "conversation_id":call.arg("conversation_id"),"model":call.arg("model"),
         "temporary":call.flag("temporary"),"dry_run":call.flag("dry_run"),"ask_first":call.flag("ask_first"),
-        "uploads":call.body["uploads"],"attachment_digests":sums});
+        "uploads":call.body["uploads"],"computer_files":files,"attachment_digests":sums});
+    if let Some(folder) = project {
+        body["workspace"] = json!(folder);
+    }
+    window::about(phone, call.arg("window"), &mut body)?;
+    ledger::add(&phone.id, request, &id)?;
     let running = assistant::start(session.clone(), body, client, request, id);
     drop(order);
     let mut progress = running.progress();
@@ -342,7 +352,15 @@ pub(super) async fn conversations(
         api::blocking(move || history::route(&session, &input))
     };
     match (method.as_str(), parts) {
-        ("GET", []) => run("/conversations", json!({"kind":"chat"})).await,
+        ("GET", []) => {
+            // Picture sessions are listed for an app that can show them.
+            let kind = if call.flag("pictures") { "" } else { "chat" };
+            run("/conversations", json!({"kind":kind})).await
+        }
+        ("POST", [id, "show"]) => {
+            allowed(phone.permissions.approve, "Approve changes")?;
+            show(session, phone, id).await
+        }
         ("GET", [id]) => {
             let mut chat = run("/conversation", json!({"id":id})).await?;
             for event in chat["events"].as_array_mut().into_iter().flatten() {
@@ -361,6 +379,20 @@ pub(super) async fn conversations(
         ("POST", [id, "delete"]) => run("/conversations/delete", json!({"id":id})).await,
         _ => Err(Fault::new("unknown", "unknown endpoint")),
     }
+}
+/// "Continue on the computer": the chat in Happy Bot's window there, which is started
+/// when it does not run.
+async fn show(session: &Arc<Session>, phone: &Phone, id: &str) -> Result {
+    let (owner, wanted) = (session.clone(), id.to_owned());
+    let private = api::blocking(move || Ok(owner.archive.get(&wanted)?.private_to.is_some()));
+    if private.await? {
+        return Err(Fault::invalid(
+            "A temporary chat stays on the device that began it.",
+        ));
+    }
+    desktop::bring(session, &format!("chat:{id}")).await?;
+    direct::noted(phone, "open_conversation", &json!({"id":id}))?;
+    Ok(api::ok())
 }
 pub(super) async fn meter(session: &Session, call: &Call) -> Result {
     let body = json!({"id":call.arg("conversation_id"),"model":call.arg("model")});

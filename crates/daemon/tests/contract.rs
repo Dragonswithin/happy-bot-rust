@@ -1240,6 +1240,8 @@ mod mail;
 mod office;
 #[path = "contract/phone_access.rs"]
 mod phone_access;
+#[path = "contract/phone_carry.rs"]
+mod phone_carry;
 #[path = "contract/phone_chat.rs"]
 mod phone_chat;
 #[path = "contract/phone_computer.rs"]
@@ -1250,6 +1252,8 @@ mod phone_everyday;
 mod phone_fetch;
 #[path = "contract/phone_files.rs"]
 mod phone_files;
+#[path = "contract/phone_finds.rs"]
+mod phone_finds;
 #[path = "contract/phone_fixture.rs"]
 mod phone_fixture;
 #[path = "contract/phone_relay.rs"]

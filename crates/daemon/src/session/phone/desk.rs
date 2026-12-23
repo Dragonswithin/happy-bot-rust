@@ -4,6 +4,7 @@
 //! switch, the listener, the paired phones and an open pairing. Its `revision` feeds
 //! `GET /phones/wait`, a long poll, so that a page shows a phone's request at once. The
 //! daemon never changes a firewall; `firewall` holds commands for the person to run.
+//! `GET /phones/chat` is the code that continues a chat on a phone.
 //! `POST /phones/relay` and `/phones/address` answer with `test`, the steps they tried.
 use super::{
     super::{
@@ -197,11 +198,36 @@ fn switch(hub: &Hub, r: &Input) -> Result<()> {
         Ok(())
     })
 }
+/// `GET /phones/chat?id=`: a code with which a paired phone opens this chat. It holds the
+/// computer's fingerprint and the chat's id, and is of no use to any other phone.
+async fn carry(s: &Session, id: &str) -> Result {
+    if s.phones.book()?.phones.is_empty() {
+        return Err(Fault::new(
+            "not_configured",
+            "Pair a phone first, in Settings under Phones.",
+        ));
+    }
+    let (archive, wanted) = (s.archive.clone(), id.to_owned());
+    let chat = api::blocking(move || archive.get(&wanted)).await?;
+    if chat.temporary || chat.private_to.is_some() {
+        return Err(Fault::invalid(
+            "A temporary chat stays on the device that began it.",
+        ));
+    }
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("v", "1")
+        .append_pair("k", &s.phones.identity()?.pin.text())
+        .append_pair("i", &chat.id)
+        .finish();
+    let uri = format!("happybot://chat?{query}");
+    Ok(json!({"ok":true,"title":chat.title,"qr":picture(&uri)?,"uri":uri}))
+}
 pub(in crate::session) async fn route(s: &Session, r: &Input) -> Result {
     let hub = &s.phones;
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/phones") => return view(s).await,
         ("GET", "/phones/wait") => return wait(s, r.arg("seen")).await,
+        ("GET", "/phones/chat") => return carry(s, r.arg("id")).await,
         ("POST", "/phones") => switch(hub, r)?,
         ("POST", "/phones/relay" | "/phones/address") => {
             // The page shows the steps beside the view, whether or not it was kept.

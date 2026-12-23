@@ -398,17 +398,28 @@ pub(super) fn checked(phone: &Phone, ids: &Value) -> Result<Vec<String>> {
         })
         .collect()
 }
-/// The files of a phone's question. They are deleted here: a question uses them once.
-pub(super) async fn attach(session: &Session, phone: &str, ids: &Value) -> Result<Files> {
+/// The files of a phone's question: those it sent, then those of this computer that
+/// `fetch::chosen` let through. The sent ones are deleted here: a question uses them once.
+pub(super) async fn attach(session: &Session, phone: &str, question: &Value) -> Result<Files> {
     let mut found = Files::default();
-    let ids = ids.as_array().into_iter().flatten();
+    let ids = question["uploads"].as_array().into_iter().flatten();
     for id in ids.filter_map(Value::as_str).take(attachments::MAX_FILES) {
         let upload = Upload::whole(phone, id)?;
         let bytes = content(&upload).await?;
         upload.forget();
         found.add(session, &upload.name, None, bytes).await?;
     }
+    if question["computer_files"].is_array() {
+        attachments::load_into(&mut found, session, &question["computer_files"]).await?;
+    }
     Ok(found)
+}
+/// The bytes of one file for a call that uses it up. The file is deleted.
+pub(super) async fn taken(phone: &Phone, id: &str) -> Result<Vec<u8>> {
+    let upload = Upload::whole(&phone.id, id)?;
+    let bytes = content(&upload).await?;
+    upload.forget();
+    Ok(bytes)
 }
 async fn content(upload: &Upload) -> Result<Vec<u8>> {
     let path = upload.bytes();

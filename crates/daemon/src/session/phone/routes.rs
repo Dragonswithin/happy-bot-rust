@@ -13,7 +13,7 @@ use super::{
         api::{Fault, Result},
         engine, platform, search, speech,
     },
-    LINK_VERSION, Peer, Who, chat, computer, computer_name, direct, everyday, fetch, outbox,
+    LINK_VERSION, Peer, Who, chat, computer, computer_name, direct, everyday, fetch, finds, outbox,
     pairing::Stage,
     pictures, push, saves, store, uploads,
 };
@@ -400,7 +400,7 @@ async fn kept(
         }
         ("POST", ["open"]) => {
             change_allowed()?;
-            direct::open(&session, &phone, call).await?
+            finds::open(&session, &phone, call).await?
         }
         ("GET", ["outbox"]) => {
             json!({"ok":true,"items":outbox::view(&session.phones.waiting(&phone.id))})
@@ -417,6 +417,10 @@ async fn kept(
         ("GET", ["pictures", reference]) => {
             let small = call.arg("size") == "small";
             let (bytes, kind) = pictures::read(&phone, reference, small).await?;
+            return Ok(bytes_reply(bytes, kind));
+        }
+        ("GET", ["find", "photos", id]) => {
+            let (bytes, kind) = finds::photo(&session, &phone, id).await?;
             return Ok(bytes_reply(bytes, kind));
         }
         (method, parts) => computer::answer(&session, &phone, method, parts, call).await?,

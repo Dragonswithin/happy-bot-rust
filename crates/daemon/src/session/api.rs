@@ -139,6 +139,9 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         ("GET", "/check") => super::doctor::run(&s).await,
         ("GET", "/export") => blocking(move || super::history::export(&s)).await,
         ("POST", "/import") => s.save_and_apply(Update::Import(r.body)).await,
+        ("GET", "/conversations/search") => {
+            blocking(move || super::history::said(&s, r.arg("q"), 24)).await
+        }
         ("GET", "/conversations" | "/conversation")
         | (
             "POST",
@@ -302,7 +305,7 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             super::photos::route(s, &r).await
         }
         ("POST", "/services/immich") => super::photos::command(&r).await,
-        ("GET", "/phones" | "/phones/wait")
+        ("GET", "/phones" | "/phones/wait" | "/phones/chat")
         | (
             "POST",
             "/phones"

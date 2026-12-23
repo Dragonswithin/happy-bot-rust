@@ -36,9 +36,9 @@ mod catalog;
 mod comfy;
 mod costs;
 mod http;
-mod kept;
+pub(super) mod kept;
 mod local;
-mod making;
+pub(super) mod making;
 mod services;
 pub(super) mod sessions;
 mod settings;
@@ -59,7 +59,7 @@ use settings::show_start_button;
 use settings::{SERVICE_FIELDS, SERVICES, trial, view};
 use std::sync::Arc;
 
-const MAX_EDIT_INPUTS: usize = 4;
+pub(super) const MAX_EDIT_INPUTS: usize = 4;
 
 fn invalid(e: Fault) -> Fault {
     Fault::invalid(e.message)

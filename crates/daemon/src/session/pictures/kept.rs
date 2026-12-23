@@ -69,7 +69,7 @@ pub(super) const GONE: &str =
 pub(super) fn folder() -> PathBuf {
     platform::data_root().join("pictures")
 }
-pub(super) fn valid(id: &str) -> bool {
+pub(in crate::session) fn valid(id: &str) -> bool {
     id.len() == 16
         && id
             .bytes()
@@ -88,7 +88,7 @@ pub(super) fn suffix(data: &[u8]) -> Option<&'static str> {
     }
 }
 /// Store a picture just made; returns `{"id","file","created", ...details}`.
-pub(super) fn keep(data: &[u8], details: Value, temporary: bool) -> Result {
+pub(in crate::session) fn keep(data: &[u8], details: Value, temporary: bool) -> Result {
     let kind = suffix(data).ok_or_else(|| {
         Fault::invalid("The image service sent something that is not a PNG, JPEG or WebP picture.")
     })?;
