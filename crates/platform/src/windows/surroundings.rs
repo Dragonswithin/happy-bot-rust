@@ -5,22 +5,20 @@
 //! Windows already knows: nothing is searched for, no network drive is asked,
 //! and what cannot be read is left out. Everything but `Changes` blocks for a
 //! moment.
-use super::{com::Apartment, disk::wide};
+use super::{
+    com::Apartment,
+    disk::wide,
+    displays::{self, until_zero},
+    power::{self, Charge},
+};
 use std::{collections::BTreeMap, io, path::Path};
 use windows::{
     Win32::{
-        Devices::{
-            Bluetooth::{
-                BLUETOOTH_DEVICE_INFO, BLUETOOTH_DEVICE_SEARCH_PARAMS, BluetoothFindDeviceClose,
-                BluetoothFindFirstDevice, BluetoothFindNextDevice,
-            },
-            Display::{
-                DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_DEVICE_INFO_HEADER,
-                DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo,
-                GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
-            },
+        Devices::Bluetooth::{
+            BLUETOOTH_DEVICE_INFO, BLUETOOTH_DEVICE_SEARCH_PARAMS, BluetoothFindDeviceClose,
+            BluetoothFindFirstDevice, BluetoothFindNextDevice,
         },
-        Foundation::{ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0},
+        Foundation::{HANDLE, WAIT_OBJECT_0},
         Networking::NetworkListManager::{
             INetworkListManager, NLM_ENUM_NETWORK_CONNECTED, NetworkListManager,
         },
@@ -32,7 +30,6 @@ use windows::{
         },
         System::{
             Com::{CLSCTX_ALL, CoCreateInstance},
-            Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
             RemoteDesktop::{
                 WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOW, WTSQuerySessionInformationW,
                 WTSSessionInfo,
@@ -45,49 +42,16 @@ use windows::{
 
 /// The active monitors: an address that stays the same, and the maker's name.
 pub fn displays() -> BTreeMap<String, String> {
-    let mut found = BTreeMap::new();
-    let (mut paths, mut modes) = (0, 0);
-    // SAFETY: both counts are valid for writing.
-    let sized =
-        unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut paths, &mut modes) };
-    if sized != ERROR_SUCCESS {
-        return found;
-    }
-    let mut path = vec![Default::default(); paths as usize];
-    let mut mode = vec![Default::default(); modes as usize];
-    // SAFETY: the counts are the lengths of the two lists.
-    let read = unsafe {
-        QueryDisplayConfig(
-            QDC_ONLY_ACTIVE_PATHS,
-            &mut paths,
-            path.as_mut_ptr(),
-            &mut modes,
-            mode.as_mut_ptr(),
-            None,
-        )
-    };
-    if read != ERROR_SUCCESS {
-        return found;
-    }
-    for entry in path.iter().take(paths as usize) {
-        let mut name = DISPLAYCONFIG_TARGET_DEVICE_NAME {
-            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
-                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
-                size: size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
-                adapterId: entry.targetInfo.adapterId,
-                id: entry.targetInfo.id,
-            },
-            ..Default::default()
-        };
-        // SAFETY: the header is the first part of `name` and carries its size.
-        if unsafe { DisplayConfigGetDeviceInfo(&raw mut name.header) } == 0 {
-            found.insert(
+    displays::paths()
+        .iter()
+        .filter_map(displays::monitor)
+        .map(|name| {
+            (
                 until_zero(&name.monitorDevicePath),
                 until_zero(&name.monitorFriendlyDeviceName),
-            );
-        }
-    }
-    found
+            )
+        })
+        .collect()
 }
 /// The labels of the drives that are in this computer or plugged into it.
 pub fn drives() -> Vec<String> {
@@ -165,12 +129,9 @@ pub fn bluetooth() -> Vec<String> {
 }
 /// The charge in percent while the computer runs on its battery.
 pub fn on_battery() -> Option<u8> {
-    let mut status = SYSTEM_POWER_STATUS::default();
-    // SAFETY: the structure is valid for writing.
-    unsafe { GetSystemPowerStatus(&mut status) }.ok()?;
-    // 0 means unplugged, and a charge above 100 is not known.
-    (status.ACLineStatus == 0 && status.BatteryLifePercent <= 100)
-        .then_some(status.BatteryLifePercent)
+    power::battery()
+        .filter(|battery| battery.charge == Charge::Falling)
+        .and_then(|battery| battery.percent)
 }
 /// When the user signed in, as a number that differs for every sign-in.
 pub fn signed_in() -> Option<i64> {
@@ -192,10 +153,6 @@ pub fn signed_in() -> Option<i64> {
         WTSFreeMemory(data.0.cast());
         time.filter(|time| *time != 0)
     }
-}
-fn until_zero(text: &[u16]) -> String {
-    let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
-    String::from_utf16_lossy(&text[..end]).trim().to_owned()
 }
 
 /// Tells whether something was added, removed or written in a folder.

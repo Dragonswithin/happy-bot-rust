@@ -5,8 +5,12 @@
 //! it. `applications` lists the Start menu, `index` asks
 //! Windows Search, `recent` reads the documents opened lately, `recycle` uses the
 //! Recycle Bin, `usage` measures drives and folders, `origin` reads the mark of a
-//! download, `documents` reads PDF files and pictures, `notice` shows notifications, `sound` plays a cue, `surroundings`
-//! tells what is connected, and `com` holds what these share. `protection` runs
+//! download, `documents` reads PDF files and pictures and `running` looks after
+//! programs. `notice` shows notifications, `sound` plays a cue, `mixer` sets volumes
+//! and `players` reaches what plays. `window` moves the windows of all programs,
+//! `displays` sets resolutions, `power` reads the battery and ends the session.
+//! `surroundings` tells what is connected, and `com` holds what these share.
+//! `protection` runs
 //! commands inside Windows' isolation, in builds that offer them. The user is identified by the
 //! security identifier (SID) of this process. `Native` reports no desktop
 //! integration that could be controlled. Everything Happy Bot stores lies below
@@ -34,12 +38,16 @@ pub mod applications;
 pub(crate) mod catalog;
 mod com;
 pub mod disk;
+pub mod displays;
 pub mod documents;
 mod index;
 pub(crate) mod launch;
 pub mod login;
+pub mod mixer;
 pub mod notice;
 pub mod origin;
+pub mod players;
+pub mod power;
 pub mod process;
 #[cfg(feature = "commands")]
 pub mod protection;
@@ -49,8 +57,11 @@ pub mod recycle;
 pub mod running;
 mod session;
 pub mod sound;
+#[cfg(test)]
+mod stage;
 pub mod surroundings;
 pub mod usage;
+pub mod window;
 pub use session::SessionDir;
 
 /// The SID of the user who runs this process, in its binary form.

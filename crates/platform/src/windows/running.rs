@@ -5,11 +5,14 @@
 //! returns only programs of this user and keeps hold of them, so that a process
 //! ID that Windows gives away again never ends another program. Everything here
 //! blocks.
-use super::{owner, process::Owned, user_sid};
+use super::{owner, process::Owned, user_sid, window};
 use std::{
     collections::HashMap,
+    ffi::OsString,
     io,
     mem::size_of,
+    os::windows::ffi::OsStringExt,
+    path::PathBuf,
     ptr, slice,
     thread::{available_parallelism, sleep},
     time::{Duration, Instant},
@@ -20,17 +23,15 @@ use windows::{
         Foundation::{HWND, LPARAM, STATUS_INFO_LENGTH_MISMATCH, WAIT_OBJECT_0, WPARAM},
         System::{
             Threading::{
-                OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-                PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+                OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+                PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+                TerminateProcess, WaitForSingleObject,
             },
             WindowsProgramming::SYSTEM_PROCESS_INFORMATION,
         },
-        UI::WindowsAndMessaging::{
-            EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible,
-            PostMessageW, WM_CLOSE,
-        },
+        UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE},
     },
-    core::BOOL,
+    core::PWSTR,
 };
 
 const PROCESSES: SYSTEM_INFORMATION_CLASS = SYSTEM_INFORMATION_CLASS(5);
@@ -144,6 +145,25 @@ fn states() -> io::Result<HashMap<u32, State>> {
     Ok(found)
 }
 
+/// The file of a running program. Also for one that belongs to somebody else, as
+/// long as Windows tells it.
+pub(super) fn file(pid: u32) -> Option<PathBuf> {
+    let mut path = [0; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the list and its length go together, and the handle is owned.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let process = Owned(process);
+        QueryFullProcessImageNameW(
+            process.0,
+            PROCESS_NAME_FORMAT(0),
+            PWSTR(path.as_mut_ptr()),
+            &mut length,
+        )
+        .ok()?;
+    }
+    Some(OsString::from_wide(&path[..length as usize]).into())
+}
 /// Whether the program with this process ID runs for this user and may be ended
 /// by it. A program with the rights of an administrator may not.
 pub fn is_mine(pid: u32) -> bool {
@@ -166,31 +186,12 @@ impl Mine {
     }
     /// The windows a person sees of it.
     fn windows(&self) -> Vec<HWND> {
-        struct Search {
-            pid: u32,
-            found: Vec<HWND>,
-        }
-        unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
-            // SAFETY: `search` is the structure below, which outlives the calls.
-            // The window may be gone by now, and then the calls find nothing.
-            unsafe {
-                let search = &mut *(search.0 as *mut Search);
-                let mut pid = 0;
-                GetWindowThreadProcessId(window, Some(&mut pid));
-                let on_its_own = GetWindow(window, GW_OWNER).is_err();
-                if pid == search.pid && on_its_own && IsWindowVisible(window).as_bool() {
-                    search.found.push(window);
-                }
-            }
-            true.into()
-        }
-        let mut search = Search {
-            pid: self.pid,
-            found: Vec::new(),
+        let mine = |window: &HWND| {
+            window::process(*window) == self.pid
+                && window::owner(*window).is_none()
+                && window::visible(*window)
         };
-        // SAFETY: `look` is only called before this returns.
-        let _ = unsafe { EnumWindows(Some(look), LPARAM(&raw mut search as isize)) };
-        search.found
+        window::handles().into_iter().filter(mine).collect()
     }
     pub fn has_windows(&self) -> bool {
         !self.windows().is_empty()
@@ -260,6 +261,8 @@ mod tests {
         assert!(me.processor > one / 4.0, "{me:?}");
         assert!(me.memory > 1024 * 1024 && me.memory < 1 << 32, "{me:?}");
         assert!(is_mine(id()));
+        assert_eq!(file(id()).unwrap(), std::env::current_exe().unwrap());
+        assert!(file(u32::MAX - 3).is_none());
         // The kernel, which belongs to nobody.
         assert!(all.iter().any(|p| p.pid == 4) && !is_mine(4));
     }
