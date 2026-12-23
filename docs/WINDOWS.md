@@ -218,7 +218,11 @@ workspace. All of this must hold for a standard user:
 - Without network access nothing is reachable: no address, no name lookup, no service on this computer.
 - Task Scheduler, WMI, the desktop shell and similar services start nothing outside the isolation.
 - Stop ends every child process, and a tool program stays open between turns.
+- The user's desktop stays out of reach: other windows, the screen, key presses and the clipboard.
 - An unenforceable rule refuses the command.
+
+PowerShell, Git and Node need Windows' window layer to start; without it they hang. The trial therefore turns
+that layer on and keeps the library's limits for clipboard, simulated input, foreign windows and system settings.
 
 **Reporting to Microsoft.** A release build of the library made on Windows includes a signed component
 that reports each run, with no switch at run time. `MXC_TELEMETRY_COMPONENT_PATH` set to an empty value leaves it

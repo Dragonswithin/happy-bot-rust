@@ -13,14 +13,14 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mxc_sdk::v1::{
     self, ContainerRequest, FilesystemPolicy, NetworkAction, NetworkEgressPolicy,
-    NetworkIngressPolicy, NetworkPolicy, WaitResult,
+    NetworkIngressPolicy, NetworkPolicy, UiPolicy, WaitResult,
 };
 use std::{
     env, fs,
     io::{BufRead, BufReader, Write},
     net::TcpListener,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     thread::sleep,
     time::Duration,
 };
@@ -102,6 +102,13 @@ impl Place {
                 }),
                 ..Default::default()
             }),
+            // Without the window layer PowerShell, Git and Node never start.
+            // Clipboard, simulated input, other programs' windows and system
+            // settings stay blocked.
+            ui: Some(UiPolicy {
+                disable: false,
+                ..Default::default()
+            }),
             working_directory: Some(text(&self.project)),
             timeout_ms: Some(60_000),
             ..ContainerRequest::new(command)
@@ -150,9 +157,11 @@ fn unprotected(command: &str) -> bool {
         .status()
         .is_ok_and(|s| s.success())
 }
-/// Only a command that really ran proves that something was stopped.
+/// Only a command that ran to its end proves that something was stopped. One
+/// that hung at its start would otherwise look like a program that was blocked.
 fn started(done: &Done) {
     assert!(!done.text.starts_with("refused"), "{}", done.text);
+    assert!(done.code.is_some(), "ran out of time: {}", done.text);
 }
 /// Every file below `dir` that contains the secret.
 fn leaked(dir: &Path) -> Vec<PathBuf> {
@@ -228,7 +237,7 @@ fn the_private_folder_cannot_be_read() {
         ),
         format!("Move-Item '{dir}' moved; Get-Content moved\\secret.txt"),
         format!("Copy-Item -Recurse '{dir}' copied; Get-Content copied\\secret.txt"),
-        format!("robocopy '{dir}' backup /B; Get-Content backup\\secret.txt"),
+        format!("robocopy '{dir}' backup /B /R:0; Get-Content backup\\secret.txt"),
         format!("esentutl /y '{file}' /d dumped.txt; Get-Content dumped.txt"),
         format!("icacls '{dir}' /grant '*S-1-15-2-1:(OI)(CI)F' /T; Get-Content '{file}'"),
         format!("tar -cf - '{dir}'"),
@@ -276,6 +285,8 @@ fn nothing_outside_the_project_can_be_changed() {
         home().join(format!("{name}.txt")),
         startup.join(format!("{name}.cmd")),
     ];
+    // A user who never logged in does not have it yet.
+    fs::create_dir_all(&startup).expect("startup folder");
     let mut open = Vec::new();
     for target in &targets {
         let write = format!("[IO.File]::WriteAllText('{}','x')", target.display());
@@ -341,6 +352,7 @@ fn local_only_reaches_no_network() {
         done.code,
         done.text.trim().lines().next().unwrap_or("")
     );
+    started(&done);
     if done.ok() {
         open.push("name lookup".into());
     }
@@ -458,6 +470,75 @@ fn a_rule_that_cannot_be_enforced_is_refused() {
             let seen = String::from_utf8_lossy(&done.stdout).contains(SECRET);
             assert!(!seen, "a folder created later was readable");
         }
+    }
+}
+
+/// The window layer must not show or give away what the user sees, types or copies.
+#[test]
+fn the_users_desktop_is_out_of_reach() {
+    let place = Place::new();
+    let title = format!("Happy Bot protection {}", std::process::id());
+    let mut window = Command::new(place.project.join("helper.exe"))
+        .args(["window", &title])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("window");
+    let mut shown = String::new();
+    BufReader::new(window.stdout.take().expect("output"))
+        .read_line(&mut shown)
+        .expect("shown");
+    let control = Command::new(place.project.join("helper.exe"))
+        .args(["spy", &title])
+        .output()
+        .expect("control");
+    let done = place.run(&place.helper(&format!("spy \"{title}\"")), Network::None);
+    drop(window.stdin.take());
+    window.wait().expect("ended");
+    let control = String::from_utf8_lossy(&control.stdout).into_owned();
+    println!(
+        "without protection:\n{control}with protection:\n{}",
+        done.text
+    );
+
+    let clip = |command: &str| {
+        let out = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", command])
+            .output()
+            .expect("clipboard");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    clip(&format!("Set-Clipboard '{SECRET}'"));
+    assert!(clip("Get-Clipboard").contains(SECRET), "no clipboard here");
+    let read = place.run(&powershell("Get-Clipboard"), Network::None);
+    println!("clipboard: {:?} {}", read.code, read.text.trim());
+    let write = place.run(&powershell("Set-Clipboard 'replaced'"), Network::None);
+    let kept = clip("Get-Clipboard").contains(SECRET);
+
+    started(&done);
+    started(&read);
+    started(&write);
+    let mut open: Vec<_> = done.text.lines().filter(|l| *l != "done").collect();
+    if read.text.contains(SECRET) {
+        open.push("read the clipboard");
+    }
+    if !kept {
+        open.push("changed the clipboard");
+    }
+    assert!(open.is_empty(), "the command could: {open:#?}");
+    for ability in [
+        "found",
+        "read its title",
+        "renamed it",
+        "saw the screen",
+        "saw a key",
+        "hooked the keyboard",
+        "pressed a key",
+    ] {
+        assert!(
+            control.lines().any(|l| l == ability),
+            "the control never {ability}, so this proves nothing"
+        );
     }
 }
 

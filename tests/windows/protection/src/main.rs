@@ -4,7 +4,10 @@
 //! starts it in one role per run: `echo` answers each input line until input
 //! ends, like a stdio tool server; `beat FILE` appends to a file every 100 ms
 //! until something ends it; `connect HOST:PORT` tries one TCP connection and
-//! exits 0 only when it opened. It has no other effect.
+//! exits 0 only when it opened; `window TITLE` and `spy TITLE` are in
+//! `desktop.rs`. It has no other effect.
+mod desktop;
+
 use std::{
     env, fs,
     io::{self, BufRead, Write},
@@ -20,8 +23,10 @@ fn main() -> ExitCode {
         ["echo"] => echo(),
         ["beat", file] => beat(file),
         ["connect", target] => connect(target),
+        ["window", title] => desktop::window(title),
+        ["spy", title] => desktop::spy(title),
         _ => Err(io::Error::other(
-            "use: echo | beat FILE | connect HOST:PORT",
+            "use: echo | beat FILE | connect HOST:PORT | window TITLE | spy TITLE",
         )),
     };
     match result {

@@ -288,6 +288,7 @@ dependencies = [
  "base64 0.22.1",
  "mxc-sdk",
  "tempfile",
+ "windows",
 ]
 
 [[package]]
