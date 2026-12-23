@@ -142,10 +142,12 @@ ColumnLayout {
     ThemedControls.TextField {
         visible: !details.remote
         Layout.fillWidth: true
-        text: CommandLine.join(details.entry.command, details.entry.args)
+        readonly property bool windows: Qt.platform.os === "windows"
+        text: CommandLine.join(details.entry.command, details.entry.args, windows)
         onEditingFinished: {
-            const words = CommandLine.split(text);
-            if (words.length === 0 || CommandLine.join(words[0], words.slice(1)) === CommandLine.join(details.entry.command, details.entry.args)) {
+            const words = CommandLine.split(text, windows);
+            if (words.length === 0 || CommandLine.join(words[0], words.slice(1), windows)
+                    === CommandLine.join(details.entry.command, details.entry.args, windows)) {
                 return;
             }
             details.update(server => { server.command = words[0]; server.args = words.slice(1); });

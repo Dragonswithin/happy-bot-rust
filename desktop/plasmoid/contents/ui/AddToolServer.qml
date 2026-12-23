@@ -32,7 +32,7 @@ ColumnLayout {
     required property var page
 
     readonly property string serverName: name.text.trim()
-    readonly property var words: CommandLine.split(commandLine.text)
+    readonly property var words: CommandLine.split(commandLine.text, Qt.platform.os === "windows")
     readonly property bool remote: /^https?:\/\/\S+$/.test(commandLine.text.trim())
     readonly property bool programsOffered: !SharedUiPreferences.missing.includes("programs")
     readonly property bool nameTaken: form.page.settings !== null

@@ -40,7 +40,9 @@ import org.kde.kirigami as Kirigami
  *   (`page.suggestedInstructions`) for the user to review and save.
  * - Limits: `agent.max_steps` and `agent.command_timeout_seconds`.
  * - Terminal: `agent.terminal`, chosen from the supported terminals the
- *   daemon found installed (`page.terminals`), or automatic.
+ *   daemon found installed (`page.terminals`), or automatic. A system with
+ *   commands but no terminal of Happy Bot's lists `terminal` in
+ *   SharedUiPreferences `missing`, one without plugins lists `plugins`.
  *
  * Ranges here mirror the validation in src/happy_bot/settings.py. Apart
  * from `typingAllowed`, the section holds no state of its own; every
@@ -62,7 +64,7 @@ ColumnLayout {
         { name: "gui", label: Messages.i18n("Press buttons and type in other applications") },
         { name: "system", label: Messages.i18n("Change sound, network, Bluetooth, displays, appearance and power") },
         { name: "files", label: Messages.i18n("Create, move, write and trash files") },
-        { name: "shell", label: Messages.i18n("Run commands and open a terminal") },
+        { name: "shell", label: section.terminalOffered ? Messages.i18n("Run commands and open a terminal") : Messages.i18n("Run commands") },
         { name: "phone", label: Messages.i18n("Ring your phone, send files and text through KDE Connect") },
         { name: "schedule", label: Messages.i18n("Manage reminders, notes, to-dos, routines, and your calendar, contacts and mail") },
         { name: "notifications", label: Messages.i18n("Read your notifications, open them and press their buttons") },
@@ -71,7 +73,8 @@ ColumnLayout {
     ].filter(group => !SharedUiPreferences.missing.includes(group.name))
     readonly property bool typingOffered: !SharedUiPreferences.missing.includes("gui")
     readonly property bool commandsOffered: !SharedUiPreferences.missing.includes("shell")
-    readonly property bool programsOffered: !SharedUiPreferences.missing.includes("programs")
+    readonly property bool terminalOffered: section.commandsOffered && !SharedUiPreferences.missing.includes("terminal")
+    readonly property bool pluginsOffered: !SharedUiPreferences.missing.includes("plugins")
 
     property bool typingAllowed: false
     property bool askingTyping: false
@@ -354,8 +357,8 @@ ColumnLayout {
     SettingsSection {
         appearance: section.page.settings?.ui
         Layout.fillWidth: true
-        title: section.commandsOffered ? Messages.i18n("Request limits and terminal") : Messages.i18n("Request limits")
-        iconName: section.commandsOffered ? "utilities-terminal" : "configure"
+        title: section.terminalOffered ? Messages.i18n("Request limits and terminal") : Messages.i18n("Request limits")
+        iconName: section.terminalOffered ? "utilities-terminal" : "configure"
 
         Kirigami.FormLayout {
             Layout.fillWidth: true
@@ -401,13 +404,15 @@ ColumnLayout {
 
             Hint {
                 visible: section.commandsOffered
-                text: Messages.i18n("A command can request more time. Installs run in the terminal with no time limit.")
+                text: section.terminalOffered
+                    ? Messages.i18n("A command can request more time. Installs run in the terminal with no time limit.")
+                    : Messages.i18n("A command can request more time.")
             }
 
             AssistantComboBox {
                 id: terminal
                 objectName: "terminalChoice"
-                visible: section.commandsOffered
+                visible: section.terminalOffered
                 Kirigami.FormData.label: Messages.i18n("Open commands in:")
                 Layout.minimumWidth: Kirigami.Units.gridUnit * 12
                 readonly property var choices: {
@@ -424,7 +429,7 @@ ColumnLayout {
             }
 
             Hint {
-                visible: section.commandsOffered
+                visible: section.terminalOffered
                 text: Messages.i18n("Installs and anything that asks for your password open here, so you can watch and type.")
             }
         }
@@ -433,12 +438,12 @@ ColumnLayout {
     SettingsSection {
         appearance: section.page.settings?.ui
         Layout.fillWidth: true
-        title: section.programsOffered ? Messages.i18n("Tool sharing and plugins") : Messages.i18n("Tool sharing")
+        title: section.pluginsOffered ? Messages.i18n("Tool sharing and plugins") : Messages.i18n("Tool sharing")
         iconName: "plugins"
 
         SetupCheckBox {
             objectName: "loadPlugins"
-            visible: section.programsOffered
+            visible: section.pluginsOffered
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             text: Messages.i18n("Load my own tools from the plugins folder")
@@ -455,7 +460,7 @@ ColumnLayout {
         }
 
         Hint {
-            text: section.programsOffered
+            text: section.pluginsOffered
                 ? Messages.i18n("Put Python plugins in ~/.config/happy-bot/plugins. Other programs connect with happy-bot mcp-serve and can only run tools that don’t require approval.")
                 : Messages.i18n("Other programs connect with happy-bot mcp-serve and can only run tools that don’t require approval.")
         }
