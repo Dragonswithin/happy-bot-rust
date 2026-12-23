@@ -4,10 +4,16 @@
 
   vm.sh replaces @PASSWORD@ with a generated password and puts this file on a
   small ISO beside the Windows ISO, where Setup looks for it. It partitions the
-  only disk, installs the ISO's single Enterprise Evaluation image and creates
-  two local accounts: `setup` (administrator) and `tester` (standard user).
+  only disk, installs one edition and creates two local accounts: `setup`
+  (administrator) and `tester` (standard user).
   `setup` logs in once to run prepare.ps1 from the same ISO, which finishes the
   machine and switches it off.
+
+  vm.sh also fills in the edition, at the two marks below that are spelled
+  like the password's. For the Enterprise evaluation the first names the ISO's
+  single image and the second is empty. For a retail ISO the first is empty
+  and the second is Microsoft's installation key for Pro, by which Setup picks
+  that edition; Windows stays unactivated.
 
   AcceptEula records a licence the person running vm.sh accepted when they
   requested the ISO. Never use this file on a real computer: it erases disk 0.
@@ -39,12 +45,13 @@
       </DiskConfiguration>
       <ImageInstall>
         <OSImage>
-          <InstallFrom><MetaData wcm:action="add"><Key>/IMAGE/INDEX</Key><Value>1</Value></MetaData></InstallFrom>
+          @IMAGE@
           <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
         </OSImage>
       </ImageInstall>
       <UserData>
         <AcceptEula>true</AcceptEula>
+        @KEY@
         <FullName>Happy Bot test</FullName>
         <Organization>Happy Bot test</Organization>
       </UserData>

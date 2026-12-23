@@ -294,15 +294,23 @@ Setup is not signed yet, so Windows warns about it.
 
 ## Test machine
 
-`tests/windows/vm.sh` installs and runs a Windows 11 trial in QEMU through a libvirt session. It needs
+`tests/windows/vm.sh` installs and runs Windows 11 in QEMU through a libvirt session. It needs
 `qemu`, `libvirt`, `virt-viewer`, `swtpm`, `edk2-ovmf`, `passt` and `xorriso`, 16 GB of free memory
 and up to 100 GB of disk space, or 200 GB on a filesystem without reflinks.
 
 1. Request "Windows 11 Enterprise, 64-bit" from the
    [Microsoft Evaluation Center](https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise). Its form
-   and licence are the tester's to accept. The trial runs for 90 days.
-2. Run `tests/windows/vm.sh create ISO SHA256` with the checksum Microsoft publishes. Windows installs without questions.
-3. `vm.sh start`, `ssh tester COMMAND`, `copy`, `screenshot`, `stop` and `reset` drive it. The script's header lists the rest.
+   and licence are the tester's to accept. The trial runs for 90 days. The x64 ISO of the
+   [Windows 11 download page](https://www.microsoft.com/software-download/windows11) works too: it installs
+   Windows 11 Pro without a purchased key, which stays unactivated and does not run out.
+2. Run `tests/windows/vm.sh create ISO SHA256` with the checksum Microsoft publishes, and add `pro` for the ISO of the
+   download page. Windows installs without questions.
+3. `vm.sh start`, `update` and `programs` install Windows' updates and the Git, Python and Node that the checks use.
+   `stop` and `keep` then make that state the clean copy, to which `reset` returns.
+4. `vm.sh ssh tester COMMAND`, `copy` and `screenshot` drive it. A login over SSH has no screen and no sound, so
+   `vm.sh desktop COMMAND` runs a command on the visible desktop. The script's header lists the rest.
+5. `tests/windows/checks.sh` builds the Rust checks and runs them on that desktop. Add the name
+   of a part, such as `protection`, to run only that. Nobody else may use the machine meanwhile.
 
 Tests run as `tester`, a standard user. `setup` is an administrator for maintenance only. The
 machine starts only on request, holds no real account or data, and accepts connections only from

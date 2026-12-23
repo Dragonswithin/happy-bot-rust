@@ -3,8 +3,9 @@
 # autounattend.xml runs this once as the administrator `setup`, from the answers
 # ISO that vm.sh builds. It expects key.pub and password.txt beside it. It
 # enables OpenSSH with that one key and no passwords, makes the standard user
-# `tester` log in at every start (GUI tests need a desktop session), and stops
-# sleep and unplanned update restarts from interrupting a test run.
+# `tester` log in at every start (GUI tests need a desktop session), keeps the
+# machine away from Docker containers of the tester's computer, and stops sleep and
+# unplanned update restarts from interrupting a test run.
 #
 # It writes C:\ProgramData\HappyBotTest\prepare.log. On an error it leaves the
 # machine running with the message on screen, so vm.sh's wait ends in a timeout
@@ -26,9 +27,11 @@ try {
     }
     $ssh = "$env:ProgramData\ssh"
     New-Item -ItemType Directory -Force "$ssh\keys" | Out-Null
+    # sshd refuses key files that ordinary users could change. The folder gets its access
+    # list first and the files inherit it. With /T on existing files icacls would leave them
+    # without any entry, because (OI)(CI) counts for folders only, and sshd could not read them.
+    icacls "$ssh\keys" /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
     foreach ($user in 'setup', 'tester') { Copy-Item "$PSScriptRoot\key.pub" "$ssh\keys\$user" }
-    # sshd refuses key files that ordinary users could change.
-    icacls "$ssh\keys" /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /T | Out-Null
     @'
 AuthorizedKeysFile __PROGRAMDATA__/ssh/keys/%u
 PasswordAuthentication no
@@ -40,6 +43,11 @@ Subsystem sftp sftp-server.exe
     Start-Service sshd
     Remove-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue
     New-NetFirewallRule -Name 'HappyBotTest-SSH' -DisplayName 'Happy Bot test SSH' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow | Out-Null
+    # Docker containers on the tester's computer answer at their own addresses, also those
+    # published only on its loopback address. Nothing in this machine needs them.
+    New-NetFirewallRule -Name 'HappyBotTest-Containers' -DisplayName 'Happy Bot test: no containers of the host' -Direction Outbound -RemoteAddress 172.16.0.0/12 -Action Block | Out-Null
+    # Some checks listen on every address. The question whether they may would cover the desktop.
+    Set-NetFirewallProfile -All -NotifyOnListen False
 
     # Updates are installed on purpose by update.ps1, never in the middle of a run.
     $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
