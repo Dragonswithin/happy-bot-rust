@@ -90,7 +90,12 @@ start() {
 
 stop() { # SECONDS
     ! off || return 0
-    hv shutdown "$NAME"
+    if [[ $(hv domstate "$NAME" --reason) == *wakeup* ]]; then
+        # After a sleep, Windows no longer notices the machine's power button.
+        ssh "${options[@]}" -p "$PORT" setup@127.0.0.1 "shutdown /s /t 0"
+    else
+        hv shutdown "$NAME"
+    fi
     wait_off "$1" || die "Windows is still shutting down"
 }
 
