@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Verify a motionless layer-shell button with virtual KWin on a private bus.
+# Verify the layer-shell button with virtual KWin on a private bus.
 # Usage: tests/desktop/floating-layer.sh [BUILD_DIR]
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
 build=$(cd "${1:-${CARGO_TARGET_DIR:-$root/target}/debug}" && pwd)
-for tool in kwin_wayland dbus-run-session python3; do
+for tool in kwin_wayland kscreen-doctor dbus-run-session python3; do
     command -v "$tool" >/dev/null || { echo "SKIP: $tool is not installed"; exit 0; }
 done
 tmp=$(mktemp -d)
@@ -22,7 +22,8 @@ for mascot in true false; do
     echo "robot_mascot=$mascot"
     cd "$tmp"
     if ! "$root/tests/bus-session.sh" python3 -IB "$root/tests/desktop/floating-layer.py" "$build" 2>session.log; then
-        tail -30 session.log
+        # Desktop portals log their own errors after the failed check.
+        grep -aE '^[A-Za-z.]*(Error|Exception)' session.log || tail -30 session.log
         for file in kwin.log daemon.log ui.log; do
             if [[ -s $file ]]; then tail -10 "$file"; fi
         done

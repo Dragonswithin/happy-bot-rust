@@ -147,14 +147,17 @@ int main(int argc, char **argv) {
                                       QVariant::fromValue(static_cast<QObject *>(&controls))}});
         engine.load(QUrl::fromLocalFile(path));
     };
+    // With the button and the tray icon, Quit is in their menus. Qt would also quit
+    // when a screen disconnects, because the compositor then closes the button.
 #ifdef Q_OS_WIN
-    // Closing the last window leaves the button and the tray icon. Quit is in their menus.
     app.setQuitOnLastWindowClosed(false);
     if (action != QStringLiteral("window"))
         load(contents + QStringLiteral("portable/WindowsApp.qml"));
 #endif
-    if (plasma && action != QStringLiteral("window"))
+    if (plasma && action != QStringLiteral("window")) {
         load(contents + QStringLiteral("ui/FloatingApp.qml"));
+        app.setQuitOnLastWindowClosed(engine.rootObjects().isEmpty());
+    }
     if (engine.rootObjects().isEmpty()) load(file);
     if (engine.rootObjects().isEmpty() && plasma) load(contents + QStringLiteral("portable/App.qml"));
     if (engine.rootObjects().isEmpty())
