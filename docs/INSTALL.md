@@ -205,7 +205,10 @@ until logout on a desktop. The announcement on the home network is made when Pho
 access opens its port. If the computer's announcing service starts later, phones use
 the addresses from their pairing.
 
-`tests/install.sh` rehearses this install. It has not been repeated on a real small
+`tests/always-on.sh` shows the mode in a throwaway container that has no display and
+no desktop program: the session starts, a phone is paired with `happy-bot phone pair`,
+asks a question and finds a file, and after a restart the same phone is let in again.
+`tests/install.sh` rehearses this install. Neither has been repeated on a real small
 computer yet.
 
 ## Rollback

@@ -1,14 +1,20 @@
 //! Happy Bot without a desktop (`--always-on`), from the outside.
 //!
 //! The daemon of these tests gets no display, no session bus and no desktop program, as
-//! every contract test does, and the mode on top.
+//! every contract test does, and the mode on top. `the_evidence` is the run that
+//! `tests/always-on.sh` repeats inside a container that has no desktop at all: start,
+//! pair, one question, one file, a restart, and the same phone again. It prints each
+//! step. With `HAPPY_BOT_CLI` set to the built `happy-bot` command, Phone access is
+//! switched on and the phone is paired through that command in a terminal of its own
+//! (`/usr/bin/script`), as on a computer that is reached over SSH. Without it the same
+//! steps use the routes behind the command, so `cargo test` needs no second program.
 use super::{
     phone_files::{sum, upload},
     phone_fixture::*,
     turns::{answer, mock, request, tool},
     *,
 };
-use std::path::PathBuf;
+use std::{path::PathBuf, process::ChildStdin, sync::mpsc};
 
 const MODE: &[&str] = &["--always-on"];
 const STARTS: &str = "This Happy Bot runs without a desktop, so ";
@@ -23,6 +29,180 @@ fn started(change: Value) -> (std::net::TcpListener, Daemon, PathBuf) {
         config[key] = value.clone();
     }
     (server, phone_daemon_with(root, config, MODE), downloads)
+}
+/// Asks one question and returns the end of its turn.
+fn ask(phone: &FakePhone, server: &std::net::TcpListener, id: &str, reply: &str) -> Value {
+    let turn = phone.post("/v1/ask", json!({"request_id":id,"message":"Name a lake"}));
+    let (peer, _) = request(server);
+    answer(peer, reply);
+    let events = format!("/v1/turns/{}/events", turn["turn"].as_str().unwrap());
+    let all: Vec<_> = phone.stream(&events).map(|(_, event)| event).collect();
+    assert!(all.iter().any(|e| e["text"] == reply), "{all:?}");
+    all.last().unwrap().clone()
+}
+
+/// What a program in a terminal printed so far, read on a thread of its own.
+struct Terminal {
+    printed: mpsc::Receiver<Vec<u8>>,
+    seen: String,
+    keys: ChildStdin,
+    child: std::process::Child,
+}
+impl Terminal {
+    /// Runs the `happy-bot` command with these words in a terminal of its own.
+    fn run(cli: &Path, d: &Daemon, words: &str) -> Self {
+        let mut child = Command::new("/usr/bin/script")
+            .args([
+                "-qefc",
+                &format!("'{}' {words}", cli.display()),
+                "/dev/null",
+            ])
+            .env_clear()
+            .env("XDG_RUNTIME_DIR", d.root.path().join("runtime"))
+            .env("HOME", d.root.path().join("home"))
+            .env("TERM", "dumb")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = child.stdout.take().unwrap();
+        let (tx, printed) = mpsc::channel();
+        thread::spawn(move || {
+            let mut part = [0u8; 4096];
+            while let Ok(n) = out.read(&mut part) {
+                if n == 0 || tx.send(part[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            printed,
+            seen: String::new(),
+            keys: child.stdin.take().unwrap(),
+            child,
+        }
+    }
+    /// Waits until `mark` was printed and returns what followed it so far.
+    fn until(&mut self, mark: &str) -> String {
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(at) = self.seen.find(mark) {
+                return self.seen[at + mark.len()..].to_owned();
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            match self.printed.recv_timeout(left) {
+                Ok(part) => self.seen.push_str(&String::from_utf8_lossy(&part)),
+                Err(_) => panic!("the terminal never showed {mark:?}: {}", self.seen),
+            }
+        }
+    }
+    fn finish(mut self) -> String {
+        let status = self.child.wait().unwrap();
+        while let Ok(part) = self.printed.recv_timeout(Duration::from_secs(2)) {
+            self.seen.push_str(&String::from_utf8_lossy(&part));
+        }
+        assert!(status.success(), "{}", self.seen);
+        self.seen
+    }
+}
+/// Switches phone access on and pairs a phone with the `happy-bot` command, as its
+/// person would over SSH: the code is read from the terminal, the words are compared
+/// and the question is answered with "y".
+fn paired_in_a_terminal(cli: &Path, d: &Daemon) -> FakePhone {
+    // The standard port may be taken on the computer that runs this.
+    let port = free_port();
+    d.post("/phones", json!({"port":port}), 200);
+    let on = Terminal::run(cli, d, "phone on").finish();
+    assert!(
+        on.contains(&format!("Phone access is on, port {port}.")),
+        "{on}"
+    );
+    let mut terminal = Terminal::run(cli, d, "phone pair");
+    let code: String = terminal
+        .until("or type the code ")
+        .chars()
+        .take(9)
+        .collect();
+    let mut phone = FakePhone::new(port);
+    let words = phone.prove(&code).unwrap();
+    terminal.until("wants to pair.");
+    terminal.until("[y/N]");
+    for word in &words {
+        assert!(
+            terminal.seen.contains(word.as_str()),
+            "{word}: {}",
+            terminal.seen
+        );
+    }
+    terminal.keys.write_all(b"y\n").unwrap();
+    assert_eq!(phone.get("/v1/pair/wait")["state"], "accepted");
+    phone.get("/v1/status");
+    phone.post("/v1/pair/keep", json!({}));
+    let done = terminal.finish();
+    assert!(done.contains("Paired."), "{done}");
+    println!(
+        "always-on: paired with \"happy-bot phone pair\", words: {}",
+        words.join(" ")
+    );
+    phone
+}
+
+#[test]
+fn the_evidence() {
+    let (server, mut d, _) = started(json!({}));
+    println!(
+        "always-on: the daemon runs with --always-on, pid {}",
+        d.state["pid"]
+    );
+    let phone = match std::env::var_os("HAPPY_BOT_CLI") {
+        Some(cli) => paired_in_a_terminal(Path::new(&cli), &d),
+        None => {
+            switch_on(&d);
+            println!("always-on: paired through the routes of \"happy-bot phone pair\"");
+            paired(&d, json!({}))
+        }
+    };
+    let status = phone.get("/v1/status");
+    assert_eq!(status["desktop"], false, "{status}");
+    println!(
+        "always-on: the phone's status says desktop: {}, state: {}",
+        status["desktop"], status["state"]
+    );
+    let end = ask(&phone, &server, "ask-0001", "Lake Bohinj");
+    assert_eq!(end["stop"], "answered", "{end}");
+    println!("always-on: one question was answered: Lake Bohinj");
+    let found = phone.get("/v1/search?q=harbour");
+    assert_eq!(found["hits"][0]["title"], "Harbour plan.pdf", "{found}");
+    println!(
+        "always-on: one file was found: {}",
+        found["hits"][0]["title"]
+    );
+    // A restart, as after the computer was switched off and on.
+    let port = d.get("/phones")["port"].clone();
+    let before = d.state["pid"].clone();
+    d.stop();
+    let root = std::mem::replace(&mut d.root, tempfile::tempdir().unwrap());
+    let d = start_with(root, MODE);
+    assert_ne!(d.state["pid"], before);
+    let view = phones_until(&d, |v| v["state"] == "on" && v["port"] == port);
+    assert_eq!(view["phones"].as_array().unwrap().len(), 1, "{view}");
+    println!(
+        "always-on: restarted, pid {}, phone access is on again",
+        d.state["pid"]
+    );
+    let status = phone.get("/v1/status");
+    assert_eq!(
+        (&status["desktop"], &status["phone"]),
+        (&json!(false), &json!("Test phone"))
+    );
+    println!("always-on: the pairing survived, the same phone is let in without pairing again");
+    let end = ask(&phone, &server, "ask-0002", "Lake Bled");
+    assert_eq!(end["stop"], "answered", "{end}");
+    let chats = phone.get("/v1/conversations")["conversations"].clone();
+    assert_eq!(chats.as_array().unwrap().len(), 2, "{chats}");
+    println!("always-on: it answered again after the restart: Lake Bled");
+    println!("always-on: PASS");
 }
 
 #[test]

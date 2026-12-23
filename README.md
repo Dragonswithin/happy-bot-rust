@@ -54,6 +54,7 @@ tests/search.sh
 tests/desktop/smoke.sh --wayland
 tests/plasma/smoke.sh
 tests/plasma/ui.sh
+tests/always-on.sh    # the always-on mode in a container without a desktop; needs Docker
 ```
 
 See [LICENSE](LICENSE) for the MIT terms.
