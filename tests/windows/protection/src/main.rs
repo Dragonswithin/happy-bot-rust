@@ -1,11 +1,11 @@
 //! Small stand-in programs that the protection checks run inside the container.
 //!
-//! `tests/protection.rs` copies this executable into its project folder and
+//! `tests/protection/place.rs` copies this executable into its project folder and
 //! starts it in one role per run: `echo` answers each input line until input
 //! ends, like a stdio tool server; `beat FILE` appends to a file every 100 ms
 //! until something ends it; `connect HOST:PORT` tries one TCP connection and
-//! exits 0 only when it opened; `window TITLE` and `spy TITLE` are in
-//! `desktop.rs`. It has no other effect.
+//! exits 0 only when it opened; `window TITLE`, `spy TITLE` and
+//! `aside PROGRAM ARGUMENTS...` are in `desktop.rs`. It has no other effect.
 mod desktop;
 
 use std::{
@@ -25,8 +25,12 @@ fn main() -> ExitCode {
         ["connect", target] => connect(target),
         ["window", title] => desktop::window(title),
         ["spy", title] => desktop::spy(title),
+        ["aside", ref command @ ..] if !command.is_empty() => match desktop::aside(command) {
+            Ok(code) => return ExitCode::from(code.min(255) as u8),
+            Err(e) => Err(e),
+        },
         _ => Err(io::Error::other(
-            "use: echo | beat FILE | connect HOST:PORT | window TITLE | spy TITLE",
+            "use: echo | beat FILE | connect HOST:PORT | window TITLE | spy TITLE | aside PROGRAM...",
         )),
     };
     match result {
