@@ -36,6 +36,7 @@ and installs it. The simulation cannot verify a real login or service restart.
 
 Run as the desktop user in a Wayland login with an active systemd user
 `graphical-session.target`. Put `~/.local/bin` on the desktop session's PATH.
+A computer without a desktop has [its own install](#a-small-computer-that-is-always-on).
 Use the same `CARGO_TARGET_DIR` as the build, if set. See the
 [dependency list](ARCHITECTURE.md#desktop-prototype-and-integration-tests).
 
@@ -125,6 +126,87 @@ links is installed, that the C library is new enough and that this system's Qt 6
 least the minor release it was built with. It refuses otherwise and names what is missing.
 The same folder's `scripts/install.sh --rollback` and `--uninstall` work as from a checkout.
 An archive and a checkout build of the same source install the same release.
+
+## A small computer that is always on
+
+Happy Bot can run on a computer that has no desktop and stays on, such as a small
+box in a cupboard. It then starts with the computer, without anybody logging in, and
+a paired phone is its window. It stays one user's own service: nothing is installed
+system-wide, nothing runs as root, and [Phone access](PHONE.md) is off until that
+user switches it on.
+
+The installer needs systemd with user services, `jq` and `loginctl`. A user's services
+normally end at logout. **Lingering** keeps them running from the computer's start, and
+an administrator switches it on once. The installer never does that itself and stops
+with this command when it is missing:
+
+```sh
+sudo loginctl enable-linger YOUR_USER
+```
+
+Then, as that user, from a checkout or from an unpacked release archive:
+
+```sh
+scripts/install.sh --always-on
+```
+
+From a checkout this builds the two programs and nothing of the window or the panel,
+so it needs Rust and a C toolchain but no Qt. From an archive it uses the two programs
+in it and does not look for Qt. It installs:
+
+- `~/.local/bin/happy-bot` and `~/.local/bin/happy-bot-daemon`, as links into
+  `~/.local/lib/happy-bot-rust`, where the build before it is kept for `--rollback`;
+- the user unit `app-io.github.dragonswithin.happybot.rust.service` under the XDG
+  config directory in `systemd/user`, from [`scripts/always-on.service`](../scripts/always-on.service).
+  It is wanted by `default.target` and runs `happy-bot-daemon --foreground --always-on`.
+
+No menu entry, icon, widget, KRunner plugin or login entry is installed. Use
+`--always-on` with `--from-build`, `--rollback` and `--no-start` as on a desktop, and
+`--uninstall` as it is. A computer has one of the two kinds: the installer refuses to
+put one over the other, so uninstall first to change.
+
+Set it up from a terminal, for example over SSH. There is no settings window:
+
+```sh
+happy-bot status
+happy-bot model add main --url http://ADDRESS/v1 --model MODEL_ID   # add --key-stdin for a key
+happy-bot role choices file_search          # what can find files here
+happy-bot role use file_search builtin:folders
+happy-bot phone on                          # shows the port and the firewall command
+happy-bot phone pair                        # shows a code, then asks about four words
+happy-bot phone allow PHONE_ID danger on    # only if the phone may approve dangerous actions
+happy-bot doctor
+```
+
+`happy-bot phone status` lists the paired phones with their IDs. Settings from a desktop
+can be brought over with `happy-bot export FILE` there and `happy-bot import FILE` here.
+Keys are not part of an export, so add each model's key again.
+
+What a phone needs works as on a desktop: asking, saved chats, files and search, tasks,
+notes, reminders, routines, pictures, uploads, the phone's own tools and wake-ups.
+Reminders, alarms and hardware alerts go to the paired phones, because this computer
+shows and plays nothing. What needs a screen or a desktop's services says so in one
+sentence instead of failing: opening something on the computer, the picture of a
+window, the clipboard, the quick controls, media, the power buttons and the
+notifications that were missed. The assistant is not offered the tools for those. An
+action that the asking phone may not approve is declined at once, because nobody can be
+asked at the computer. Allow more for that phone with `happy-bot phone allow`.
+
+After a restart of the computer, check from a terminal:
+
+```sh
+loginctl show-user YOUR_USER --property=Linger   # Linger=yes
+systemctl --user status app-io.github.dragonswithin.happybot.rust.service
+happy-bot status
+```
+
+The action history and Undo are kept until the computer restarts, as they are kept
+until logout on a desktop. The announcement on the home network is made when Phone
+access opens its port. If the computer's announcing service starts later, phones use
+the addresses from their pairing.
+
+`tests/install.sh` rehearses this install. It has not been repeated on a real small
+computer yet.
 
 ## Rollback
 

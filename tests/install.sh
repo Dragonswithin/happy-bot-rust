@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Rehearse a user-local install and rollback without mounting a login session.
+# The last part rehearses the install for a computer without a desktop
+# (`scripts/install.sh --always-on`): what it installs, that the session starts with
+# no display, and that starting it asks for lingering and for nothing of a desktop.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 build=${CARGO_TARGET_DIR:-$root/target}/release
@@ -253,5 +256,103 @@ rm -r /tmp/unpacked /tmp/newer
     kept "$changed" "$fourth" "$release"
     grep -qx 'my notes' "$store/$changed/notes"
 )
-echo 'PASS collision refusal, install, update, rollback, failed update recovery, unit, installed session, uninstall, release archive and removal of older builds'
+
+# A computer without a desktop gets the two programs and a unit of its own, and
+# nothing of the window or the panel. The session starts without a display.
+(
+    export HOME=/tmp/small/home XDG_CONFIG_HOME=/tmp/small/config XDG_DATA_HOME=/tmp/small/data
+    export XDG_RUNTIME_DIR=/tmp/small/runtime PATH=/tmp/small/home/.local/bin:/usr/bin:/bin
+    mkdir -p "$HOME/.local/bin" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
+    store=$HOME/.local/lib/happy-bot-rust
+    small=$XDG_CONFIG_HOME/systemd/user/app-$id.service
+    cp /build/happy-bot{,-daemon} /tmp/target/release/
+    "$installer" --always-on --from-build --no-start > /tmp/small/output
+    grep -q 'runs without a desktop' /tmp/small/output
+    first=$(readlink "$store/current")
+    diff <(cd "$store/$first" && find . -type f | sort) \
+        <(printf '%s\n' ./bin/happy-bot ./bin/happy-bot-daemon "./share/systemd/user/app-$id.service")
+    cmp /src/scripts/always-on.service "$small"
+    grep -qx 'X-HappyBotRust=yes' "$small"
+    grep -qx 'WantedBy=default.target' "$small"
+    grep -q -- '--foreground --always-on$' "$small"
+    if grep -q 'graphical-session' "$small"; then exit 1; fi
+    systemd-analyze --user verify "$small"
+    [[ -L $HOME/.local/bin/happy-bot && -L $HOME/.local/bin/happy-bot-daemon ]]
+    [[ ! -e $HOME/.local/bin/happy-bot-app && ! -L $HOME/.local/bin/happy-bot-app ]]
+    [[ $(find "$XDG_DATA_HOME" -mindepth 1 | wc -l) == 0 ]]
+    # The two kinds do not replace each other, in either direction.
+    if "$installer" --from-build --no-start 2>/tmp/error; then exit 1; fi
+    grep -q 'has the always-on Happy Bot' /tmp/error
+    [[ $(readlink "$store/current") == "$first" ]]
+    # The archive installs the same two programs, on a computer without Qt as well.
+    mkdir /tmp/small/unpacked && tar -C /tmp/small/unpacked -xzf /archive.tar.gz
+    packed=$(echo /tmp/small/unpacked/happy-bot-rust-*)
+    cmp "$packed/scripts/always-on.service" /src/scripts/always-on.service
+    sed -i 's/^qt=.*/qt=6.999.0/' "$packed/release.txt"
+    "$packed/scripts/install.sh" --always-on --no-start >/dev/null
+    [[ $(readlink "$store/current") == "$first" && ! -L "$store/previous" ]]
+    # It runs with no display and no session bus, and Phone access is off until asked for.
+    env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
+        happy-bot-daemon --foreground --always-on --port 0 &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+    for ((i=0; i<100; ++i)); do
+        [[ -s "$XDG_RUNTIME_DIR/happy-bot/daemon.json" ]] && break
+        sleep .03
+    done
+    happy-bot status | jq -e --argjson pid "$pid" '.pid == $pid and .status == "idle"' >/dev/null
+    happy-bot phone status | jq -e '.enabled == false and .state == "off"' >/dev/null
+    # No model is set up in this home, so the check as a whole needs attention.
+    happy-bot doctor > /tmp/small/output 2>/dev/null || true
+    grep -q '^ok   Desktop  Happy Bot runs without a desktop here' /tmp/small/output
+    if grep -q 'Typing into other apps' /tmp/small/output; then exit 1; fi
+    if happy-bot screenshot 2>/tmp/error >/dev/null; then exit 1; fi
+    grep -q 'runs without a desktop' /tmp/error
+    # File search is chosen from a terminal, because there is no settings window.
+    mkdir -p "$HOME/Documents"
+    echo 'synthetic' > "$HOME/Documents/Tide table.txt"
+    happy-bot role choices file_search | jq -e '[.choices[].id] | index("builtin:folders") != null' >/dev/null
+    happy-bot role use file_search builtin:folders | jq -e '.ok == true and (.settings | not)' >/dev/null
+    happy-bot search tide | jq -e '.hits[0].title == "Tide table.txt"' >/dev/null
+    # Starting it needs the user's own service manager and lingering, and nothing else.
+    export TEST_PID=$pid
+    cat > "$HOME/.local/bin/systemctl" <<'SH'
+#!/bin/bash
+set -eu
+[[ $1 == --user ]]
+case $2 in
+    is-active) [[ $4 == default.target ]] ;;
+    daemon-reload|enable|disable) echo "$*" >> /tmp/small/calls ;;
+    restart) echo "$*" >> /tmp/small/calls ;;
+    show) echo "$TEST_PID" ;;
+    *) exit 2 ;;
+esac
+SH
+    printf '#!/bin/bash\necho "${LINGER:-no}"\n' > "$HOME/.local/bin/loginctl"
+    chmod +x "$HOME/.local/bin/systemctl" "$HOME/.local/bin/loginctl"
+    if "$installer" --always-on --from-build 2>/tmp/error; then exit 1; fi
+    grep -q 'loginctl enable-linger' /tmp/error
+    [[ ! -e /tmp/small/calls ]]
+    LINGER=yes "$installer" --always-on --from-build >/dev/null
+    grep -qx -- "--user enable app-$id.service" /tmp/small/calls
+    if grep -q restart /tmp/small/calls; then exit 1; fi
+    # An update that the service manager does not carry out is taken back, as on a desktop.
+    printf 'x' >> /tmp/target/release/happy-bot
+    if LINGER=yes "$installer" --always-on --from-build 2>/tmp/error; then exit 1; fi
+    grep -q 'previous Rust build is running again' /tmp/error
+    [[ $(readlink "$store/current") == "$first" ]]
+    kill "$pid"
+    wait "$pid"
+    trap - EXIT
+    LINGER=yes "$installer" --uninstall > /tmp/small/output
+    grep -q 'Your settings remain' /tmp/small/output
+    [[ ! -e "$store" && ! -e "$small" && ! -L $HOME/.local/bin/happy-bot && ! -L $HOME/.local/bin/happy-bot-daemon ]]
+    # A desktop install is not turned into the other kind either.
+    rm "$HOME/.local/bin/systemctl" "$HOME/.local/bin/loginctl"
+    cp /build/happy-bot /tmp/target/release/
+    "$installer" --from-build --no-start >/dev/null
+    if "$installer" --always-on --from-build --no-start 2>/tmp/error; then exit 1; fi
+    grep -q 'has the desktop Happy Bot' /tmp/error
+)
+echo 'PASS collision refusal, install, update, rollback, failed update recovery, unit, installed session, uninstall, release archive, removal of older builds and the always-on install'
 CHECK

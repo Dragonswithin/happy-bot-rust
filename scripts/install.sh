@@ -5,6 +5,10 @@
 # Inside an archive from scripts/package.sh (release.txt beside scripts/), the
 # default installs its app/ tree instead of building, once this system's Qt and
 # libraries are found able to run it.
+# `--always-on` is for a computer without a desktop: it installs the two programs
+# and scripts/always-on.service, which starts Happy Bot with the user's own service
+# manager from the computer's start. Nothing of the window, the panel or Qt is
+# built, checked or installed. A computer has one of the two kinds.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,6 +22,7 @@ service=$config/systemd/user/$unit
 mode=build
 start=1
 legacy_idle=0
+always_on=0
 
 fail() { echo "happy-bot install: $*" >&2; exit 1; }
 if [[ " $* " == *" --uninstall "* ]]; then
@@ -33,7 +38,8 @@ for arg in "$@"; do
             ;;
         --no-start) start=0 ;;
         --legacy-idle) legacy_idle=1 ;;
-        *) fail 'Usage: scripts/install.sh [--from-build | --rollback] [--no-start] [--legacy-idle] | --uninstall [--purge] [--dry-run]' ;;
+        --always-on) always_on=1 ;;
+        *) fail 'Usage: scripts/install.sh [--always-on] [--from-build | --rollback] [--no-start] [--legacy-idle] | --uninstall [--purge] [--dry-run]' ;;
     esac
 done
 if [[ -f "$root/release.txt" && -d "$root/app" ]]; then
@@ -42,24 +48,38 @@ if [[ -f "$root/release.txt" && -d "$root/app" ]]; then
 fi
 [[ "$HOME" == /* && "$data" == /* && "$config" == /* ]] || fail 'Use absolute HOME and XDG paths.'
 if ((start)); then
-    [[ $EUID != 0 ]] || fail 'Run as your desktop user.'
+    [[ $EUID != 0 ]] || fail 'Run as the user whose Happy Bot this is, not as root.'
     command -v jq >/dev/null || fail 'Install jq to check the running session.'
-    systemctl --user is-active --quiet graphical-session.target ||
-        fail 'A graphical user session is required. Use --no-start for a staging home.'
+    if ((always_on)); then
+        # Without lingering the user's services end with the last logout.
+        systemctl --user is-active --quiet default.target ||
+            fail 'Your own service manager does not answer. Log in as this user, for example over SSH, or use --no-start for a staging home.'
+        me=$(id -un 2>/dev/null || echo "$EUID")
+        [[ $(loginctl show-user "$me" --property=Linger --value 2>/dev/null) == yes ]] ||
+            fail "Happy Bot would stop when you log out. An administrator switches lingering on once: sudo loginctl enable-linger $me"
+    else
+        systemctl --user is-active --quiet graphical-session.target ||
+            fail 'A graphical user session is required. Use --always-on on a computer without a desktop, or --no-start for a staging home.'
+    fi
 fi
 
 # Never take ownership of files from a different installation.
 runner=krunner/dbusplugins/happy-bot.desktop
-if [[ -e "$data/$runner" || -L "$data/$runner" ]]; then
+if ((!always_on)) && [[ -e "$data/$runner" || -L "$data/$runner" ]]; then
     [[ -L "$data/$runner" && $(readlink "$data/$runner") == "$store/current/share/$runner" ]] ||
         fail "Another installation owns $data/$runner. Preserve it before switching."
 fi
 package=share/plasma/plasmoids/$id
-destinations=("$prefix/bin/happy-bot" "$prefix/bin/happy-bot-daemon" "$prefix/bin/happy-bot-app"
-              "$data/applications/$id.desktop" "$data/plasma/plasmoids/$id"
-              "$data/icons/hicolor/scalable/apps/$id.svg")
-sources=(bin/happy-bot bin/happy-bot-daemon bin/happy-bot-app
-         "share/applications/$id.desktop" "$package" "$package/contents/images/happy-bot.svg")
+if ((always_on)); then
+    destinations=("$prefix/bin/happy-bot" "$prefix/bin/happy-bot-daemon")
+    sources=(bin/happy-bot bin/happy-bot-daemon)
+else
+    destinations=("$prefix/bin/happy-bot" "$prefix/bin/happy-bot-daemon" "$prefix/bin/happy-bot-app"
+                  "$data/applications/$id.desktop" "$data/plasma/plasmoids/$id"
+                  "$data/icons/hicolor/scalable/apps/$id.svg")
+    sources=(bin/happy-bot bin/happy-bot-daemon bin/happy-bot-app
+             "share/applications/$id.desktop" "$package" "$package/contents/images/happy-bot.svg")
+fi
 for i in "${!destinations[@]}"; do
     path=${destinations[i]}
     if [[ -e "$path" || -L "$path" ]]; then
@@ -97,21 +117,27 @@ release_name() {
 }
 # An archive's UI and widget plugin link the Qt of the distribution it was built
 # on. Qt loads a plugin built against the same or an older Qt 6 release only.
+# The always-on kind has no UI, so only its two programs have to run here.
 archive_runs() {
     local built host missing core
     [[ $(uname -m) == "$(sed -n 's/^arch=//p' "$root/release.txt")" ]] ||
         fail "This archive is for $(sed -n 's/^arch=//p' "$root/release.txt") computers."
-    local -a libraries=("$1/libexec/happy-bot-ui" "$1/bin/happy-bot-daemon"
+    local -a programs=("$1/libexec/happy-bot-ui" "$1/bin/happy-bot-daemon")
+    local -a libraries=("${programs[@]}"
         "$1/$package/contents/portable/HappyBot/Bridge/libhappybotbridge.so")
-    if [[ :${XDG_CURRENT_DESKTOP:-}: == *:KDE:* ]]; then
+    if ((always_on)); then
+        programs=("$1/bin/happy-bot" "$1/bin/happy-bot-daemon")
+        libraries=("${programs[@]}")
+    elif [[ :${XDG_CURRENT_DESKTOP:-}: == *:KDE:* ]]; then
         libraries+=("$1/$package/contents/ui/HappyBot/Bridge/libhappybotbridge.so")
     fi
     missing=$(ldd "${libraries[@]}" 2>&1 |
         awk '/=> not found/ {print $1}' | sort -u | tr '\n' ' ')
-    if ldd "$1/libexec/happy-bot-ui" "$1/bin/happy-bot-daemon" 2>&1 | grep -q "version .* not found"; then
+    if ldd "${programs[@]}" 2>&1 | grep -q "version .* not found"; then
         fail 'This archive was built for a newer distribution release. Use the archive for yours.'
     fi
     [[ -z $missing ]] || fail "Install the libraries this build needs: $missing"
+    ((!always_on)) || return 0
     core=$(ldd "$1/libexec/happy-bot-ui" | awk '$1 == "libQt6Core.so.6" {print $3}')
     host=$(readlink -f "$core" | sed -n 's/.*libQt6Core\.so\.\([0-9.]*\)$/\1/p')
     built=$(sed -n 's/^qt=//p' "$root/release.txt")
@@ -121,23 +147,44 @@ archive_runs() {
         $(printf '%s\n' "$built" "$host" | sort -V | head -n 1) == "$built" ]] ||
         fail "This archive needs Qt $built or newer; this system has Qt ${host:-unknown}. Use the archive for your distribution."
 }
-if [[ -n "$current" ]]; then valid_release "$current" || fail 'Invalid current build.'; fi
+if [[ -n "$current" ]]; then
+    valid_release "$current" || fail 'Invalid current build.'
+    # The unit inside a build says which kind it is. The two do not replace each other.
+    if grep -qsx 'X-HappyBotAlwaysOn=yes' "$store/$current/share/systemd/user/$unit"; then
+        ((always_on)) ||
+            fail 'This computer has the always-on Happy Bot. Use scripts/install.sh --always-on, or --uninstall first.'
+    elif ((always_on)); then
+        fail 'This computer has the desktop Happy Bot. Run --uninstall before installing the always-on one.'
+    fi
+fi
 if [[ "$mode" == rollback ]]; then
     next=$(readlink "$store/previous") || fail 'No previous Rust build.'
     valid_release "$next" || fail 'Previous build missing.'
     [[ "$(release_name "$store/$next")" == "$next" ]] || fail 'Previous build was modified.'
 else
+    build=${CARGO_TARGET_DIR:-$root/target}/release
     if [[ "$mode" == build ]]; then
         cd "$root"
-        cargo build --release --workspace --locked
-        PROFILE=release desktop/build.sh
+        if ((always_on)); then
+            cargo build --release --locked -p happy-bot -p happy-bot-daemon
+        else
+            cargo build --release --workspace --locked
+            PROFILE=release desktop/build.sh
+        fi
     fi
     mkdir "$stage/app"
-    if [[ "$mode" == archive ]]; then
+    if ((always_on)); then
+        # Only what a computer without a desktop needs: the two programs and its unit.
+        [[ "$mode" != archive ]] || build=$root/app/bin
+        [[ -r "$root/scripts/always-on.service" ]] || fail 'Missing scripts/always-on.service.'
+        mkdir -p "$stage/app/bin" "$stage/app/share/systemd/user"
+        install -m 0755 "$build/happy-bot" "$build/happy-bot-daemon" "$stage/app/bin/"
+        install -m 0644 "$root/scripts/always-on.service" "$stage/app/share/systemd/user/$unit"
+        [[ "$mode" != archive ]] || archive_runs "$stage/app"
+    elif [[ "$mode" == archive ]]; then
         cp -R "$root/app/." "$stage/app/"
         archive_runs "$stage/app"
     else
-        build=${CARGO_TARGET_DIR:-$root/target}/release
         cp -R "$build/desktop/." "$stage/app/"
         install -m 0755 "$build/happy-bot" "$build/happy-bot-daemon" "$stage/app/bin/"
     fi
@@ -148,9 +195,11 @@ else
             fail "$file links the system AWS-LC. Rebuild from the checkout."
         fi
     done
-    for file in App.qml HappyBot/Bridge/{qmldir,libhappybotbridge.so} Native/Theme.qml; do
-        [[ -r "$stage/app/$package/contents/portable/$file" ]] || fail "Portable UI missing $file"
-    done
+    if ((!always_on)); then
+        for file in App.qml HappyBot/Bridge/{qmldir,libhappybotbridge.so} Native/Theme.qml; do
+            [[ -r "$stage/app/$package/contents/portable/$file" ]] || fail "Portable UI missing $file"
+        done
+    fi
     next=$(release_name "$stage/app")
     if valid_release "$next"; then
         diff -qr "$stage/app" "$store/$next" || fail 'Installed build differs from its digest.'
@@ -158,12 +207,20 @@ else
         mv -T "$stage/app" "$store/$next"
     fi
 fi
-for file in "${sources[@]}" "share/systemd/user/$unit" libexec/happy-bot-ui \
-    "$package/metadata.json" "$package/contents/ui/"{App.qml,main.qml} \
-    "$package/contents/ui/HappyBot/Bridge/"{qmldir,libhappybotbridge.so}; do
+needed=("${sources[@]}" "share/systemd/user/$unit")
+programs=(bin/happy-bot bin/happy-bot-daemon)
+if ((always_on)); then
+    grep -qx 'X-HappyBotAlwaysOn=yes' "$store/$next/share/systemd/user/$unit" ||
+        fail 'That build is not an always-on one.'
+else
+    needed+=(libexec/happy-bot-ui "$package/metadata.json" "$package/contents/ui/"{App.qml,main.qml}
+        "$package/contents/ui/HappyBot/Bridge/"{qmldir,libhappybotbridge.so})
+    programs+=(bin/happy-bot-app libexec/happy-bot-ui)
+fi
+for file in "${needed[@]}"; do
     [[ -r "$store/$next/$file" ]] || fail "Incomplete build, missing $file"
 done
-for file in bin/happy-bot bin/happy-bot-daemon bin/happy-bot-app libexec/happy-bot-ui; do
+for file in "${programs[@]}"; do
     [[ -x "$store/$next/$file" ]] || fail "Build cannot run $file"
 done
 
@@ -184,12 +241,12 @@ preflight() {
         fi
         return 0
     fi
-    [[ "$runtime" == /* && -d "$runtime" && -O "$runtime" ]] || fail 'Cannot check this desktop session.'
+    [[ "$runtime" == /* && -d "$runtime" && -O "$runtime" ]] || fail 'Cannot check the running session.'
     lock=$runtime/happy-bot-rust-update.lock
     [[ ! -L $lock && ( ! -e $lock || ( -f $lock && -O $lock ) ) ]] || fail 'Unrecognized update lock.'
     exec 8>>"$lock"
     flock -n 8 || fail 'Update deferred. Finish active requests, save drafts and close Happy Bot editors first.'
-    if [[ -r "$runtime/happy-bot-rust-ui.lock" ]]; then
+    if ((!always_on)) && [[ -r "$runtime/happy-bot-rust-ui.lock" ]]; then
         pid=$(head -n 1 -- "$runtime/happy-bot-rust-ui.lock")
         if [[ $pid =~ ^[1-9][0-9]*$ && -e /proc/$pid/exe ]]; then
             [[ /proc/$pid/exe -ef "$store/$current/libexec/happy-bot-ui" ]] ||
@@ -209,7 +266,8 @@ preflight() {
     elif [[ "$pid" != 0 ]]; then
         fail 'Cannot identify the running session.'
     fi
-    if (( !legacy_idle )) && { [[ -n $old_ui ]] || [[ $pid != 0 ]]; } &&
+    # The always-on kind has no window that could hold unsaved work.
+    if (( !always_on && !legacy_idle )) && { [[ -n $old_ui ]] || [[ $pid != 0 ]]; } &&
         ! grep -q 'Bridge.UpdateGuard' "$store/$current/$package/contents/ui/AssistantPage.qml"; then
         fail 'This older build cannot report unsaved work. Finish all turns and drafts before retrying with --legacy-idle.'
     fi
@@ -278,7 +336,10 @@ if [[ -n "$current" && "$current" != "$next" ]]; then
     mv -Tf "$stage/previous" "$store/previous"
 fi
 echo "Installed Happy Bot $next"
-if ((start)) && [[ ${XDG_CURRENT_DESKTOP:-} == *KDE* && ${XDG_SESSION_TYPE:-} == wayland ]]; then
+if ((always_on)); then
+    echo "It runs without a desktop, from this computer's start. Check it with: happy-bot doctor"
+fi
+if ((start && !always_on)) && [[ ${XDG_CURRENT_DESKTOP:-} == *KDE* && ${XDG_SESSION_TYPE:-} == wayland ]]; then
     "$root/scripts/plasma-panel.sh" "$current" "$next"
 fi
 
@@ -295,7 +356,7 @@ start_app() {
     systemd-run --user --collect --quiet --unit="app-$id-ui-$(date +%s%N)" \
         "$prefix/bin/happy-bot" app start
 }
-if ((start)) && [[ ${XDG_SESSION_TYPE:-} == wayland ]]; then
+if ((start && !always_on)) && [[ ${XDG_SESSION_TYPE:-} == wayland ]]; then
     start_app || echo 'Could not start the Happy Bot app. Run: happy-bot app start' >&2
 fi
 

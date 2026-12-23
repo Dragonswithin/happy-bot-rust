@@ -1,7 +1,7 @@
 //! The always-on mode: Happy Bot for one user on a computer that has no desktop.
 //!
 //! `happy-bot-daemon --foreground --always-on` runs from the computer's start as that
-//! user's own service, for a user with lingering. Nobody
+//! user's own service (`scripts/always-on.service`, for a user with lingering). Nobody
 //! sits at such a computer and it has no screen, so the session knows the mode and each
 //! owner asks `on` where a desktop would be needed:
 //!

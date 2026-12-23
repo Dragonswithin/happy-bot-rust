@@ -16,7 +16,8 @@ and conversations and can perform approved actions.
 
 Linux desktop development targets **native Wayland only**. Plasma and GNOME come first.
 Sway checks for KDE assumptions. COSMIC and Hyprland have separate tests. The daemon and
-command line work without a display. The [Windows port](docs/WINDOWS.md) has begun and is not usable yet.
+command line work without a display, and an [always-on install](docs/INSTALL.md#a-small-computer-that-is-always-on)
+runs them on a computer that has no desktop. The [Windows port](docs/WINDOWS.md) has begun and is not usable yet.
 
 | Start here | What it covers |
 |---|---|
