@@ -9,6 +9,7 @@
 //! calls through the permission gate for chat turns and lent tools.
 #[cfg(windows)]
 mod absent;
+mod all_windows;
 #[cfg(target_os = "linux")]
 mod app_commands;
 mod approval;
@@ -22,6 +23,9 @@ mod conversions;
 #[cfg(target_os = "linux")]
 mod defaults;
 #[cfg(target_os = "linux")]
+mod desktop;
+#[cfg(windows)]
+#[path = "tools/desktop/windows.rs"]
 mod desktop;
 mod developer;
 #[cfg(any(windows, test))]
@@ -112,9 +116,6 @@ mod visibility;
 mod weather;
 #[cfg(target_os = "linux")]
 mod widgets;
-#[cfg(target_os = "linux")]
-mod window_scripts;
-#[cfg(target_os = "linux")]
 mod windows;
 #[cfg(any(windows, test))]
 mod wording;
@@ -129,7 +130,6 @@ use super::{
 use absent::*;
 pub(super) use approval::{Repeats, dispatch, serve};
 pub(super) use connected::{Connected, alias as bridged_name};
-#[cfg(target_os = "linux")]
 pub(super) use desktop::undo as undo_desktop;
 pub(super) use gui::window_controls;
 use happy_bot_core::{

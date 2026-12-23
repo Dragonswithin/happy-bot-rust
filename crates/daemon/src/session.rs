@@ -29,6 +29,7 @@ mod browsers;
 mod characters;
 mod clocks;
 mod context;
+mod controls;
 mod desktop;
 mod doctor;
 mod documents;
@@ -71,8 +72,6 @@ mod atspi;
 #[cfg(target_os = "linux")]
 mod bus;
 #[cfg(target_os = "linux")]
-mod controls;
-#[cfg(target_os = "linux")]
 mod desktop_context;
 #[cfg(target_os = "linux")]
 mod engine;
@@ -101,6 +100,9 @@ mod speech;
 #[cfg(target_os = "linux")]
 mod system;
 #[cfg(target_os = "linux")]
+mod system_tools;
+#[cfg(windows)]
+#[path = "session/system_tools/windows.rs"]
 mod system_tools;
 #[cfg(target_os = "linux")]
 mod terminal;

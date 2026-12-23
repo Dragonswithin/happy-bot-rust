@@ -5,7 +5,7 @@
 //! the dispatcher never reaches `run`. When a tool is ported, its stand-in goes
 //! away. See `session::absent` for the features around the assistant.
 use super::{Result, Value};
-use crate::session::{Session, absent::later};
+use crate::session::absent::later;
 
 /// Tools that work on files, from the chat's project folder.
 #[cfg(not(feature = "commands"))]
@@ -65,22 +65,6 @@ pub(super) mod gui {
         String::new()
     }
 }
-pub(super) mod desktop {
-    use super::*;
-    pub(in crate::session) fn owns(_: &str) -> bool {
-        false
-    }
-    pub(in crate::session) fn offered(_: &str) -> bool {
-        false
-    }
-    pub(in crate::session) async fn classify(_: &str, _: &Value) -> Option<&'static str> {
-        None
-    }
-    pub(in crate::session) async fn run(_: &Session, _: &str, _: &Value) -> Result<String> {
-        later()
-    }
-}
-
 /// Until the protection has passed on the test machine (docs/WINDOWS.md).
 #[cfg(not(feature = "commands"))]
 pub(super) mod shell {

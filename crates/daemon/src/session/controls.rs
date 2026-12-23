@@ -3,55 +3,33 @@
 //! reverses its own kinds, asks `tools::reversal` first for files and hands
 //! device and settings kinds to `system_tools::reverse`; `danger` also applies
 //! that owner's rules.
-mod change;
+//!
+//! This file holds what is the same everywhere. `system` reads and changes the
+//! computer: `linux` with the programs and services of the desktop, `windows`
+//! with Windows itself. Its `NAMES` say which tools exist there. A typed command
+//! for a tool that does not exist is no command.
+mod arguments;
 mod commands;
-mod state;
+#[cfg(target_os = "linux")]
+#[path = "controls/linux.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "controls/windows.rs"]
+mod system;
 use super::{
     Session,
     api::{Fault, Input, Result},
-    bus, notify, permissions, process, reminders, tools, undo,
+    notify, permissions, reminders, tools, undo,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
+pub(super) use system::NAMES;
+#[cfg(windows)]
+pub(super) use system::silent;
 use tokio::sync::{Mutex, Semaphore};
 
 static CHANGES: Mutex<()> = Mutex::const_new(());
 static READS: Semaphore = Semaphore::const_new(3);
-pub(super) const NAMES: &[&str] = &[
-    "get_volume",
-    "set_volume",
-    "media_control",
-    "set_radio",
-    "list_color_schemes",
-    "set_color_scheme",
-    "session_action",
-    "send_notification",
-    "get_brightness",
-    "set_brightness",
-    "get_power_profile",
-    "set_power_profile",
-    "set_night_light",
-    "do_not_disturb",
-    "battery_status",
-    "keyboard_layouts",
-    "set_keyboard_layout",
-    "undo_change",
-];
-async fn read_command(name: &str, args: &[&str]) -> Result<String> {
-    let out = process::run(
-        process::command(name)?.env("LC_ALL", "C").args(args),
-        &[],
-        256 * 1024,
-        6,
-    )
-    .await?;
-    if !out.success {
-        return Err(Fault::failed(format!(
-            "{name} could not complete that request."
-        )));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
-}
 pub(super) fn danger(name: &str, args: &Value) -> bool {
     name == "session_action"
         && matches!(
@@ -60,47 +38,13 @@ pub(super) fn danger(name: &str, args: &Value) -> bool {
         )
         || super::system_tools::danger(name, args)
 }
-async fn media(a: &Value) -> Result<String> {
-    let method = match a["action"].as_str() {
-        Some("play_pause") => "PlayPause",
-        Some("play") => "Play",
-        Some("pause") => "Pause",
-        Some("stop") => "Stop",
-        Some("next") => "Next",
-        Some("previous") => "Previous",
-        _ => return Err(Fault::invalid("Choose a player action.")),
-    };
-    let names: Vec<String> = bus::proxy(
-        "org.freedesktop.DBus",
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus",
-    )
-    .await?
-    .call("ListNames", &())
-    .await
-    .map_err(bus::unavailable)?;
-    let wanted = a["player"].as_str().unwrap_or("").to_lowercase();
-    let target = names
-        .iter()
-        .find(|s| s.starts_with("org.mpris.MediaPlayer2.") && s.to_lowercase().contains(&wanted))
-        .ok_or_else(|| Fault::missing("No matching media player is running."))?;
-    bus::proxy(
-        target,
-        "/org/mpris/MediaPlayer2",
-        "org.mpris.MediaPlayer2.Player",
-    )
-    .await?
-    .call::<_, _, ()>(method, &())
-    .await
-    .map_err(bus::unavailable)?;
-    Ok(format!("Sent {method} to {target}."))
-}
 async fn reverse(s: &Session, id: &str) -> Result<String> {
     let entry = undo::target(id)?;
     if let Some(result) = tools::reversal::undo(s, &entry).await {
         return result;
     }
     let name = match entry["kind"].as_str() {
+        #[cfg(target_os = "linux")]
         Some("wallpaper") => {
             if !tools::enabled(&s.settings().value, "set_wallpaper") {
                 return Err(Fault::denied("The tool for this change is switched off."));
@@ -142,14 +86,14 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
     if !tools::enabled(&s.settings().value, name) {
         return Err(Fault::denied("The tool for this change is switched off."));
     }
-    let report = change::apply(name, &entry["data"], false).await?;
+    let report = system::apply(name, &entry["data"], false).await?;
     undo::mark(&entry["id"])?;
     Ok(report)
 }
 pub(super) async fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
     Ok(match name {
         "get_volume" => {
-            let v = state::item("volume").await?;
+            let v = system::item("volume").await?;
             format!(
                 "Volume {}%{}",
                 v["percent"],
@@ -158,18 +102,19 @@ pub(super) async fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
         }
         "get_brightness" => format!(
             "Screen brightness {}%.",
-            state::item("brightness").await?["percent"]
+            system::item("brightness").await?["percent"]
         ),
-        "keyboard_layouts" => state::item("keyboard").await?.to_string(),
-        "get_power_profile" => state::item("power_profile").await?.to_string(),
-        "battery_status" => state::item("battery").await?.to_string(),
+        "keyboard_layouts" => system::item("keyboard").await?.to_string(),
+        "get_power_profile" => system::item("power_profile").await?.to_string(),
+        "battery_status" => system::item("battery").await?.to_string(),
+        #[cfg(target_os = "linux")]
         "list_color_schemes" => {
-            let (names, current) = state::schemes().await?;
+            let (names, current) = system::schemes().await?;
             format!("Current: {current}\nAvailable: {}", names.join(", "))
         }
-        "media_control" => media(a).await?,
+        "media_control" => system::media(a).await?,
         "send_notification" => {
-            let title = change::text(a, "title")?;
+            let title = arguments::text(a, "title")?;
             let body = a["body"].as_str().unwrap_or("");
             notify::show(title, body, false).await?;
             "Notification shown.".into()
@@ -179,7 +124,7 @@ pub(super) async fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
             if name == "undo_change" {
                 reverse(s, a["id"].as_str().unwrap_or("")).await?
             } else {
-                change::apply(name, a, true).await?
+                system::apply(name, a, true).await?
             }
         }
     })
@@ -244,37 +189,47 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
         };
         message = Some(direct(s, name, args, "the quick settings").await?)
     }
-    let mut result = state::read().await;
+    let mut result = read().await;
     if let Some(message) = message {
         result["message"] = message.into()
     }
     Ok(result)
 }
 
+/// The state of everything this computer has, for the page.
+async fn read() -> Value {
+    let mut out = json!({"ok":true});
+    let replies = futures_util::future::join_all(
+        system::SHOWN
+            .iter()
+            .map(|key| tokio::time::timeout(Duration::from_secs(3), system::item(key))),
+    )
+    .await;
+    for (key, v) in system::SHOWN.iter().zip(replies) {
+        out[*key] = v.ok().and_then(|x| x.ok()).unwrap_or_default();
+    }
+    out
+}
+
+/// A complete command that can be done here.
+fn command(text: &str) -> Option<commands::Command> {
+    commands::parse(text)
+        .filter(|c| c.tool == "set_reminder" || NAMES.contains(&c.tool))
+        .filter(|c| {
+            c.tool != "set_volume" || c.args["percent"].as_i64() <= Some(system::LOUDEST.into())
+        })
+}
 pub(super) fn row(text: &str) -> Option<Value> {
-    let c = commands::parse(text)?;
+    let c = command(text)?;
     Some(
         json!({"kind":"quick","title":c.title,"icon":c.icon,"subtitle":"Command · Press Enter to do it","action":{"type":"command","target":text.split_whitespace().collect::<Vec<_>>().join(" ")}}),
     )
 }
 pub(super) async fn activate(s: &Session, text: &str) -> Option<Result> {
-    let c = commands::parse(text)?;
+    let c = command(text)?;
     let result = direct(s, c.tool, c.args, "the search bar").await;
     if result.is_ok() {
-        tokio::spawn(async move {
-            let _ = tokio::time::timeout(Duration::from_secs(1), async {
-                if let Ok(proxy) = bus::proxy(
-                    "org.kde.plasmashell",
-                    "/org/kde/osdService",
-                    "org.kde.osdService",
-                )
-                .await
-                {
-                    let _ = proxy.call::<_, _, ()>("showText", &(c.icon, c.title)).await;
-                }
-            })
-            .await;
-        });
+        system::announce(c.icon, c.title);
     }
     Some(result.map(|message| json!({"ok":true,"message":message})))
 }

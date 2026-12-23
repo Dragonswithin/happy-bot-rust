@@ -1,33 +1,50 @@
 //! Window tools: list, describe, focus, close, place, resize and change the
-//! state of application windows through KWin scripts (`kwin::run`), the only
-//! interface KWin offers for this on Wayland.
+//! state of application windows.
 //!
-//! Windows are addressed by the `window` argument: a KWin internal id (braces
-//! optional), text matched case-insensitively against the application and
-//! title, or `current` (the default) for the window the user is working in.
-//! Text must match exactly one window. None or several fail with a candidate
-//! list carrying ids, so a stale or vague reference never acts on a guess.
-//! Inspection (`inspect`) also reaches dialogs and prefers an exact title.
+//! Windows are addressed by the `window` argument: an id, text matched
+//! case-insensitively against the application and title, or `current` (the
+//! default) for the window the user is working in. Text must match exactly one
+//! window. None or several fail with a candidate list carrying ids, so a stale or
+//! vague reference never acts on a guess. Inspection (`inspect`) also reaches
+//! dialogs and prefers an exact title.
 //!
-//! KWin applies geometry after a script returns, so placement replies report
-//! the requested geometry, as the reference does; the contract tests read
-//! the mock compositor's state back independently. Before a window is placed,
-//! resized or changed in state its current place is written to the undo
-//! journal (`undo::record("window", ...)`), and `undo_window` puts it back.
-//! `close_window` asks the window to close and polls KWin for up to
-//! `CLOSE_WAIT` before reporting whether it went or is still open behind a
-//! prompt. Without KWin every call fails with KWin's `unavailable` fault.
+//! This file holds the rules and the answers. `system` finds a window and acts on
+//! it: `linux` through KWin scripts, `windows` through Windows itself. Before a
+//! window is placed, resized or changed in state its current place is written to
+//! the undo journal (`undo::record("window", ...)`), and `undo_window` puts it back.
+//! `close_window` asks the window to close and looks for up to `CLOSE_WAIT` before
+//! reporting whether it went or is still open behind a prompt. `all_windows` has
+//! the tools that concern every window.
 use super::super::{
     api::{Fault, Result},
-    kwin, undo,
+    undo,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-pub(super) use super::window_scripts::GEOMETRY_JS;
-use super::window_scripts::{
-    ARRANGE_JS, FIND_JS, LIST_INSPECTABLE_JS, LIST_WINDOWS_JS, STATE_JS, UNDO_JS,
-};
+#[cfg(target_os = "linux")]
+#[path = "windows/linux.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "windows/windows.rs"]
+mod system;
+pub(super) use system::*;
+
+/// What to do with the one window that a request names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Act {
+    Look,
+    Focus,
+    Close,
+    /// Place it by one of `LAYOUTS`.
+    Arrange,
+    /// Set its position and size.
+    Move,
+    /// Set one of `STATES`.
+    Change,
+    /// Put it back to what `origin` told.
+    Undo,
+}
 
 pub(super) const LAYOUTS: &[&str] = &[
     "left",
@@ -42,7 +59,6 @@ pub(super) const LAYOUTS: &[&str] = &[
     "center",
     "restore",
 ];
-pub(super) const FOCUSED_WINDOW_HINT: &str = "This is the focused window. If the user named a different window or dialog, pass that name to ui_snapshot to read it without switching focus.";
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
 const CLOSE_POLL: Duration = Duration::from_millis(200);
 
@@ -79,20 +95,8 @@ pub(super) fn text(v: &Value) -> String {
 pub(super) fn failure(msg: impl Into<String>) -> Fault {
     Fault::failed(msg)
 }
-/// Run a snippet with the window-description helpers in scope.
-pub(super) async fn script(body: &str) -> Result<Value> {
-    kwin::run(&format!("{}{body}", kwin::WINDOW_FIELDS_JS)).await
-}
-/// Every ordinary window KWin lists, described.
-pub(super) async fn list() -> Result<Vec<Value>> {
-    Ok(script(LIST_WINDOWS_JS)
-        .await?
-        .as_array()
-        .cloned()
-        .unwrap_or_default())
-}
-/// Find the one window `arguments.window` names and run `action` on it.
-pub(super) async fn on_window(arguments: Value, action: &str, inspect: bool) -> Result<Value> {
+/// Find the one window `arguments.window` names and do something with it.
+pub(super) async fn on_window(arguments: Value, act: Act, inspect: bool) -> Result<Value> {
     let target = arguments["window"]
         .as_str()
         .map(str::trim)
@@ -102,12 +106,7 @@ pub(super) async fn on_window(arguments: Value, action: &str, inspect: bool) -> 
     let mut payload = arguments;
     payload["window"] = json!(target);
     payload["inspect"] = json!(inspect);
-    let result = kwin::run(&format!(
-        "{}{}var args = {payload};\n{FIND_JS}{action}",
-        kwin::WINDOW_FIELDS_JS,
-        kwin::CURRENT_WINDOW_JS
-    ))
-    .await?;
+    let result = system::act(payload, act).await?;
     if let Some(matched) = result["matched"].as_u64() {
         if inspect && matched == 0 {
             return Err(failure(format!(
@@ -150,31 +149,12 @@ pub(super) async fn on_window(arguments: Value, action: &str, inspect: bool) -> 
     }
     Ok(result)
 }
-/// KWin's description of the one window `window` names.
+/// The description of the one window `window` names.
 pub(super) async fn describe_window(window: &str, inspect: bool) -> Result<Value> {
-    Ok(on_window(
-        json!({"window": window}),
-        "return { window: describe(w) };",
-        inspect,
-    )
-    .await?["window"]
-        .clone())
-}
-/// Every window, dialogs included, belonging to process `pid`; empty when KWin is unreachable.
-pub(super) async fn windows_of_process(pid: i64) -> Vec<Value> {
-    script(&format!("return workspace.windowList().filter(function (w) {{ return w.pid === {pid} && !w.deleted; }}).map(describe);"))
-        .await
-        .ok()
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
+    Ok(on_window(json!({"window": window}), Act::Look, inspect).await?["window"].clone())
 }
 pub(super) async fn focus(window: &str) -> Result<String> {
-    let result = on_window(
-        json!({"window": window}),
-        "w.minimized = false; workspace.activeWindow = w; return { window: describe(w) };",
-        false,
-    )
-    .await?;
+    let result = on_window(json!({"window": window}), Act::Focus, false).await?;
     Ok(format!("Focused: {}", describe(&result["window"])))
 }
 fn optional_int(a: &Value, name: &str) -> Result<Value> {
@@ -197,10 +177,9 @@ async fn remember_place(a: &Value, verb: &str) {
     let Ok(before) = describe_window(a["window"].as_str().unwrap_or("current"), false).await else {
         return;
     };
-    let mut data = json!({"window": before["id"]});
-    for name in ["x", "y", "width", "height", "minimized", "fullscreen"] {
-        data[name] = before[name].clone();
-    }
+    let Some(data) = origin(&before).await else {
+        return;
+    };
     let _ = undo::record(
         "window",
         &format!(
@@ -211,21 +190,9 @@ async fn remember_place(a: &Value, verb: &str) {
         data,
     );
 }
-async fn still_open(id: &str) -> bool {
-    let script = format!(
-        "var id = {};\nreturn workspace.windowList().some(function (w) {{ return !w.deleted && String(w.internalId) === id; }});",
-        json!(id)
-    );
-    kwin::run(&script).await.map_or(true, |v| v == true)
-}
 async fn close(a: &Value) -> Result<String> {
-    let window = on_window(
-        json!({"window": a["window"]}),
-        "var info = describe(w); w.closeWindow(); return { window: info };",
-        false,
-    )
-    .await?["window"]
-        .clone();
+    let window =
+        on_window(json!({"window": a["window"]}), Act::Close, false).await?["window"].clone();
     let id = text(&window["id"]);
     let deadline = Instant::now() + CLOSE_WAIT;
     while still_open(&id).await {
@@ -251,44 +218,35 @@ async fn close(a: &Value) -> Result<String> {
     Ok(format!("Closed: {}", describe(&window)))
 }
 async fn list_windows() -> Result<String> {
-    let all = script(LIST_INSPECTABLE_JS).await?;
-    let lines = all
-        .as_array()
-        .into_iter()
-        .flatten()
+    let lines = all(true)
+        .await?
+        .iter()
         .map(|w| {
-            let flags = ["active", "minimized", "fullscreen"]
+            let flags = ["active", "minimized", "maximized", "fullscreen"]
                 .into_iter()
                 .filter(|f| w[*f] == true)
                 .collect::<Vec<_>>();
-            format!(
-                "{}  desktop {}{}",
-                describe(w),
-                text(&w["desktop"]),
-                if flags.is_empty() {
-                    String::new()
-                } else {
-                    format!("  [{}]", flags.join(", "))
-                }
-            )
+            let mut line = describe(w);
+            if !w["desktop"].is_null() {
+                line += &format!("  desktop {}", text(&w["desktop"]));
+            }
+            if !flags.is_empty() {
+                line += &format!("  [{}]", flags.join(", "));
+            }
+            line
         })
         .collect::<Vec<_>>();
     if lines.is_empty() {
         return Ok("(no application windows are open)".into());
     }
-    Ok(format!(
-        "{}\nTo read a window's displayed message or progress, use ui_snapshot with its id when available.",
-        lines.join("\n")
-    ))
+    Ok(format!("{}{LISTED_HINT}", lines.join("\n")))
 }
 async fn active_window() -> Result<String> {
-    let window = kwin::current_window()
-        .await
-        .map_err(|e| failure(e.message))?;
+    let window = current().await?;
     let Some(fields) = window.as_object() else {
         return Err(failure("no window is focused"));
     };
-    // The reference prints KWin's fields in its own order, skipping empty ones.
+    // The reference's order, without empty fields.
     let mut lines = [
         "id",
         "title",
@@ -309,7 +267,9 @@ async fn active_window() -> Result<String> {
     .filter(|(_, v)| !matches!(v, Value::Null | Value::Bool(false)) && **v != json!(""))
     .map(|(k, v)| format!("{k}: {}", python_value(v)))
     .collect::<Vec<_>>();
-    lines.push(FOCUSED_WINDOW_HINT.into());
+    if !FOCUSED_WINDOW_HINT.is_empty() {
+        lines.push(FOCUSED_WINDOW_HINT.into());
+    }
     Ok(lines.join("\n"))
 }
 /// How Python's `str()` prints a JSON scalar, for the reference's `key: value` lines.
@@ -337,7 +297,7 @@ pub(super) async fn run(name: &str, a: &Value) -> Result<String> {
             remember_place(a, "Arranged").await;
             let result = on_window(
                 json!({"window": a["window"], "layout": layout, "screen": screen}),
-                ARRANGE_JS,
+                Act::Arrange,
                 false,
             )
             .await?;
@@ -360,7 +320,7 @@ pub(super) async fn run(name: &str, a: &Value) -> Result<String> {
                 }
             }
             remember_place(a, "Moved").await;
-            let result = on_window(geometry, GEOMETRY_JS, false).await?;
+            let result = on_window(geometry, Act::Move, false).await?;
             Ok(format!("Now: {}", describe(&result["window"])))
         }
         "set_window_state" => {
@@ -369,16 +329,14 @@ pub(super) async fn run(name: &str, a: &Value) -> Result<String> {
                 state[name] = optional_bool(a, name)?;
             }
             state["desktop"] = optional_int(a, "desktop")?;
-            if ["minimized", "fullscreen", "keep_above", "desktop"]
-                .iter()
-                .all(|n| state[n].is_null())
-            {
-                return Err(failure(
-                    "give at least one of minimized, fullscreen, keep_above, desktop",
-                ));
+            if STATES.iter().all(|n| state[*n].is_null()) {
+                return Err(failure(format!(
+                    "give at least one of {}",
+                    STATES.join(", ")
+                )));
             }
             remember_place(a, "Changed").await;
-            let result = on_window(state, STATE_JS, false).await?;
+            let result = on_window(state, Act::Change, false).await?;
             Ok(format!("Now: {}", describe(&result["window"])))
         }
         _ => Err(Fault::invalid("That tool is unavailable.")),
@@ -386,11 +344,7 @@ pub(super) async fn run(name: &str, a: &Value) -> Result<String> {
 }
 /// Undo of a recorded window place (`undo::record("window", ...)`).
 pub(super) async fn undo_window(data: &Value) -> Result<String> {
-    let mut args = json!({"window": data["window"]});
-    for name in ["x", "y", "width", "height", "minimized", "fullscreen"] {
-        args[name] = data[name].clone();
-    }
-    let result = on_window(args, UNDO_JS, false).await?;
+    let result = on_window(data.clone(), Act::Undo, false).await?;
     Ok(format!(
         "Put the window back: {}",
         describe(&result["window"])

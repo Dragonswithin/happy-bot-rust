@@ -1,4 +1,4 @@
-//! KWin script snippets for the window tools (`windows.rs`), run by
+//! KWin script snippets for the window tools (`linux.rs`), run by
 //! `kwin::run` after `kwin::WINDOW_FIELDS_JS` and `kwin::CURRENT_WINDOW_JS`.
 //!
 //! `FIND_JS` expects `var args` with `window` (id, text, `current` or "") and

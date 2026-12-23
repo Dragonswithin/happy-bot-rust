@@ -44,7 +44,7 @@ static MEMORY_NOTE: LazyLock<Regex> =
 
 /// Browser windows, the active one last.
 async fn browser_windows() -> Result<Vec<Value>> {
-    let listed = windows::list()
+    let listed = windows::all(false)
         .await
         .map_err(|e| failure(format!("the windows could not be listed: {}", e.message)))?;
     let mut found: Vec<Value> = listed.into_iter().filter(is_browser).collect();

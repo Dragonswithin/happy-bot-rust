@@ -1,5 +1,5 @@
-//! One entry point for the desktop tool owners: windows, workspaces and
-//! layouts, panels and widgets, GUI control, application commands, screen,
+//! One entry point for the desktop tool owners: windows and their layouts,
+//! workspaces, panels and widgets, GUI control, application commands, screen,
 //! browser and notifications.
 //!
 //! `offered` decides which of these the registry advertises: all of them,
@@ -12,7 +12,8 @@
 //! owning module. Undo of window places and added widgets is `undo`.
 use super::super::{Session, api::Result, notices};
 use super::{
-    app_commands, browser, gui, notifications, panels, screen, widgets, windows, workspace,
+    all_windows, app_commands, browser, gui, notifications, panels, screen, widgets, windows,
+    workspace,
 };
 use serde_json::Value;
 
@@ -20,6 +21,7 @@ use serde_json::Value;
 pub(super) fn owns(name: &str) -> bool {
     [
         windows::NAMES,
+        all_windows::NAMES,
         workspace::NAMES,
         panels::NAMES,
         widgets::NAMES,
@@ -51,7 +53,9 @@ pub(super) async fn run(s: &Session, name: &str, args: &Value) -> Result<String>
     if windows::NAMES.contains(&name) {
         windows::run(name, args).await
     } else if workspace::NAMES.contains(&name) {
-        workspace::run(s, name, args).await
+        workspace::run(name, args).await
+    } else if all_windows::NAMES.contains(&name) {
+        all_windows::run(s, name, args).await
     } else if panels::NAMES.contains(&name) {
         panels::run(name, args).await
     } else if widgets::NAMES.contains(&name) {

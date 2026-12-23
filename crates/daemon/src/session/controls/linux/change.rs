@@ -1,34 +1,17 @@
-use super::{Fault, Result, Value, bus, json, read_command, state, undo};
+//! Changes to the settings of a Linux desktop, for `controls`.
+//!
+//! Each change goes through the desktop's own program or service. What was there
+//! before is kept in the undo journal (`arguments::remember`) unless `record` says
+//! that this is already an undo.
+use super::{
+    Fault, LOUDEST, Result, Value,
+    arguments::{boolean, percent, remember, text},
+    bus, json, read_command, state,
+};
 use crate::session::{bus::unavailable, process};
 use std::{collections::HashMap, time::Duration};
 use tokio::sync::Mutex;
 
-pub(super) fn text<'a>(a: &'a Value, key: &str) -> Result<&'a str> {
-    a[key]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && s.len() < 4096 && !s.contains('\0'))
-        .ok_or_else(|| Fault::invalid(format!("Enter a valid {key}.")))
-}
-fn boolean(a: &Value, key: &str) -> Result<bool> {
-    a[key]
-        .as_bool()
-        .ok_or_else(|| Fault::invalid("This setting is on or off."))
-}
-fn percent(a: &Value, lo: i32, hi: i32) -> Result<i32> {
-    a["percent"]
-        .as_f64()
-        .filter(|n| *n >= lo as f64 && *n <= hi as f64)
-        .map(|n| n.round_ties_even() as i32)
-        .ok_or_else(|| Fault::invalid(format!("Choose a percentage between {lo} and {hi}.")))
-}
-fn remember(record: bool, name: &str, summary: &str, value: Value) -> String {
-    if record && undo::record(name, summary, value).is_err() {
-        format!("{summary} Undo could not be saved.")
-    } else {
-        summary.to_owned()
-    }
-}
 static INHIBITOR: Mutex<Option<(u32, u64)>> = Mutex::const_new(None);
 static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 async fn dnd(a: &Value) -> Result<String> {
@@ -71,7 +54,7 @@ async fn dnd(a: &Value) -> Result<String> {
     });
     Ok(format!("Do Not Disturb is on for {minutes} minutes."))
 }
-pub(super) async fn session(action: &str) -> Result<String> {
+async fn session(action: &str) -> Result<String> {
     match action {
         "lock" => {
             process::text("loginctl", &["lock-session"]).await?;
@@ -110,11 +93,15 @@ pub(super) async fn session(action: &str) -> Result<String> {
     }
     Ok(format!("Requested {action}."))
 }
-pub(super) async fn apply(name: &str, a: &Value, record: bool) -> Result<String> {
+pub(in crate::session::controls) async fn apply(
+    name: &str,
+    a: &Value,
+    record: bool,
+) -> Result<String> {
     Ok(match name {
         "set_volume" => {
             let p = (!a["percent"].is_null())
-                .then(|| percent(a, 0, 150))
+                .then(|| percent(a, 0, LOUDEST))
                 .transpose()?;
             let mute = (!a["mute"].is_null())
                 .then(|| boolean(a, "mute"))

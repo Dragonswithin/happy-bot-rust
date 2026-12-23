@@ -15,8 +15,9 @@ use serde_json::Value;
 pub(super) use services::*;
 
 /// What the app leaves out, by id: setup steps (FirstRunSetup.qml), start tiles
-/// (AssistantWelcome.qml) and groups of tools (SetupBehavior.qml). The last five
-/// are parts of pages: the terminal, tool programs, plugins, and servers that
+/// (AssistantWelcome.qml) and groups of tools (SetupBehavior.qml). `network` is the
+/// part of the group `system` that has radios, the appearance and the like. The last
+/// five are parts of pages: the terminal, tool programs, plugins, and servers that
 /// Happy Bot runs itself. `/health` reports `missing`.
 const MISSING: &[&str] = &[
     "storage",
@@ -26,12 +27,11 @@ const MISSING: &[&str] = &[
     "photos",
     "pictures",
     "office",
-    "quick",
     "system",
     "help",
     "fix",
     "phone",
-    "windows",
+    "network",
     "gui",
     "notifications",
     "browser",
@@ -59,43 +59,6 @@ pub(super) fn later<T>() -> Result<T> {
         "unavailable",
         "This is not available on Windows yet.",
     ))
-}
-
-/// Volume, brightness, media, radios and the color scheme. Notifications can be
-/// shown and changes to files undone. Nothing else is recorded here.
-pub(super) mod controls {
-    use super::{
-        super::{Session, notify, tools, undo},
-        *,
-    };
-    pub(in crate::session) const NAMES: &[&str] = &["send_notification", "undo_change"];
-    /// Asked for every tool. None of those that this module would judge exist.
-    pub(in crate::session) fn danger(_: &str, _: &Value) -> bool {
-        false
-    }
-    pub(in crate::session) fn row(_: &str) -> Option<Value> {
-        None
-    }
-    pub(in crate::session) async fn activate(_: &Session, _: &str) -> Option<Result> {
-        None
-    }
-    pub(in crate::session) async fn route(_: &Session, _: &Input) -> Result {
-        later()
-    }
-    pub(in crate::session) async fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
-        if name == "send_notification" {
-            let title = a["title"]
-                .as_str()
-                .ok_or_else(|| Fault::invalid("Enter a title."))?;
-            notify::show(title, a["body"].as_str().unwrap_or(""), false).await?;
-            return Ok("Notification shown.".into());
-        }
-        let entry = undo::target(a["id"].as_str().unwrap_or(""))?;
-        match tools::reversal::undo(s, &entry).await {
-            Some(result) => result,
-            None => Err(Fault::invalid("That change cannot be undone here.")),
-        }
-    }
 }
 
 /// Actions of other applications, and the tool programs they bring along.
@@ -329,14 +292,5 @@ pub(super) mod system {
         pub(in crate::session) async fn graphics() -> Vec<Value> {
             Vec::new()
         }
-    }
-}
-
-/// Displays, sound devices, network, printers and desktop settings.
-pub(super) mod system_tools {
-    use super::{super::assistant::Turn, *};
-    pub(in crate::session) const NAMES: &[&str] = &[];
-    pub(in crate::session) async fn run(_: &mut Turn, _: &str, _: &Value) -> Result<String> {
-        later()
     }
 }

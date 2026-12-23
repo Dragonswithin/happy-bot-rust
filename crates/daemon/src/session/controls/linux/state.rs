@@ -1,7 +1,6 @@
 //! Each row is optional. One absent device must not hide another.
-use super::{Fault, Result, Value, bus, json, read_command};
+use super::{Fault, Result, bus, json, read_command};
 use crate::session::bus::unavailable;
-use std::time::Duration;
 use zbus::Proxy;
 
 pub(super) const SINK: &str = "@DEFAULT_AUDIO_SINK@";
@@ -56,7 +55,7 @@ fn fields(text: &str, field: &str) -> Option<String> {
         .find(|(k, _)| k.trim() == field)
         .map(|(_, v)| v.trim().to_owned())
 }
-pub(super) async fn schemes() -> Result<(Vec<String>, String)> {
+pub(in crate::session::controls) async fn schemes() -> Result<(Vec<String>, String)> {
     if bus::desktop("GNOME") {
         let v = read_command("gsettings", &["get", COLOR_SCHEMA, "color-scheme"]).await?;
         return Ok((
@@ -87,7 +86,7 @@ pub(super) async fn schemes() -> Result<(Vec<String>, String)> {
     }
     Ok((all, current))
 }
-pub(super) async fn item(key: &str) -> Result {
+pub(in crate::session::controls) async fn item(key: &str) -> Result {
     Ok(match key {
         "volume" => {
             let line = read_command("wpctl", &["get-volume", SINK]).await?;
@@ -178,26 +177,4 @@ pub(super) async fn item(key: &str) -> Result {
         }
         _ => return Err(missing()),
     })
-}
-pub(super) async fn read() -> Value {
-    let mut out = json!({"ok":true});
-    let keys = [
-        "volume",
-        "brightness",
-        "wifi",
-        "bluetooth",
-        "dnd",
-        "night_light",
-        "power_profile",
-        "keyboard",
-        "battery",
-    ];
-    let replies = futures_util::future::join_all(
-        keys.map(|key| tokio::time::timeout(Duration::from_secs(3), item(key))),
-    )
-    .await;
-    for (key, v) in keys.into_iter().zip(replies) {
-        out[key] = v.ok().and_then(|x| x.ok()).unwrap_or_default();
-    }
-    out
 }
