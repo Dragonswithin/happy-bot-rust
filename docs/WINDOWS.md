@@ -52,7 +52,7 @@ isolation. Linux tests must give the same results after every move.
 | Battery, lock, sleep, restart (`power`) | UPower, logind and the session manager | Windows' power functions; a restart can be stopped by unsaved work |
 | Starting routines | systemd units, UPower, BlueZ | the daemon itself (`routines/keeper.rs`), with `surroundings` telling what is connected |
 | Space and folder sizes | `df` and `du` | the drive's own numbers and a walk through the folder (`usage`) |
-| Isolated commands | bubblewrap | Windows' process isolation (`protection`), only in builds with the feature `commands` |
+| Isolated commands | bubblewrap | Windows' process isolation (`protection`), built with the feature `commands`, which is the default |
 
 Happy Bot stores everything for a user in `%LOCALAPPDATA%\Happy Bot` (`Settings`, `Data`, `Session`), so that one
 rule keeps commands out of it. That folder survives a restart and Windows soon reuses process IDs. A program that
@@ -64,7 +64,7 @@ started after the session files were written therefore does not count as the dae
 The daemon and the command line build for Windows from the same source. Modules that need Linux desktop services
 are left out there, and `session/absent.rs` stands in for the ones shared code calls: a lookup finds nothing, and a
 request a person made is answered with "This is not available on Windows yet." No tool that starts a program is
-offered to a model, except for [commands](#commands) in a build that has them. `/health` lists what is missing (`MISSING` in `session/absent.rs`), and no page of the app offers
+offered to a model, except for [commands](#commands). `/health` lists what is missing (`MISSING` in `session/absent.rs`), and no page of the app offers
 it. Some names there stand for a part of a page, such as setting up a calendar server of one's own.
 
 There is no user service manager either. The app runs `happy-bot start`, which starts the daemon without a window
@@ -184,9 +184,9 @@ start it again. Bluetooth devices that only speak Low Energy are not noticed.
 
 ### Commands
 
-`run_command` uses Windows PowerShell. It is **not part of the package yet**: only the cargo feature `commands` builds
-it, and without that the programs do not even contain the isolation library. The feature becomes the default when the
-[hostile checks](#protection-checks) have passed in the test machine.
+`run_command` uses Windows PowerShell. It is part of the package since the
+[hostile checks](#protection-checks) passed in the test machine on 23 December 2026. A build of the daemon with
+`--no-default-features` leaves out the cargo feature `commands`, and with it the isolation library.
 
 What a command may do is decided in `tools/sandbox/windows.rs`:
 
@@ -218,7 +218,7 @@ change: a repository from somebody else can name programs that Git would start.
 ### Tool programs
 
 A tool server can be a program that talks over its input and output (`search/stdio.rs`). On Windows it runs in the same
-isolation as a command, in the same builds. It reads the drives without Happy Bot's own folders, changes only a temporary
+isolation as a command. It reads the drives without Happy Bot's own folders, changes only a temporary
 folder and reaches the internet unless Local Only is on. A service of this computer stays out of its reach, which
 differs from Linux.
 
@@ -314,7 +314,8 @@ and up to 100 GB of disk space, or 200 GB on a filesystem without reflinks.
 
 Tests run as `tester`, a standard user. `setup` is an administrator for maintenance only. The
 machine starts only on request, holds no real account or data, and accepts connections only from
-its own computer. It cannot reach services that listen on that computer's loopback address.
+its own computer. It cannot reach services that listen on that computer's loopback address, and its firewall
+blocks that computer's Docker networks, where the same services answer too.
 
 `tests/windows/cross.sh` runs cargo for Windows in a container, so a change can be checked and
 test programs built without leaving Linux.

@@ -5,7 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-# Protected commands on Windows; see crates/platform. No effect on Linux.
+# Protected commands on Windows; see crates/platform. No effect on Linux. Without it
+# the Windows programs offer no commands, and do not contain mxc-sdk at all.
+default = ["commands"]
 commands = ["happy-bot-platform/commands"]
 
 [dependencies]

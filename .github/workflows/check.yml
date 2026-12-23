@@ -131,10 +131,8 @@ jobs:
           key: windows-1.99-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
-      # Not in the package yet, see docs/WINDOWS.md. This server cannot protect a
-      # command, so the tool must be absent here.
-      - run: cargo clippy --workspace --all-targets --locked -F happy-bot-daemon/commands -- -D warnings
-      - run: cargo test -p happy-bot-platform -p happy-bot-daemon --locked -F happy-bot-daemon/commands --bins --lib --test session -- commands protection powershell shell --nocapture
+      # A build that leaves the isolation library out has to stay possible.
+      - run: cargo clippy -p happy-bot-daemon --all-targets --locked --no-default-features -- -D warnings
       # The whole app as people get it, used through the keyboard and the screen.
       - uses: actions/cache@v4
         with:
@@ -206,18 +204,24 @@ jobs:
         if: ${{ !cancelled() && steps.protection.outputs.offered != 'true' }}
         run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml a_rule_that_cannot_be_enforced_is_refused -- --nocapture
       # A new Windows 11 still shows the page "Microsoft account" of its first
-      # sign-in. It covers the desktop and keeps the keyboard, so no window behind it
-      # can come forward. WWAHost is the program that shows it.
+      # sign-in, and Search opens behind it. Both keep the keyboard, and Windows lets
+      # no other program bring a window forward while one of them has it.
       - name: Leave the page of the first sign-in
         if: ${{ !cancelled() && matrix.expected }}
         run: |
+          Add-Type -Namespace Desk -Name Api -MemberDefinition '
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);'
+          $keys = New-Object -ComObject WScript.Shell
           foreach ($try in 1..6) {
-            $page = @(Get-Process WWAHost -ErrorAction Ignore)
-            "Pages: $($page.Count)"
-            $page | Stop-Process -Force
+            [uint32]$id = 0
+            [void][Desk.Api]::GetWindowThreadProcessId([Desk.Api]::GetForegroundWindow(), [ref]$id)
+            $front = Get-Process -Id $id -ErrorAction Ignore
+            "In front: $($front.ProcessName)"
+            if ($front.ProcessName -eq 'WWAHost') { $front | Stop-Process -Force }
+            elseif ($front.ProcessName -in 'SearchHost', 'StartMenuExperienceHost') { $keys.SendKeys('{ESC}') }
             Start-Sleep 5
           }
-          Get-Process WWAHost, explorer -ErrorAction Ignore | Format-Table Id, ProcessName, StartTime
           exit 0
       # Not about protection, but this is the only Windows 11 here, and a server
       # may lack what reads documents or converts sound.
@@ -242,4 +246,4 @@ jobs:
         if: ${{ !cancelled() && steps.protection.outputs.offered == 'true' }}
         env:
           HAPPY_BOT_COMMANDS_REQUIRED: 1
-        run: cargo test -p happy-bot-daemon --locked -F commands --test session -- commands --nocapture
+        run: cargo test -p happy-bot-daemon --locked --test session -- commands --nocapture

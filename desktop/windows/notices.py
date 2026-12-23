@@ -5,7 +5,8 @@ icons are kept in this repository (`licenses`). What Qt itself is made of comes
 from the records Qt ships (`sbom`), and the Rust libraries bring their own files,
 which cargo has unpacked for the build. A library without a licence file stops
 the build, so nothing is left out silently, unless `SIBLINGS` names another library
-of the same project that has it. Needs cargo on the PATH.
+of the same project that has it, or `PROJECTS` a copy of its project's own file, kept in
+`library-licenses`. Needs cargo on the PATH.
 """
 
 import json
@@ -18,6 +19,9 @@ TARGET = "x86_64-pc-windows-msvc"
 FILES = ("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "UNLICENSE")
 # Libraries published without their licence file, and the one of the same project that has it.
 SIBLINGS = {"alloc-stdlib": "alloc-no-stdlib"}
+# Libraries whose project has the file only in its repository.
+PROJECTS = {"flatbuffers": "flatbuffers.txt", "mxc-sdk": "mxc.txt",
+            "tracelogging": "tracelogging.txt", "tracelogging_macros": "tracelogging.txt"}
 ABOUT = """Happy Bot is free software under the MIT licence (Happy Bot.txt). It contains:
 
 - Qt {qt}, https://www.qt.io, under the GNU Lesser General Public License 3 (LGPL-3.0.txt, which builds on
@@ -52,6 +56,8 @@ def rust(root):
         sibling = libraries.get(SIBLINGS.get(library["name"]))
         if not texts and sibling and all(library[k] == sibling[k] for k in ("repository", "license", "authors")):
             texts = files(sibling)
+        if not texts and library["name"] in PROJECTS:
+            texts = [HERE / "library-licenses" / PROJECTS[library["name"]]]
         if not texts:
             raise SystemExit(f"{library['name']} {library['version']} has no licence file")
         title = f"{library['name']} {library['version']} ({library['license']})"

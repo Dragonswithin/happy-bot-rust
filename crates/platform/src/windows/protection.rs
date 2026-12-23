@@ -16,9 +16,9 @@
 //!
 //! `starter` holds the two steps of the starter, `environment` the variables an
 //! isolated program gets, `programs` finds the file a command line means, and
-//! `index` spares PowerShell a long search for its commands. Only the cargo feature `commands` compiles this module,
-//! see docs/WINDOWS.md. `tests/windows/protection` attacks it with hostile
-//! commands.
+//! `index` spares PowerShell a long search for its commands. The cargo
+//! feature `commands`, which the daemon has by default, compiles this module, see
+//! docs/WINDOWS.md. `tests/windows/protection` attacks it with hostile commands.
 mod environment;
 pub mod index;
 mod programs;

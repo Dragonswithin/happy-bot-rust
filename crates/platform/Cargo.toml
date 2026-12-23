@@ -5,8 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-# Protected commands on Windows. Off until they pass on the test machine, see
-# docs/WINDOWS.md. Without it the programs do not contain mxc-sdk at all.
+# Protected commands on Windows, see docs/WINDOWS.md. The daemon switches it on.
 commands = ["dep:mxc-sdk"]
 
 [dependencies]

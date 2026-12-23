@@ -152,15 +152,15 @@ fn a_conversation_is_answered_and_kept() {
             .any(|e| e.to_string().contains("Hello from the model"))
     );
     assert!(!events.iter().any(|e| e["type"] == "error"), "{events:?}");
-    // Without protection for them, no command or program is offered to a model.
+    // Nothing that would run unprotected is offered to a model. `commands.rs` checks
+    // the two that a build with the protection may offer.
     if cfg!(windows) {
         let offered = asked["tools"].to_string();
-        for name in [
-            "run_command",
-            "run_in_terminal",
-            "open_terminal",
-            "git_diff",
-        ] {
+        let mut absent = vec!["run_in_terminal", "open_terminal"];
+        if cfg!(not(feature = "commands")) {
+            absent.extend(["run_command", "git_diff"]);
+        }
+        for name in absent {
             assert!(!offered.contains(&format!("\"{name}\"")), "{name}");
         }
         assert!(offered.contains("\"calculate\""));
