@@ -9,6 +9,10 @@
 # docs/ARCHITECTURE.md#desktop-prototype-and-integration-tests.
 [env]
 AWS_LC_SYS_USE_SYSTEM = "0"
+# mxc-sdk, which protects commands on Windows, otherwise puts a component into
+# release builds that reports every run to Microsoft and cannot be switched off.
+# Empty leaves it out, whatever the caller's environment says.
+MXC_TELEMETRY_COMPONENT_PATH = { value = "", force = true }
 
 # The Windows programs contain Microsoft's C runtime, so they start on a computer
 # that lacks it. Setup runs one of them before anything is installed.

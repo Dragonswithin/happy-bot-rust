@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+# Protected commands on Windows; see crates/platform. No effect on Linux.
+commands = ["happy-bot-platform/commands"]
+
 [dependencies]
 happy-bot-core.workspace = true
 happy-bot-platform.workspace = true

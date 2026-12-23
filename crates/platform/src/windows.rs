@@ -6,7 +6,8 @@
 //! Windows Search, `recent` reads the documents opened lately, `recycle` uses the
 //! Recycle Bin, `usage` measures drives and folders, `origin` reads the mark of a
 //! download, `notice` shows notifications, `sound` plays a cue, `surroundings`
-//! tells what is connected, and `com` holds what these share. The user is identified by the
+//! tells what is connected, and `com` holds what these share. `protection` runs
+//! commands inside Windows' isolation, in builds that offer them. The user is identified by the
 //! security identifier (SID) of this process. `Native` reports no desktop
 //! integration that could be controlled. Everything Happy Bot stores lies below
 //! one folder, `%LOCALAPPDATA%\Happy Bot`, so one rule can keep programs out.
@@ -39,6 +40,8 @@ pub mod login;
 pub mod notice;
 pub mod origin;
 pub mod process;
+#[cfg(feature = "commands")]
+pub mod protection;
 pub mod recent;
 pub mod recycle;
 mod session;
@@ -93,7 +96,7 @@ pub fn username() -> String {
 }
 
 /// The folder of everything Happy Bot stores for this user.
-fn storage_root() -> PathBuf {
+pub fn storage_root() -> PathBuf {
     xdg("LOCALAPPDATA", &home().join(r"AppData\Local")).join("Happy Bot")
 }
 pub fn settings_dir() -> PathBuf {
