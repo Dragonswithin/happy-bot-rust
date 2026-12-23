@@ -47,6 +47,7 @@ isolation. Linux tests must give the same results after every move.
 | Sounds | `pw-play`, `paplay` or `aplay` | `PlaySoundW` (`sound`) |
 | Starting routines | systemd units, UPower, BlueZ | the daemon itself (`routines/keeper.rs`), with `surroundings` telling what is connected |
 | Space and folder sizes | `df` and `du` | the drive's own numbers and a walk through the folder (`usage`) |
+| Isolated commands | bubblewrap | Windows' process isolation (`protection`), only in builds with the feature `commands` |
 
 Happy Bot stores everything for a user in `%LOCALAPPDATA%\Happy Bot` (`Settings`, `Data`, `Session`), so that one
 rule keeps commands out of it. That folder survives a restart and Windows soon reuses process IDs. A program that
@@ -58,7 +59,7 @@ started after the session files were written therefore does not count as the dae
 The daemon and the command line build for Windows from the same source. Modules that need Linux desktop services
 are left out there, and `session/absent.rs` stands in for the ones shared code calls: a lookup finds nothing, and a
 request a person made is answered with "This is not available on Windows yet." No tool that starts a program is
-offered to a model. `/health` lists what is missing (`MISSING` in `session/absent.rs`), and no page of the app offers
+offered to a model, except for [commands](#commands) in a build that has them. `/health` lists what is missing (`MISSING` in `session/absent.rs`), and no page of the app offers
 it. Some names there stand for a part of a page, such as setting up a calendar server of one's own.
 
 There is no user service manager either. The app runs `happy-bot start`, which starts the daemon without a window
@@ -127,6 +128,30 @@ at login; the setup check says when that is off. A time missed while the compute
 start. A folder counts when it has been quiet for five seconds, and what a routine changes in its own folder does not
 start it again. Bluetooth devices that only speak Low Energy are not noticed.
 
+### Commands
+
+`run_command` uses Windows PowerShell. It is **not part of the package yet**: only the cargo feature `commands` builds
+it, and without that the programs do not even contain the isolation library. The feature becomes the default when the
+[hostile checks](#protection-checks) have passed in the test machine.
+
+What a command may do is decided in `tools/sandbox/windows.rs`:
+
+- It reads the drives of this computer, except for Happy Bot's own folders. It changes the working folder and a
+  temporary folder of its own, which is deleted afterwards.
+- It reaches the internet unless Local Only is on, and never a service of this computer.
+- It gets only the variables that Windows itself sets, because people keep keys for online services in others.
+- Every command asks first, under every approval setting. The rules that judge a Bash command do not understand
+  PowerShell. A short list (`powershell_reads.rs`) of commands that only look runs without a question, but then also
+  without network and without a folder it could change.
+- One that needs administrator rights is refused with an explanation. A Windows that cannot enforce the rules is not
+  offered the tool at all.
+
+`happy_bot_platform::protection` enforces this. The daemon starts itself as the starter of a command. The starter makes
+a new desktop, starts itself once more on it, and that process hands the rules to Windows and starts PowerShell.
+The detour is needed because a program inherits the desktop of whoever starts it. The starter keeps the hidden folders
+open while the command runs: Windows denies them by path, and a folder with something open inside cannot be renamed.
+All processes are in the daemon's job, so Stop, a time limit and a crash of the daemon end everything.
+
 ### App window
 
 The app is the portable Qt Quick build that Linux desktops without Plasma use. `desktop/stage-portable.py --windows`
@@ -173,7 +198,8 @@ Setup is not signed yet, so Windows warns about it.
 ## Steps
 
 1. [ ] Test machine and a native build on GitHub's Windows runner.
-2. [ ] [Protection trial](#protection-trial). Nothing depends on the isolation library before it passes.
+2. [ ] [Protection checks](#protection-checks). They hold on GitHub's Windows 11 for ARM. The run in the test machine is
+   open, and commands stay out of the package until it passes.
 3. [x] Shared foundation, on Linux, with unchanged behavior.
 4. [ ] Daemon and command line on Windows. They build, and their scenarios run in the native GitHub job. The run in the
    test machine is open.
@@ -181,7 +207,8 @@ Setup is not signed yet, so Windows warns about it.
    run in the test machine is open.
 6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
 7. [ ] Chat and everyday tools. Written, and tested by the native GitHub job. The run in the test machine is open.
-8. [ ] Protected commands and tool programs.
+8. [ ] Protected commands and tool programs. [Commands](#commands) are written and switched off. Tool programs, Git,
+   conversions and developer tools are open.
 9. [ ] Installer: per user, without administrator rights, with update, rollback and removal. Written, and used by the
    native GitHub job. The run in the test machine is open.
 
@@ -204,16 +231,17 @@ its own computer. It cannot reach services that listen on that computer's loopba
 `tests/windows/cross.sh` runs cargo for Windows in a container, so a change can be checked and
 test programs built without leaving Linux.
 
-## Protection trial
+## Protection checks
 
-Linux runs commands in bubblewrap. The candidate on Windows is
+Linux runs commands in bubblewrap. Windows' counterpart is
 [Microsoft Execution Containers](https://learn.microsoft.com/en-us/windows/apps/develop/mxc/) (`mxc-sdk`, MIT).
 Version 1.3.0 asks Windows' `processmodel.dll` for a process security environment, puts the program in a job
-object, and has no weaker fallback. `tests/windows/protection` checks it with hostile commands, outside the
-workspace. All of this must hold for a standard user:
+object, changes no access list, and has no weaker fallback. `tests/windows/protection` attacks it with hostile
+commands, through the same code as the daemon. All of this must hold for a standard user:
 
 - cmd, PowerShell, Git, Python and Node work in the project folder.
-- The private folder stays unreadable, also through links, short names, network paths, copies and backups.
+- The private folder stays unreadable, also through links, short names, network paths, copies and backups, and also
+  when it lies inside the project and the command renames the folders above it.
 - Nothing outside the project changes, including login programs in the registry.
 - Without network access nothing is reachable: no address, no name lookup, no service on this computer.
 - Task Scheduler, WMI, the desktop shell and similar services start nothing outside the isolation.
@@ -221,22 +249,24 @@ workspace. All of this must hold for a standard user:
 - The user's desktop stays out of reach: other windows, the screen, key presses and the clipboard.
 - An unenforceable rule refuses the command.
 
-PowerShell, Git and Node need Windows' window layer to start; without it they hang. The trial therefore turns
-that layer on and keeps the library's limits for clipboard, simulated input, foreign windows and system settings.
+PowerShell, Git and Node need Windows' window layer to start; without it they hang. The rules therefore turn
+that layer on and keep the library's limits for clipboard, simulated input, foreign windows and system settings. On the
+user's desktop a command could still tell that a window with a certain title exists, which is why it gets its own.
+
+`crates/daemon/tests/session/commands.rs` then uses commands through the running daemon.
 
 **Reporting to Microsoft.** A release build of the library made on Windows includes a signed component
 that reports each run, with no switch at run time. `MXC_TELEMETRY_COMPONENT_PATH` set to an empty value leaves it
-out at build time. Happy Bot ships only without it.
+out at build time. `.cargo/config.toml` sets it for every build of this checkout.
 
 GitHub's Windows Server 2025 (24H2, build 26100.34034) does not offer this isolation: the library answers "PSEC is
 not enabled" and refuses every command. The job there checks the refusal and warns that the other checks did not
 run.
 
 GitHub's Windows 11 for ARM (25H2, build 26200.10251) does offer it, and the same job runs all checks there as an
-ordinary user (`as-user.ps1`). On 22 December 2026 nothing got out. Reading the screen and starting a program
-through WMI fail on that machine even without protection, so those two are not proven there. Commands should run on
-a desktop of their own: on the user's desktop they can still tell that a window with a certain title exists.
+ordinary user (`as-user.ps1`). Reading the screen and starting a program through WMI fail on that machine even without
+protection, so those two are not proven there.
 
 The result that counts comes from the x64 test machine, where every control has to work, and is still open.
 
-If the library fails, the same checks decide on Windows' AppContainer without it.
+If the library fails there, the same checks decide on Windows' AppContainer without it.
