@@ -67,6 +67,7 @@ that can do nearly the same. The boundary is in the code:
 | `phone/relay.rs` | The outgoing connection to the relay, and a pipe for each phone that comes through it |
 | `phone/chat.rs` | Asking, following, stopping, approvals, saved chats and the state feed |
 | `phone/ledger.rs` | `requests.json`: the requests already sent, so that none runs twice |
+| `phone/handover.rs` | A chat that the phone held by itself: its checks, its notice and its one arrival |
 | `phone/confirm.rs` | The text of a dangerous action and the check of its signature |
 | `phone/ask_here.rs` | The desktop notification for what a phone may not approve |
 | `phone/pictures.rs` | Pictures of an answer, by reference and in a small size |
@@ -93,6 +94,8 @@ that can do nearly the same. The boundary is in the code:
 
 `session/speech/remote.rs` turns sound from a phone into text and text into sound,
 with the engines and the "local only" rule of the desktop's own voice settings.
+`session/history/handover.rs` writes a chat that was held on a phone in the archive's
+own format.
 `session/turns.rs` is shared: it numbers the events of every running turn, so a
 phone can come back after a lost connection and carry on where it was. The state
 feed says "still here" every 15 seconds, or as seldom as every five minutes for an
@@ -132,6 +135,12 @@ the phone before a question takes it along.
 A chat moves both ways. "Continue on the computer" opens it in Happy Bot's window. In
 the conversation list, the open chat has a code that the phone scans. The code holds
 this computer's fingerprint and the chat's id and is of no use to an unpaired phone.
+
+A phone that could reach nothing may have asked a model provider of its own. It hands
+that chat over afterwards, once. Here it becomes an ordinary saved chat that begins
+with a notice saying which phone held it and what answered there. The next question
+in it goes to this computer's models. Nothing is taken while saving chats is switched
+off, so the phone keeps the chat.
 
 ## The phone as a tool
 

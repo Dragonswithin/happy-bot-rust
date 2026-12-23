@@ -4,7 +4,8 @@
 //! with its id and lets it run (`assistant::start`); `events` replays it from any
 //! point. Every request carries the phone's own id for it, which `ledger` keeps, so a
 //! request that is sent again after a lost reply never runs twice. The rules for who may
-//! approve what are in docs/PHONE.md.
+//! approve what are in docs/PHONE.md. A chat that the phone held by itself goes to
+//! `handover`.
 use super::{
     super::{
         Session,
@@ -12,7 +13,7 @@ use super::{
         assistant, context, desktop, history,
         turns::{Client, Next, Running},
     },
-    confirm, direct, fetch, input, ledger, pictures,
+    confirm, direct, fetch, handover, input, ledger, pictures,
     routes::{Call, allowed, not_allowed},
     store::Phone,
     uploads, window,
@@ -358,6 +359,7 @@ pub(super) async fn conversations(
             let kind = if call.flag("pictures") { "" } else { "chat" };
             run("/conversations", json!({"kind":kind})).await
         }
+        ("POST", ["handover"]) => handover::keep(session, phone, call).await,
         ("POST", [id, "show"]) => {
             allowed(phone.permissions.approve, "Approve changes")?;
             show(session, phone, id).await

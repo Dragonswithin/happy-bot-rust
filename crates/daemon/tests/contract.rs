@@ -1263,6 +1263,8 @@ mod phone_files;
 mod phone_finds;
 #[path = "contract/phone_fixture.rs"]
 mod phone_fixture;
+#[path = "contract/phone_handover.rs"]
+mod phone_handover;
 #[path = "contract/phone_relay.rs"]
 mod phone_relay;
 #[path = "contract/phone_tools.rs"]

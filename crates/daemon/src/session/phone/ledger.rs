@@ -3,7 +3,8 @@
 //! A phone gives every request its own id and sends it again when the reply was lost.
 //! The id is written to `phones/requests.json` before the turn starts, so it holds
 //! across a restart: a request that was interrupted by one is reported, never repeated.
-//! A direct change (`direct`) is listed the same way, without a turn.
+//! A direct change (`direct`) is listed the same way, without a turn, and a chat that
+//! the phone hands over (`handover`) with the conversation it became.
 //! Entries hold ids and times only, no text. They live for a week. Blocking, but small;
 //! `Hub::asking` keeps callers in order.
 use super::{super::api::Result, files, store};
@@ -60,6 +61,18 @@ pub(super) fn add(phone: &str, request: &str, turn: &str) -> Result<()> {
             request: request.into(),
             turn: turn.into(),
             conversation: String::new(),
+            at: files::now(),
+        })
+    })
+}
+/// Lists a request that became a saved chat without a turn of this computer.
+pub(super) fn add_chat(phone: &str, request: &str, conversation: &str) -> Result<()> {
+    edit(|list| {
+        list.push(Entry {
+            phone: phone.into(),
+            request: request.into(),
+            turn: String::new(),
+            conversation: conversation.into(),
             at: files::now(),
         })
     })

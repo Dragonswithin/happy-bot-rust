@@ -4,7 +4,8 @@
 //!
 //! The Conversations routes also list, pin, delete, clear and expire the
 //! start screen's picture sessions (`pictures::sessions`, `kind` "pictures"),
-//! as the reference `conversation_routes.py` does.
+//! as the reference `conversation_routes.py` does. `handover` saves a chat
+//! that a paired phone held by itself.
 use super::{
     Session, accounting,
     api::{self, Fault, Input, Result},
@@ -12,6 +13,8 @@ use super::{
     platform, store,
 };
 mod backup;
+#[cfg(target_os = "linux")]
+pub(super) mod handover;
 pub(super) use backup::{export, import};
 use happy_bot_platform::disk::{self, Stamp};
 use serde::{Deserialize, Serialize};
