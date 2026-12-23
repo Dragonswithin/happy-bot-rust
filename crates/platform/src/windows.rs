@@ -8,7 +8,8 @@
 //! download, `documents` reads PDF files and pictures and `running` looks after
 //! programs. `notice` shows notifications, `sound` plays a cue, `mixer` sets volumes
 //! and `players` reaches what plays. `window` moves the windows of all programs,
-//! `displays` sets resolutions, `power` reads the battery and ends the session.
+//! `displays` sets resolutions, `outputs` turns displays on and off, `radios`
+//! switches Wi-Fi and Bluetooth, `power` reads the battery and ends the session.
 //! `surroundings` tells what is connected, and `com` holds what these share.
 //! `protection` runs
 //! commands inside Windows' isolation, in builds that offer them. The user is identified by the
@@ -46,11 +47,13 @@ pub mod login;
 pub mod mixer;
 pub mod notice;
 pub mod origin;
+pub mod outputs;
 pub mod players;
 pub mod power;
 pub mod process;
 #[cfg(feature = "commands")]
 pub mod protection;
+pub mod radios;
 pub mod reach;
 pub mod recent;
 pub mod recycle;

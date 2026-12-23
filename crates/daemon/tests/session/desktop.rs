@@ -4,12 +4,14 @@
 //! The windows that are moved here belong to PowerShell programs that the test
 //! starts, and are measured without the daemon. A computer without a sound device
 //! must say so; the test machine sets `HAPPY_BOT_SOUND_REQUIRED` because it has one.
+//! A radio is switched only while no network hangs on it.
 //! On Linux `contract/desktop.rs` and `contract/turns.rs` cover the same tools.
 use super::harness::{Daemon, Desk, home};
 use happy_bot_platform::{
     displays,
     mixer::{self, Side},
-    power,
+    outputs, power,
+    radios::{self, Kind},
     window::{self, Window},
 };
 use serde_json::{Value, json};
@@ -272,14 +274,83 @@ fn a_display_changes_its_resolution_and_back() {
 }
 
 #[test]
+fn a_display_is_turned_off_and_on() {
+    let _screen = screen();
+    let d = Desk::new();
+    let all = outputs::list().unwrap();
+    let names: Vec<_> = all.iter().filter_map(|o| o.display.as_deref()).collect();
+    let no = d.refused("configure_displays", json!({"disable":names}));
+    assert!(no.contains("at least one must stay on"), "{no}");
+    let no = d.refused("configure_displays", json!({"disable":["DISPLAY99"]}));
+    assert!(no.contains("instead of 'DISPLAY99': DISPLAY1"), "{no}");
+    d.refused("configure_displays", json!({}));
+    d.refused("configure_displays", json!({"disable":"DISPLAY1"}));
+    assert_eq!(outputs::list().unwrap(), all);
+    let Some(second) = displays::list().into_iter().find(|d| !d.primary) else {
+        println!("NOT CHECKED: this computer has one display only.");
+        return;
+    };
+    let same = |o: &&outputs::Output| o.display.as_ref() == Some(&second.name);
+    let output = all.iter().find(same).unwrap();
+    let off = d.quiet("configure_displays", json!({"disable":[second.name]}));
+    let left = displays::list().len();
+    let listed = d.quiet("list_displays", json!({}));
+    // The name in the list of displays that are off turns it on again.
+    let on = d.quiet("configure_displays", json!({"enable":[output.name]}));
+    println!("{off}\n{listed}\n{on}");
+    assert_eq!(left, names.len() - 1);
+    assert!(
+        off.starts_with("Displays now: ") && off.contains(" off"),
+        "{off}"
+    );
+    assert!(listed.contains(&format!("\n{}", output.name)) && listed.contains(": off"));
+    assert!(!on.contains(" off"), "{on}");
+    assert_eq!(displays::list().len(), names.len());
+}
+
+#[test]
+fn a_radio_is_switched_or_missing() {
+    let d = Desk::new();
+    d.refused("set_radio", json!({"radio":"fm","enabled":true}));
+    for (name, word, kind) in [
+        ("wifi", "Wi-Fi", Kind::Wifi),
+        ("bluetooth", "Bluetooth", Kind::Bluetooth),
+    ] {
+        let wanted = |on: bool| json!({"radio":name,"enabled":on});
+        let Some(before) = radios::on(kind).unwrap() else {
+            let no = d.refused("set_radio", wanted(true));
+            assert!(
+                no.contains(&format!("This computer has no {word}.")),
+                "{no}"
+            );
+            println!("NOT CHECKED: this computer has no {word}.");
+            continue;
+        };
+        if radios::network().unwrap().is_some() && kind == Kind::Wifi {
+            println!("NOT CHECKED: Wi-Fi is in use.");
+            continue;
+        }
+        let said = d.quiet("set_radio", wanted(!before));
+        let there = radios::on(kind).unwrap();
+        d.quiet("set_radio", wanted(before));
+        assert_eq!(there, Some(!before), "{said}");
+        assert_eq!(radios::on(kind).unwrap(), Some(before));
+    }
+}
+
+#[test]
 fn the_volume_follows_the_model_the_page_and_the_search_bar() {
     let d = Desk::new();
     let settings = d.daemon.get("/quick-settings");
     println!("{settings}");
     assert_eq!(settings["battery"].is_null(), power::battery().is_none());
     // The page leaves out what is not there.
-    for absent in ["brightness", "wifi", "bluetooth", "night_light"] {
+    for absent in ["brightness", "night_light"] {
         assert!(settings[absent].is_null(), "{settings}");
+    }
+    for (name, kind) in [("wifi", Kind::Wifi), ("bluetooth", Kind::Bluetooth)] {
+        let on = radios::on(kind).unwrap();
+        assert_eq!(settings[name]["on"].as_bool(), on, "{settings}");
     }
     let rows = |text: &str| -> Vec<Value> {
         let reply = d.daemon.get(&format!("/quick?q={text}&scope=commands"));
@@ -291,7 +362,8 @@ fn the_volume_follows_the_model_the_page_and_the_search_bar() {
     let typed = rows("volume%2035");
     assert_eq!(typed[0]["title"], "Set the volume to 35%");
     assert!(rows("volume%20120").is_empty());
-    for absent in ["wifi%20off", "night%20light%20on", "dark%20mode"] {
+    assert_eq!(rows("wifi%20off").len(), 1);
+    for absent in ["night%20light%20on", "dark%20mode"] {
         assert!(rows(absent).is_empty(), "{absent}");
     }
     assert_eq!(rows("lock")[0]["title"], "Lock the screen");

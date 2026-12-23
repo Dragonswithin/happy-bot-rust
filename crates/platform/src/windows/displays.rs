@@ -3,19 +3,20 @@
 //! A display is named the way Windows numbers it, `DISPLAY1`, and also carries the
 //! name of the monitor. Positions are in pixels of the whole desktop, whatever the
 //! scale is. `change` asks Windows to check a mode before it is used. There is no
-//! documented way to set the scale, and turning a display off is not offered, so
-//! neither is here. The calls return quickly, but `change` waits for the monitor.
+//! documented way to set the scale, so it is not here. `outputs` turns displays on
+//! and off. The calls return quickly, but `change` waits for the monitor.
 use std::{collections::BTreeMap, io, mem::size_of};
 use windows::{
     Win32::{
         Devices::Display::{
             DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
             DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_DEVICE_INFO_TYPE,
-            DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+            DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
             DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo,
-            GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+            GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QUERY_DISPLAY_CONFIG_FLAGS,
+            QueryDisplayConfig,
         },
-        Foundation::{ERROR_SUCCESS, LPARAM, LUID, RECT},
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, LPARAM, LUID, RECT, WIN32_ERROR},
         Graphics::Gdi::{
             CDS_TEST, CDS_TYPE, CDS_UPDATEREGISTRY, ChangeDisplaySettingsExW,
             DEVMODE_DISPLAY_ORIENTATION, DEVMODEW, DISP_CHANGE_SUCCESSFUL, DM_DISPLAYFREQUENCY,
@@ -241,32 +242,58 @@ fn turn(settings: &DEVMODEW) -> Turn {
 
 /// The connections from the desktop to the active monitors.
 pub(super) fn paths() -> Vec<DISPLAYCONFIG_PATH_INFO> {
-    let (mut paths, mut modes) = (0, 0);
-    // SAFETY: both counts are valid for writing.
-    let sized =
-        unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut paths, &mut modes) };
-    if sized != ERROR_SUCCESS {
-        return Vec::new();
-    }
-    let mut path = vec![Default::default(); paths as usize];
-    let mut mode = vec![Default::default(); modes as usize];
-    // SAFETY: the counts are the lengths of the two lists.
-    let read = unsafe {
-        QueryDisplayConfig(
-            QDC_ONLY_ACTIVE_PATHS,
-            &mut paths,
-            path.as_mut_ptr(),
-            &mut modes,
-            mode.as_mut_ptr(),
-            None,
-        )
+    configuration(QDC_ONLY_ACTIVE_PATHS)
+        .map(|(paths, _)| paths)
+        .unwrap_or_default()
+}
+/// The connections that Windows knows, and the modes that they point at.
+pub(super) fn configuration(
+    which: QUERY_DISPLAY_CONFIG_FLAGS,
+) -> io::Result<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>)> {
+    let done = |code: WIN32_ERROR| match code {
+        ERROR_SUCCESS => Ok(()),
+        code => Err(io::Error::from_raw_os_error(code.0 as i32)),
     };
-    path.truncate(if read == ERROR_SUCCESS {
-        paths as usize
-    } else {
-        0
-    });
-    path
+    loop {
+        let (mut paths, mut modes) = (0, 0);
+        // SAFETY: both counts are valid for writing.
+        done(unsafe { GetDisplayConfigBufferSizes(which, &mut paths, &mut modes) })?;
+        let mut path = vec![Default::default(); paths as usize];
+        let mut mode = vec![Default::default(); modes as usize];
+        // SAFETY: the counts are the lengths of the two lists.
+        let read = unsafe {
+            QueryDisplayConfig(
+                which,
+                &mut paths,
+                path.as_mut_ptr(),
+                &mut modes,
+                mode.as_mut_ptr(),
+                None,
+            )
+        };
+        // A monitor came in between.
+        if read == ERROR_INSUFFICIENT_BUFFER {
+            continue;
+        }
+        done(read)?;
+        path.truncate(paths as usize);
+        mode.truncate(modes as usize);
+        return Ok((path, mode));
+    }
+}
+/// The device that a connection shows, such as `\\.\DISPLAY1`.
+pub(super) fn source(path: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
+    let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+        header: question::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(
+            DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+            path.sourceInfo.adapterId,
+            path.sourceInfo.id,
+        ),
+        ..Default::default()
+    };
+    // SAFETY: the header is the first part of `source` and carries its size.
+    (unsafe { DisplayConfigGetDeviceInfo(&raw mut source.header) } == 0)
+        .then(|| until_zero(&source.viewGdiDeviceName))
 }
 fn question<T>(
     what: DISPLAYCONFIG_DEVICE_INFO_TYPE,
@@ -297,21 +324,9 @@ pub(super) fn monitor(path: &DISPLAYCONFIG_PATH_INFO) -> Option<DISPLAYCONFIG_TA
 fn monitors() -> BTreeMap<String, String> {
     let mut found: BTreeMap<String, String> = BTreeMap::new();
     for path in paths() {
-        let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
-            header: question::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(
-                DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
-                path.sourceInfo.adapterId,
-                path.sourceInfo.id,
-            ),
-            ..Default::default()
-        };
-        // SAFETY: as in `monitor`.
-        let known = unsafe { DisplayConfigGetDeviceInfo(&raw mut source.header) } == 0;
         let name = monitor(&path).map(|m| until_zero(&m.monitorFriendlyDeviceName));
-        if let Some(name) = name.filter(|name| known && !name.is_empty()) {
-            let all = found
-                .entry(until_zero(&source.viewGdiDeviceName))
-                .or_default();
+        if let (Some(device), Some(name)) = (source(&path), name.filter(|name| !name.is_empty())) {
+            let all = found.entry(device).or_default();
             if !all.is_empty() {
                 all.push_str(" and ");
             }

@@ -15,12 +15,14 @@ use super::{
 use happy_bot_platform::{
     displays::{self, Display, Mode, Turn as Rotation},
     mixer::{self, Level, Side, Stream},
+    outputs::{self, Output},
     players::{self, State},
 };
 use serde_json::{Value, json};
 use std::{thread::sleep, time::Duration};
 
 pub(super) const NAMES: &[&str] = &[
+    "configure_displays",
     "list_audio_devices",
     "list_displays",
     "now_playing",
@@ -48,7 +50,8 @@ pub(super) async fn run(_: &mut Turn, name: &str, args: &Value) -> Result<String
         "set_microphone_mute" => blocking(move || microphone(&args)).await,
         "now_playing" => blocking(playing).await,
         "seek_media" => blocking(move || seek(&args)).await,
-        "list_displays" => blocking(|| Ok(shown(&displays::list()))).await,
+        "list_displays" => blocking(|| Ok(shown(&displays::list(), &connected()?))).await,
+        "configure_displays" => blocking(move || configure(&args)).await,
         "set_display_mode" => blocking(move || set_mode(&args, true)).await,
         _ => Err(Fault::invalid("That tool is unavailable.")),
     }
@@ -263,14 +266,86 @@ fn seek(args: &Value) -> Result<String> {
     )))
 }
 
-fn title(d: &Display) -> String {
-    if d.monitor.is_empty() {
-        d.name.clone()
+fn titled(name: &str, monitor: &str) -> String {
+    if monitor.is_empty() {
+        name.to_owned()
     } else {
-        format!("{} ({})", d.name, d.monitor)
+        format!("{name} ({monitor})")
     }
 }
-fn shown(all: &[Display]) -> String {
+fn title(d: &Display) -> String {
+    titled(&d.name, &d.monitor)
+}
+fn connected() -> Result<Vec<Output>> {
+    outputs::list().map_err(|e| Fault::failed(format!("Windows did not name the displays: {e}.")))
+}
+/// One that is off has no number of its own, so it goes by its connection.
+fn state(o: &Output) -> String {
+    match &o.display {
+        Some(display) => format!("{} on", titled(display, &o.monitor)),
+        None => format!("{} off", titled(&o.name, &o.monitor)),
+    }
+}
+/// The connected displays that a request means: by number, by connection or by the
+/// name of the monitor, if only one has it.
+fn meant(all: &[Output], args: &Value, key: &str) -> Result<Vec<Output>> {
+    let usage = || {
+        Fault::invalid(
+            "Give 'enable' and/or 'disable' as lists of display names from list_displays.",
+        )
+    };
+    let names = match &args[key] {
+        Value::Null => return Ok(vec![]),
+        value => value.as_array().ok_or_else(usage)?,
+    };
+    let mut found = vec![];
+    for name in names {
+        let name = name.as_str().ok_or_else(usage)?.trim();
+        let same = |text: &str| text.eq_ignore_ascii_case(name);
+        let mut these: Vec<&Output> = all
+            .iter()
+            .filter(|o| same(&o.name) || o.display.as_deref().is_some_and(same))
+            .collect();
+        if these.is_empty() {
+            these = all.iter().filter(|o| same(&o.monitor)).collect();
+            these.truncate(if these.len() == 1 { 1 } else { 0 });
+        }
+        if these.is_empty() {
+            let known: Vec<_> = all.iter().map(state).collect();
+            return Err(Fault::invalid(format!(
+                "Say which display instead of '{name}': {}",
+                known.join(", ")
+            )));
+        }
+        found.extend(these.into_iter().cloned());
+    }
+    Ok(found)
+}
+fn configure(args: &Value) -> Result<String> {
+    let all = connected()?;
+    let (on, mut off) = (meant(&all, args, "enable")?, meant(&all, args, "disable")?);
+    if on.is_empty() && off.is_empty() {
+        return Err(Fault::invalid(
+            "Give 'enable' and/or 'disable' as lists of display names from list_displays.",
+        ));
+    }
+    // As on Linux, one that is in both lists stays on.
+    off.retain(|o| !on.contains(o));
+    if !all
+        .iter()
+        .any(|o| on.contains(o) || o.display.is_some() && !off.contains(o))
+    {
+        return Err(Fault::invalid(
+            "That would turn every display off; at least one must stay on.",
+        ));
+    }
+    outputs::turn(&on, &off)
+        .map_err(|e| Fault::failed(format!("The displays did not change: {e}.")))?;
+    let now: Vec<_> = connected()?.iter().map(state).collect();
+    Ok(format!("Displays now: {}", now.join(", ")))
+}
+fn shown(all: &[Display], connected: &[Output]) -> String {
+    let off = connected.iter().filter(|o| o.display.is_none());
     let lines: Vec<String> = all
         .iter()
         .map(|d| {
@@ -285,6 +360,7 @@ fn shown(all: &[Display]) -> String {
                 if d.primary { ", primary" } else { "" }
             )
         })
+        .chain(off.map(|o| format!("{}: off", titled(&o.name, &o.monitor))))
         .collect();
     if lines.is_empty() {
         "No displays are connected.".into()

@@ -1,7 +1,7 @@
 //! The settings of a Windows computer, for `controls`: the volume, the battery,
-//! the media keys and the buttons of the Start menu.
+//! the media keys, the radios and the buttons of the Start menu.
 //!
-//! `happy_bot_platform::windows` has the parts of Windows behind them. Radios, the
+//! `happy_bot_platform::windows` has the parts of Windows behind them. The
 //! brightness, the night light and the color scheme are not here yet
 //! (docs/WINDOWS.md).
 use super::{
@@ -14,6 +14,7 @@ use happy_bot_platform::{
     mixer::{self, Side},
     players::{self, Press},
     power::{self, Charge, Leave},
+    radios::{self, Kind},
 };
 use std::io;
 
@@ -22,12 +23,13 @@ pub(in crate::session) const NAMES: &[&str] = &[
     "set_volume",
     "media_control",
     "session_action",
+    "set_radio",
     "send_notification",
     "battery_status",
     "undo_change",
 ];
 /// What the quick settings show.
-pub(super) const SHOWN: &[&str] = &["volume", "battery"];
+pub(super) const SHOWN: &[&str] = &["volume", "wifi", "bluetooth", "battery"];
 /// Windows has nothing above its full volume.
 pub(super) const LOUDEST: i32 = 100;
 
@@ -50,6 +52,25 @@ pub(super) async fn item(key: &str) -> Result {
             let level = level.await?;
             Ok(json!({"percent":level.percent,"muted":level.muted}))
         }
+        "wifi" | "bluetooth" => {
+            let kind = if key == "wifi" {
+                Kind::Wifi
+            } else {
+                Kind::Bluetooth
+            };
+            blocking(move || {
+                let on = radios::on(kind).map_err(|e| deaf(kind, &e))?;
+                let on = on.ok_or_else(|| deaf(kind, &io::ErrorKind::NotFound.into()))?;
+                Ok(match kind {
+                    Kind::Wifi => {
+                        let network = radios::network().ok().flatten().unwrap_or_default();
+                        json!({"on":on,"network":network})
+                    }
+                    Kind::Bluetooth => json!({"on":on}),
+                })
+            })
+            .await
+        }
         "battery" => {
             let battery =
                 power::battery().ok_or_else(|| Fault::missing("This computer has no battery."))?;
@@ -63,6 +84,34 @@ pub(super) async fn item(key: &str) -> Result {
         }
         _ => Err(Fault::new("unavailable", "This setting is not available.")),
     }
+}
+fn word(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Wifi => "Wi-Fi",
+        Kind::Bluetooth => "Bluetooth",
+    }
+}
+/// A failure of a radio, in words.
+fn deaf(kind: Kind, e: &io::Error) -> Fault {
+    let word = word(kind);
+    match e.kind() {
+        io::ErrorKind::NotFound => Fault::missing(format!("This computer has no {word}.")),
+        io::ErrorKind::PermissionDenied => {
+            Fault::denied(format!("Windows did not switch {word}: {e}."))
+        }
+        _ => Fault::failed(format!("Windows did not switch {word}: {e}.")),
+    }
+}
+async fn radio(a: &Value) -> Result<String> {
+    let on = boolean(a, "enabled")?;
+    let kind = match text(a, "radio")? {
+        "wifi" => Kind::Wifi,
+        "bluetooth" => Kind::Bluetooth,
+        _ => return Err(Fault::invalid("Choose Wi-Fi or Bluetooth.")),
+    };
+    blocking(move || radios::switch(kind, on).map_err(|e| deaf(kind, &e))).await?;
+    let state = if on { "on" } else { "off" };
+    Ok(format!("{} turned {state}.", word(kind)))
 }
 /// Hand an action to the first player whose name has `player` in it.
 pub(super) async fn media(a: &Value) -> Result<String> {
@@ -143,6 +192,7 @@ pub(super) async fn apply(name: &str, a: &Value, record: bool) -> Result<String>
                 json!({"percent":before.percent,"mute":before.muted}),
             ))
         }
+        "set_radio" => radio(a).await,
         "session_action" => session(text(a, "action")?).await,
         _ => Err(Fault::invalid("Unknown desktop setting.")),
     }

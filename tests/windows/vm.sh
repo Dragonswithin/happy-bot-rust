@@ -27,6 +27,10 @@
 # desktop session of `tester` instead (desktop.ps1). Sound comes out of `view`, and
 # only while that is open can the machine hear the microphone of this computer.
 #
+# The machine has two virtio displays. Until `graphics` has installed their driver,
+# Windows shows one picture of one size on the first and cannot sleep. The driver is
+# in virtio-win.iso of the Fedora project. Windows checks its signature.
+#
 # Network: this script runs passt itself because libvirt's passt interface maps
 # the guest's gateway to the host's loopback, where private services listen.
 # `--no-map-gw` removes that path; only name lookups are forwarded, to the
@@ -41,6 +45,7 @@
 #   copy SOURCE USER:PATH  copy files in (or USER:PATH DESTINATION out)
 #   update                 install Windows' updates, with every restart they need
 #   programs               install Git, Python and Node for the checks, and restart
+#   graphics ISO           install the display driver of virtio-win, and restart
 #   view | screenshot FILE open the screen, or save it as PNG
 #   keep                   make the current state (switched off) the clean copy
 #   reset                  return to the clean copy
@@ -125,6 +130,22 @@ update() {
     die "Windows still offers updates after eight rounds"
 }
 
+graphics() { # ISO
+    local iso files place=C:/ProgramData/HappyBotTest/graphics
+    iso=$(realpath -e "$1")
+    files=$(mktemp -d)
+    # The files for Windows 11 may be links to those of Windows Server 2025.
+    bsdtar -xf "$iso" -C "$files" viogpudo/2k25/amd64 viogpudo/w11/amd64
+    ssh "${options[@]}" -p "$PORT" setup@127.0.0.1 \
+        "Remove-Item -Recurse -Force $place -ErrorAction Ignore; exit 0"
+    scp "${options[@]}" -q -r -P "$PORT" "$files/viogpudo/w11/amd64" "setup@127.0.0.1:$place"
+    # The ISO marks its folders as read-only.
+    chmod -R u+w "$files"; rm -rf "$files"
+    # 3010: the driver works after a restart.
+    ssh "${options[@]}" -p "$PORT" setup@127.0.0.1 \
+        "pnputil /add-driver $place/viogpudo.inf /install; if (\$LASTEXITCODE -notin 0, 3010) { exit 1 }; exit 0"
+}
+
 remote() { # USER:PATH or a local path
     case $1 in setup:* | tester:*) echo "${1%%:*}@127.0.0.1:${1#*:}" ;; *) echo "$1" ;; esac
 }
@@ -159,7 +180,8 @@ domain() { # ISO or empty
     <tpm model='tpm-crb'><backend type='emulator' version='2.0'><source type='dir' path='$VM/tpm'/></backend></tpm>
     <graphics type='spice'><listen type='none'/></graphics>
     <sound model='ich9'><codec type='duplex'/></sound>
-    <video><model type='vga' vram='65536'/></video>
+    <video><model type='virtio' heads='1' primary='yes'/></video>
+    <video><model type='virtio' heads='1'/></video>
     <input type='tablet' bus='usb'/>
     <memballoon model='none'/>
   </devices>
@@ -273,6 +295,7 @@ desktop) [[ $# -ge 2 ]] || die "usage: desktop COMMAND..."
     helper desktop.ps1 "$(printf '%s' "${*:2}" | iconv -t UTF-16LE | base64 -w0)" ;;
 update) update ;;
 programs) helper programs.ps1; stop 300; start; wait_ssh 180 ;;
+graphics) [[ $# == 2 ]] || die "usage: graphics ISO"; graphics "$2"; stop 300; start; wait_ssh 180 ;;
 copy) [[ $# == 3 ]] || die "usage: copy SOURCE DESTINATION"
     exec scp "${options[@]}" -q -r -P "$PORT" "$(remote "$2")" "$(remote "$3")" ;;
 view) exec virt-viewer --connect qemu:///session --attach "$NAME" ;;

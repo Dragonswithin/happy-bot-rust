@@ -11,6 +11,9 @@
   "battery_status": {
     "description": "Battery charge, and whether it is charging."
   },
+  "configure_displays": {
+    "description": "Turn displays on or off by name, as list_displays has it. One that is off is listed as OUTPUT and a number. To use only an external monitor, enable it and disable the others."
+  },
   "convert_file": {
     "parameters": {
       "to": "png, jpg, tiff, bmp, gif, ico, pdf, mp3, m4a, flac, wav, mp4"
