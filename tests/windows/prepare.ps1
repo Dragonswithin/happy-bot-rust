@@ -48,6 +48,8 @@ Subsystem sftp sftp-server.exe
     New-NetFirewallRule -Name 'HappyBotTest-Containers' -DisplayName 'Happy Bot test: no containers of the host' -Direction Outbound -RemoteAddress 172.16.0.0/12 -Action Block | Out-Null
     # Some checks listen on every address. The question whether they may would cover the desktop.
     Set-NetFirewallProfile -All -NotifyOnListen False
+    # Defender would ask the same way whether it may send unknown programs to Microsoft.
+    Set-MpPreference -SubmitSamplesConsent NeverSend
 
     # Updates are installed on purpose by update.ps1, never in the middle of a run.
     $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'

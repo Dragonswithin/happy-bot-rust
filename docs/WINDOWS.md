@@ -312,6 +312,8 @@ and up to 100 GB of disk space, or 200 GB on a filesystem without reflinks.
    `vm.sh desktop COMMAND` runs a command on the visible desktop. The script's header lists the rest.
 5. `tests/windows/checks.sh` builds the Rust checks and runs them on that desktop. Add the name
    of a part, such as `protection`, to run only that. Nobody else may use the machine meanwhile.
+6. `tests/windows/package.sh SETUP PICTURES` returns to the clean copy and uses a finished Setup there with `app.py` and
+   `setup.py`. The job `windows-setup` on GitHub keeps its Setup for a week as `windows-setup-test-build`.
 
 Tests run as `tester`, a standard user. `setup` is an administrator for maintenance only. The
 machine starts only on request, holds no real account or data, and accepts connections only from
