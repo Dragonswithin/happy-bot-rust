@@ -89,7 +89,7 @@
     ]
   },
   "show_desktop": {
-    "description": "Show the desktop. Pass show: true to minimize all windows. Pass show: false to bring back those that this minimized."
+    "description": "Show the desktop. Pass show: true to minimize all windows. Those without a minimize button stay, such as a question. Pass show: false to bring back those that this minimized."
   },
   "stop_process": {
     "description": "Stop a program of the user's by pid or name. One with windows is asked to close them and can offer to save. Others end at once."

@@ -45,7 +45,7 @@ use windows::{
                 SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
                 SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindowAsync, WINDOWPLACEMENT,
                 WM_CLOSE, WPF_RESTORETOMAXIMIZED, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-                WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MINIMIZEBOX,
             },
         },
     },
@@ -81,7 +81,8 @@ pub struct Window {
     pub maximized: bool,
     /// It covers a whole display and has no title bar.
     pub fullscreen: bool,
-    /// It has the keyboard.
+    /// It has the keyboard. Windows also says so of one that was just minimized,
+    /// which does not count.
     pub active: bool,
     /// It stays in front of the others.
     pub above: bool,
@@ -247,7 +248,7 @@ fn describe(window: HWND, displays: &[Display]) -> Window {
         minimized,
         maximized,
         fullscreen: covers && style & WS_CAPTION.0 != WS_CAPTION.0,
-        active: front == window,
+        active: front == window && !minimized,
         above: extra & WS_EX_TOPMOST.0 != 0,
         dialog: owner(window).is_some_and(visible),
         display,
@@ -325,9 +326,16 @@ fn normal(window: HWND) -> bool {
     unsafe { !IsIconic(window).as_bool() && !IsZoomed(window).as_bool() }
 }
 fn make_normal(window: HWND) {
-    if !normal(window) {
+    // One that was maximized before it was minimized first comes back as that.
+    for _ in 0..2 {
+        if normal(window) {
+            return;
+        }
+        // SAFETY: a plain call.
+        let minimized = || unsafe { IsIconic(window) }.as_bool();
+        let was = minimized();
         ask(window, SW_SHOWNOACTIVATE);
-        settle(|| normal(window));
+        settle(|| normal(window) || was && !minimized());
     }
 }
 /// Put the edge that a person sees exactly here.
@@ -512,9 +520,10 @@ pub fn put_back(id: Id, to: Place) -> io::Result<Window> {
 }
 
 /// Minimize every window, or bring back those that this minimized. Says whether
-/// Windows did it.
+/// Windows did it. A window without a minimize button stays, such as a question.
 pub fn show_desktop(show: bool) -> io::Result<bool> {
-    let hidden = || list().iter().all(|w| w.minimized || w.dialog);
+    let stays = |w: &Window| w.dialog || style(handle(w.id)).0 & WS_MINIMIZEBOX.0 == 0;
+    let hidden = || list().iter().all(|w| w.minimized || stays(w));
     let before = hidden();
     let _com = Apartment::enter();
     let shell = Object::create("Shell.Application")?;
@@ -541,6 +550,14 @@ mod tests {
         assert!(settle(|| list().iter().any(|w| w.id == stage.id)));
         let window = look(stage.id).unwrap();
         (desk, stage, window)
+    }
+
+    /// Who has the keyboard, for the message of a failure.
+    fn front() -> String {
+        // SAFETY: a plain call.
+        let window = unsafe { GetForegroundWindow() };
+        let (class, title) = (class(window), title(window));
+        format!("in front: {class} \"{title}\" of {:?}", program(window))
     }
 
     #[test]
@@ -624,13 +641,14 @@ mod tests {
         let other = Stage::open("Happy Bot test: other");
         assert!(settle(|| look(other.id).is_some()));
         for stage in [&one, &other, &one] {
-            assert!(focus(stage.id).unwrap());
+            assert!(focus(stage.id).unwrap(), "{}", front());
             assert!(look(stage.id).unwrap().active);
-            let first = list().into_iter().find(|w| !w.above).unwrap();
-            assert_eq!(first.id, stage.id);
+            // Its program puts it on top a moment after it has the keyboard.
+            let first = || list().into_iter().find(|w| !w.above).unwrap();
+            assert!(settle(|| first().id == stage.id), "{:?}", first());
         }
         minimize(other.id, true).unwrap();
-        assert!(focus(other.id).unwrap());
+        assert!(focus(other.id).unwrap(), "{}", front());
         assert!(!look(other.id).unwrap().minimized && !look(one.id).unwrap().active);
     }
 
@@ -638,7 +656,7 @@ mod tests {
     fn the_desktop_is_shown_and_covered_again() {
         let (_desk, stage, _) = open("Happy Bot test: desktop");
         let before = origin(stage.id).unwrap();
-        assert!(show_desktop(true).unwrap(), "{:#?}", list());
+        assert!(show_desktop(true).unwrap(), "{} {:#?}", front(), list());
         assert!(look(stage.id).unwrap().minimized);
         assert!(show_desktop(false).unwrap());
         assert!(settle(|| origin(stage.id).unwrap() == before));

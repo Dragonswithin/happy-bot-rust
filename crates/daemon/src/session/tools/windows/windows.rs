@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(find("NOTEPAD", false), [12]);
         assert_eq!(find("list", false), [12]);
         assert_eq!(find("use", false), [14]);
-        assert_eq!(find("o", false).len(), 4);
+        assert_eq!(find("o", false), [10, 12, 14]);
         assert!(find("excel", false).is_empty());
         all[4].active = true;
         assert_eq!(working(&all).unwrap().id, 14);
