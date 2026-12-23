@@ -1,9 +1,11 @@
 //! The two steps between Happy Bot and an isolated program.
 //!
 //! The first step makes a desktop of the program's own and starts the second
-//! step there. A program inherits the desktop of whoever starts it, and on the
-//! user's desktop it could still tell which windows are open. The second step
-//! hands the rules to Windows, starts the program and waits for it.
+//! step there, because a program inherits the desktop of whoever starts it. That
+//! keeps its windows off the user's screen. It is no barrier: Windows lets an
+//! isolated program move to the user's desktop, where the rules still keep it
+//! from other windows. The second step hands the rules to Windows, starts the
+//! program and waits for it.
 //!
 //! Both read the order from the variable `ORDER`, which the isolated program
 //! does not get. The second step keeps the hidden folders open while the program

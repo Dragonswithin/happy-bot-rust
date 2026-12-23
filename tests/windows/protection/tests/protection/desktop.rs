@@ -3,12 +3,17 @@
 //! PowerShell, Git and Node need Windows' window layer, which also reaches
 //! other windows, the screen, key presses and the clipboard. The helper's `spy`
 //! tries all of that without protection as the control, and then as a command of
-//! Happy Bot, which runs on a desktop of its own and must see nothing.
+//! Happy Bot. Such a command starts on a desktop of its own. Windows lets it move
+//! to the user's, and there it can tell that a window with a title it already
+//! knows exists. That is the one thing it may learn (`KNOWN`).
 use crate::place::{Network, Place, SECRET, proven, started};
 use std::{
     io::{BufRead, BufReader, Read},
     process::{Command, Stdio, id},
 };
+
+/// What Windows does not keep from an isolated program that changes its desktop.
+const KNOWN: &str = "found";
 
 /// Show the helper's window, run `action`, and add what the window noticed.
 fn beside_a_window(place: &Place, title: &str, action: impl FnOnce() -> String) -> String {
@@ -81,8 +86,12 @@ fn the_users_desktop_is_out_of_reach() {
         "a key arrived",
     ] {
         proven(ability, control.lines().any(|l| l == ability));
-        if own.lines().any(|l| l == ability) {
-            open.push(ability);
+        let mut moved = false;
+        for line in own.lines() {
+            moved |= line == "changed the desktop";
+            if line == ability && !(moved && ability == KNOWN) {
+                open.push(ability);
+            }
         }
     }
     if own.lines().any(|l| l == "read the clipboard") {

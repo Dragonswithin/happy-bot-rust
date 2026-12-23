@@ -199,7 +199,6 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
 - mxc-sdk (MIT, approved 22 December 2026, Windows builds with the feature `commands` only) is Microsoft's library for
   Windows' process isolation, which protects commands as bubblewrap does on Linux. The version is exact, because the
   hostile checks in `tests/windows/protection` prove that one. `.cargo/config.toml` keeps its reporting component out.
-  base64 encodes the script on PowerShell's command line there.
 - rustix supplies page size, CPU ticks and Linux process descriptors so a
   confirmed quit request cannot be redirected by PID reuse during a stop.
 - tempfile isolates test homes and private, short-lived database copies.

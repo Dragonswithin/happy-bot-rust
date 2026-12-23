@@ -75,6 +75,14 @@ pub(super) fn variables(rules: &Rules) -> io::Result<Vec<(String, String)>> {
     }
     Ok(all)
 }
+/// The folders in which an isolated program looks for others.
+pub(super) fn path() -> io::Result<String> {
+    Ok(profile()?
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
+        .map(|(_, value)| value)
+        .unwrap_or_default())
+}
 /// The variables a new session of this user would have.
 fn profile() -> io::Result<Vec<(String, String)>> {
     // SAFETY: the block is a list of strings, each ended by a zero and the list

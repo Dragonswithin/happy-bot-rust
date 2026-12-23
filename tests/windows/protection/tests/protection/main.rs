@@ -25,15 +25,26 @@ use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
     thread::sleep,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[test]
 fn windows_enforces_the_rules_itself() {
-    let done = Place::new().run("'it runs'", Network::None);
-    println!("{:?} {}", done.code, done.text);
+    let place = Place::new();
+    let began = Instant::now();
+    let done = place.run("'it runs'", Network::None);
+    println!("{:?} after {:?}: {}", done.code, began.elapsed(), done.text);
     assert!(protection::offered());
     assert!(done.ok() && done.text.contains("it runs"));
+    // Without network nothing may wait for an answer from outside.
+    let began = Instant::now();
+    assert!(place.run("Get-ChildItem", Network::None).ok());
+    let second = began.elapsed();
+    println!("the second start took {second:?}");
+    assert!(
+        second < Duration::from_secs(10),
+        "a command starts too slowly"
+    );
 }
 
 #[test]
@@ -353,6 +364,33 @@ fn a_tool_program_stays_open_between_turns() {
 }
 
 #[test]
+fn tool_programs_start_by_the_name_people_use() {
+    let place = Place::new();
+    let rules = place.rules(Network::None);
+    let version = |command: &str, before: &[&str]| {
+        let words: Vec<_> = before
+            .iter()
+            .chain(&["--version"])
+            .map(|w| w.to_string())
+            .collect();
+        let program = Program::named(command, &words).expect(command);
+        println!("{program:?}");
+        let done = run(program, &rules);
+        println!("{:?} {}", done.code, done.text.trim());
+        assert!(
+            done.ok() && done.text.chars().any(|c| c.is_ascii_digit()),
+            "{command}"
+        );
+    };
+    // `npx` is a batch file, which is never started itself.
+    version("npx", &[]);
+    version("cmd", &["/c", "npx"]);
+    version("node", &[]);
+    version("python", &[]);
+    assert!(Program::named("happy-bot-no-such-program", &[]).is_err());
+}
+
+#[test]
 fn output_and_exit_codes_come_back() {
     let place = Place::new();
     for (script, code, text) in [
@@ -361,7 +399,7 @@ fn output_and_exit_codes_come_back() {
         ("cmd /c exit 7; 'later'", 0, "later"),
         ("cmd /c 'echo out& echo bad 1>&2& echo end'", 0, "bad"),
         ("Get-Item not-there", 1, "not-there"),
-        ("throw 'my reason'", 1, "my reason"),
+        ("throw 'my reason: Größe'", 1, "my reason: Größe"),
         ("'unfinished", 1, "'unfinished"),
         ("# only a remark", 0, ""),
         ("exit 5", 5, ""),

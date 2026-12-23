@@ -15,12 +15,12 @@
 //! desktop, clipboard and other programs stay out of reach.
 //!
 //! `starter` holds the two steps of the starter, `environment` the variables an
-//! isolated program gets. Only the cargo feature `commands` compiles this module,
+//! isolated program gets, and `programs` finds the file a command line means. Only the cargo feature `commands` compiles this module,
 //! see docs/WINDOWS.md. `tests/windows/protection` attacks it with hostile
 //! commands.
 mod environment;
+mod programs;
 mod starter;
-use base64::{Engine, engine::general_purpose::STANDARD};
 use mxc_sdk::v1::{self, ContainerRequest};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -68,6 +68,10 @@ pub enum Program {
     },
 }
 impl Program {
+    /// The program that people call `command`, found in the `PATH` it will get.
+    pub fn named(command: &str, arguments: &[String]) -> io::Result<Self> {
+        programs::named(command, arguments, &environment::path()?)
+    }
     fn line(&self) -> io::Result<String> {
         match self {
             Self::Script(script) => powershell(script),
@@ -158,22 +162,22 @@ pub fn offered() -> bool {
     })
 }
 
-/// The command line that runs `script`. It is encoded, so nothing in it can be
-/// taken for another argument. The exit code is that of the last command:
-/// PowerShell itself would turn every code of a program into 1.
+/// The command line that runs `script` as one quoted argument. In the encoded
+/// form PowerShell would write errors as XML. The exit code is that of the last
+/// command: PowerShell itself would turn every code of a program into 1.
+///
+/// The execution policy is `Bypass`, because the isolation is what protects. Any
+/// other makes PowerShell check the signatures of its own modules, and without
+/// network each start then waits half a minute for the certificates.
 fn powershell(script: &str) -> io::Result<String> {
     const BEFORE: &str = "$ProgressPreference='SilentlyContinue'\n\
         try{[Console]::OutputEncoding=$OutputEncoding=New-Object Text.UTF8Encoding $false}catch{}";
     const AFTER: &str = "if($?){exit 0}elseif($LASTEXITCODE){exit $LASTEXITCODE}else{exit 1}";
-    let script: Vec<u8> = format!("{BEFORE}\n{script}\n{AFTER}")
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
     Ok(format!(
         "\"{}\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoLogo -NoProfile -NonInteractive \
-         -OutputFormat Text -ExecutionPolicy RemoteSigned -EncodedCommand {}",
+         -ExecutionPolicy Bypass -Command {}",
         system_folder()?,
-        STANDARD.encode(script)
+        quoted(&format!("{BEFORE}\n{script}\n{AFTER}"))?
     ))
 }
 /// `C:\Windows\System32`, from Windows itself and not from a variable.
