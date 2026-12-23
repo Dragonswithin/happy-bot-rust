@@ -178,6 +178,7 @@ The detour keeps the program's windows off the user's screen, because a program 
 it. The starter keeps the hidden folders
 open while the command runs: Windows denies them by path, and a folder with something open inside cannot be renamed.
 All processes are in the daemon's job, so Stop, a time limit and a crash of the daemon end everything.
+Windows then deletes the temporary folder it made for the program, also after a crash.
 
 PowerShell needs up to half a minute to find a command that is not loaded, unless it has an index of all modules, and
 it cannot save one from the isolation. The daemon makes that index a minute after it starts, in the isolation, and
