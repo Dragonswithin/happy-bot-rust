@@ -205,21 +205,20 @@ jobs:
       - name: Every command is refused without it
         if: ${{ !cancelled() && steps.protection.outputs.offered != 'true' }}
         run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml a_rule_that_cannot_be_enforced_is_refused -- --nocapture
-      # A new Windows 11 may still show the page of its first sign-in. It covers the
-      # desktop and keeps the keyboard, so no window behind it can come forward. It
-      # belongs to the desktop, which Windows starts again without it.
+      # A new Windows 11 still shows the page "Microsoft account" of its first
+      # sign-in. It covers the desktop and keeps the keyboard, so no window behind it
+      # can come forward. WWAHost is the program that shows it.
       - name: Leave the page of the first sign-in
         if: ${{ !cancelled() && matrix.expected }}
         run: |
-          $page = Get-Process explorer -ErrorAction Ignore | Where-Object MainWindowTitle -eq 'Microsoft account'
-          "Pages: $(@($page).Count)"
-          if ($page) {
+          foreach ($try in 1..6) {
+            $page = @(Get-Process WWAHost -ErrorAction Ignore)
+            "Pages: $($page.Count)"
             $page | Stop-Process -Force
             Start-Sleep 5
-            if (-not (Get-Process explorer -ErrorAction Ignore)) { Start-Process explorer }
-            Start-Sleep 10
           }
-          Get-Process | Where-Object MainWindowTitle | Format-Table Id, ProcessName, MainWindowTitle
+          Get-Process WWAHost, explorer -ErrorAction Ignore | Format-Table Id, ProcessName, StartTime
+          exit 0
       # Not about protection, but this is the only Windows 11 here, and a server
       # may lack what reads documents or converts sound.
       - name: Use documents, pictures, sound, windows and displays with the parts of Windows
