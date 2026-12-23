@@ -6,11 +6,15 @@
 //! repository's helpers (status, log, diff) runs in `sandbox::repository`:
 //! everything unshared, only the system folders and the repository mounted
 //! read-only, no optional locks, no fsmonitor, no external diff or textconv.
+//! On Windows every one of them runs in `sandbox::git`, without network and
+//! without a folder it could change, and follows the user's own Git settings.
 //! Status is porcelain v2 summarised into branch, upstream, staged, unstaged,
 //! untracked and conflicted paths (12 each). A diff is cut at 7500 bytes (3650
 //! per side for `both`) with a note to choose a file. Read-only throughout.
 use super::{Fault, Result, Value, gate, paths, sandbox};
+use crate::session::process;
 use std::path::{Path, PathBuf};
+use tokio::process::Command;
 
 pub(super) const NAMES: &[&str] = &["git_summary", "git_diff"];
 const PATCH_COMMAND: [(&str, &str); 2] = [
@@ -18,21 +22,50 @@ const PATCH_COMMAND: [(&str, &str); 2] = [
     ("Unstaged", "`git diff` for unstaged changes"),
 ];
 
+const LOCATE: [&str; 5] = [
+    "rev-parse",
+    "--show-toplevel",
+    "--absolute-git-dir",
+    "--path-format=absolute",
+    "--git-common-dir",
+];
+
+/// Git in `root` with its protection. Keep the second value until it has ended.
+#[cfg(target_os = "linux")]
+fn isolated(arguments: &[&str], root: &Path, dirs: &[PathBuf]) -> Result<(Command, ())> {
+    let line = sandbox::repository(&[&["git"], arguments].concat(), root, dirs)?;
+    let mut command = Command::new(&line[0]);
+    command.args(&line[1..]);
+    Ok((command, ()))
+}
+#[cfg(windows)]
+fn isolated(
+    arguments: &[&str],
+    root: &Path,
+    _: &[PathBuf],
+) -> Result<(Command, sandbox::Temporary)> {
+    sandbox::git(arguments, root)
+}
+#[cfg(target_os = "linux")]
+async fn locate(selected: &Path) -> Result<process::Output> {
+    let mut arguments = vec!["-C".as_ref(), selected.as_os_str()];
+    arguments.extend(LOCATE.iter().map(std::ffi::OsStr::new));
+    gate::outcome("git", &arguments, 10).await
+}
+#[cfg(windows)]
+async fn locate(selected: &Path) -> Result<process::Output> {
+    let (mut command, _kept) = isolated(&LOCATE, selected, &[])?;
+    let found = process::run(&mut command, &[], 64 * 1024, 20).await?;
+    if found.code == Some(crate::session::platform::protection::REFUSED) {
+        return Err(Fault::new(
+            "unavailable",
+            String::from_utf8_lossy(&found.stderr).trim().to_owned(),
+        ));
+    }
+    Ok(found)
+}
 async fn worktree(selected: &Path) -> Result<(PathBuf, Vec<String>, Vec<PathBuf>)> {
-    let location = gate::outcome(
-        "git",
-        &[
-            "-C".as_ref(),
-            selected.as_os_str(),
-            "rev-parse".as_ref(),
-            "--show-toplevel".as_ref(),
-            "--absolute-git-dir".as_ref(),
-            "--path-format=absolute".as_ref(),
-            "--git-common-dir".as_ref(),
-        ],
-        10,
-    )
-    .await?;
+    let location = locate(selected).await?;
     let text = String::from_utf8_lossy(&location.stdout).into_owned();
     let found: Vec<PathBuf> = text.lines().map(PathBuf::from).collect();
     if !location.success || found.len() != 3 {
@@ -60,13 +93,10 @@ async fn git(
     extra: &[&str],
     limit: usize,
 ) -> Result<(bool, String, bool)> {
-    let mut command: Vec<&str> = vec!["git"];
-    command.extend(base.iter().map(String::as_str));
-    command.extend(extra);
-    let line = sandbox::repository(&command, root, dirs)?;
-    let mut run = tokio::process::Command::new(&line[0]);
-    run.args(&line[1..]);
-    let out = match crate::session::process::run(&mut run, &[], limit, 20).await {
+    let mut arguments: Vec<&str> = base.iter().map(String::as_str).collect();
+    arguments.extend(extra);
+    let (mut run, _kept) = isolated(&arguments, root, dirs)?;
+    let out = match process::run(&mut run, &[], limit, 20).await {
         Err(e) if e.message.contains("too large") => {
             return Ok((true, String::new(), true));
         }

@@ -139,10 +139,15 @@ pub(super) fn page_text(markup: &str) -> (String, String) {
     (title.trim().to_owned(), text)
 }
 
-/// Untrusted PDFs are only read under a memory limit, which needs `prlimit`.
+/// Untrusted PDFs are only read under a memory limit. The reader on Windows sets
+/// its own; on Linux that needs `prlimit`.
 #[cfg(windows)]
-async fn pdf_text(_: &[u8]) -> std::result::Result<String, String> {
-    Err("PDF pages cannot be read on Windows yet.".into())
+async fn pdf_text(data: &[u8]) -> std::result::Result<String, String> {
+    let text = crate::session::meaning::text::pdf_text(data, 400_000, 15)
+        .await
+        .map_err(|_| "Web page: choose a shorter PDF excerpt.")?
+        .ok_or("Web page: PDF extraction failed. Check the PDF or choose a shorter excerpt.")?;
+    Ok(String::from_utf8_lossy(&text).into_owned())
 }
 #[cfg(target_os = "linux")]
 async fn pdf_text(data: &[u8]) -> std::result::Result<String, String> {

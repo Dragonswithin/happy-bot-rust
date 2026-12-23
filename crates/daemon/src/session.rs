@@ -450,6 +450,8 @@ async fn serve() -> Result<()> {
         tokio::spawn(meaning::refresh(session.clone()));
         #[cfg(windows)]
         tokio::spawn(routines::keeper::watch(session.clone()));
+        #[cfg(all(windows, feature = "commands"))]
+        tokio::spawn(tools::sandbox::keep_index());
         #[cfg(target_os = "linux")]
         {
             tokio::spawn(routines::events::watch(session.clone()));

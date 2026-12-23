@@ -101,8 +101,13 @@ the few tool descriptions that name something of Linux. Nothing else in the cata
 - **Without other programs.** `differences.rs` compares texts and `scan.rs` searches a project, where Linux runs `diff`
   and `rg`. `scan.rs` does not read `.gitignore`; it leaves out hidden folders and the usual build folders.
 
-Files that a program reads for Linux cannot be read yet: PDF pages (`pdftotext`) and text on pictures (`tesseract`).
-Attaching a PDF says so, and a mail lists such a file without its text.
+PDF files and pictures are read by parts that Windows brings along (`documents.rs` in the platform crate): the filter
+with which Windows Search reads PDF files, and Windows' text recognition for pictures and scanned pages. It knows the
+languages the user has set. These parts are native code and the files come from anywhere, so the daemon starts its own
+program for each file, with at most 1 GB of memory and a time limit. Attachments, mail, web pages, the document index and
+`text_from_image` use it. `crates/daemon/tests/session/papers.rs` checks them through the daemon.
+
+Converting files, editing pictures and joining PDF files are not available yet.
 
 `crates/daemon/tests/session/tools.rs` lets a scripted model use the tools through the running daemon and then looks at
 the disk. Both systems run it. The Recycle Bin has a scenario of its own on Windows.
@@ -149,10 +154,16 @@ What a command may do is decided in `tools/sandbox/windows.rs`:
 `happy_bot_platform::protection` enforces this. The daemon starts itself as the starter of a command. The starter makes
 a new desktop, starts itself once more on it, and that process hands the rules to Windows and starts PowerShell.
 The detour keeps the program's windows off the user's screen, because a program inherits the desktop of whoever starts
-it. PowerShell runs without its signature checks (`Bypass`): the isolation protects, and each check would wait for
-certificates from a network that is closed. The starter keeps the hidden folders
+it. The starter keeps the hidden folders
 open while the command runs: Windows denies them by path, and a folder with something open inside cannot be renamed.
 All processes are in the daemon's job, so Stop, a time limit and a crash of the daemon end everything.
+
+PowerShell needs up to half a minute to find a command that is not loaded, unless it has an index of all modules, and
+it cannot save one from the isolation. The daemon makes that index a minute after it starts, in the isolation, and
+renews it every month (`protection/index.rs`). Every command gets a copy.
+
+`git_summary` and `git_diff` run Git for Windows in the same isolation, without network and without a folder it could
+change: a repository from somebody else can name programs that Git would start.
 
 ### Tool programs
 
@@ -226,7 +237,7 @@ Setup is not signed yet, so Windows warns about it.
 6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
 7. [ ] Chat and everyday tools. Written, and tested by the native GitHub job. The run in the test machine is open.
 8. [ ] Protected commands and tool programs. [Commands](#commands) and [tool programs](#tool-programs) are written and
-   switched off. Git, conversions and developer tools are open.
+   switched off, and so is reading a Git repository. Conversions and developer tools are open.
 9. [ ] Installer: per user, without administrator rights, with update, rollback and removal. Written, and used by the
    native GitHub job. The run in the test machine is open.
 

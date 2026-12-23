@@ -7,10 +7,10 @@
 //! Plain text and Markdown are decoded from the part's bytes as UTF-8 with
 //! replacement (text with a NUL byte gives nothing); PDF, Word and
 //! OpenDocument text go through the meaning index's bounded readers
-//! (`meaning::text::extract`: `pdftotext`, a bounded zip and XML read, and
-//! with OCR the pictures pasted in and scanned PDF pages); pictures are read
-//! with Tesseract (`meaning::text::recognize`) only when OCR is asked, and
-//! kept only when they contain a few real words (`useful`). Nothing is
+//! (`meaning::text::extract`: the system's PDF reader, a bounded zip and XML
+//! read, and with OCR the pictures pasted in and scanned PDF pages); pictures
+//! are read (`meaning::text::recognize`) only when OCR is asked, and kept only
+//! when they contain a few real words (`useful`). Nothing is
 //! written to disk: the bytes come from the fetched message, so no local
 //! path or private folder is involved. Files over `mail::MAX_ATTACHMENT_BYTES`
 //! are not read. Any reader failure, a missing program included, gives no

@@ -8,6 +8,7 @@ use super::{Result, Turn, Value};
 use crate::session::{Session, absent::later};
 
 /// Tools that work on files, from the chat's project folder.
+#[cfg(not(feature = "commands"))]
 macro_rules! file_tools {
     ($($name:ident)*) => {$(
         pub(super) mod $name {
@@ -19,7 +20,9 @@ macro_rules! file_tools {
         }
     )*};
 }
-file_tools! { conversions git }
+// It comes together with the protection, like the commands below.
+#[cfg(not(feature = "commands"))]
+file_tools! { git }
 
 /// Tools that act on the desktop or ask it something.
 macro_rules! desktop_tools {

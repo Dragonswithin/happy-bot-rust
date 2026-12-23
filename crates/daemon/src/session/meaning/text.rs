@@ -1,19 +1,26 @@
 //! Extract selected documents from verified bytes, never from an untrusted
 //! archive path. Bound decompression and feed external readers via stdin.
+//! `system` has the readers for PDF files and pictures: `programs` on Linux and
+//! `windows` on Windows.
 //!
 //! An empty text means that nothing was found within those bounds. If a page
 //! or picture could not be read and nothing else was found, that is an error
 //! instead: the index does not read a file without text again (`database.rs`),
 //! so a missing program must not make a scan look empty.
-use crate::session::{
-    api::{Fault, Result},
-    process,
-};
+#[cfg(target_os = "linux")]
+#[path = "text/programs.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "text/windows.rs"]
+mod system;
+use crate::session::api::{Fault, Result};
 use std::{
     io::{Cursor, Read},
     path::Path,
     sync::LazyLock,
 };
+use system::scan;
+pub(in crate::session) use system::{pdf_text, recognize};
 
 fn unreadable() -> Fault {
     Fault::failed("Could not read this document.")
@@ -24,13 +31,12 @@ fn image(ext: &str) -> bool {
         "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp"
     )
 }
-/// Separate programs read PDF files and pictures. Windows has none of them yet.
 pub fn supported(path: &Path, ocr: bool) -> bool {
     let ext = extension(path);
     matches!(
         ext.as_str(),
-        "txt" | "md" | "markdown" | "rst" | "odt" | "docx"
-    ) || cfg!(target_os = "linux") && (ext == "pdf" || ocr && image(&ext))
+        "txt" | "md" | "markdown" | "rst" | "odt" | "docx" | "pdf"
+    ) || ocr && image(&ext)
 }
 fn extension(path: &Path) -> String {
     path.extension()
@@ -122,29 +128,6 @@ fn office(bytes: &[u8], docx: bool, ocr: bool) -> Result<(String, Vec<Vec<u8>>)>
     }
     Ok((text, pics))
 }
-async fn read(cmd: &str, args: &[&str], bytes: &[u8], max: usize, seconds: u64) -> Result<Vec<u8>> {
-    let mut command = process::command(cmd)?;
-    command
-        .args(args)
-        .env("OMP_THREAD_LIMIT", "1")
-        .env("LC_ALL", "C");
-    let out = process::run(&mut command, bytes, max, seconds).await?;
-    if !out.success {
-        return Err(unreadable());
-    }
-    Ok(out.stdout)
-}
-pub(in crate::session) async fn recognize(bytes: &[u8]) -> Result<String> {
-    let text = read(
-        "tesseract",
-        &["stdin", "stdout", "-l", "eng"],
-        bytes,
-        8 * 1024 * 1024,
-        180,
-    )
-    .await?;
-    Ok(String::from_utf8_lossy(&text).trim().into())
-}
 /// `text`, unless it is empty because the part behind `failed` is missing.
 fn complete(text: String, failed: Option<Fault>) -> Result<String> {
     match failed {
@@ -152,40 +135,10 @@ fn complete(text: String, failed: Option<Fault>) -> Result<String> {
         _ => Ok(text),
     }
 }
-/// The text on a picture of page `number`, counted from 1.
-async fn scan(pdf: &[u8], number: usize) -> Result<String> {
-    let n = number.to_string();
-    let picture = read(
-        "pdftoppm",
-        &[
-            "-f",
-            &n,
-            "-l",
-            &n,
-            "-singlefile",
-            "-r",
-            "200",
-            "-scale-to",
-            "3200",
-            "-png",
-            "-",
-        ],
-        pdf,
-        50 * 1024 * 1024,
-        60,
-    )
-    .await?;
-    recognize(&picture).await
-}
 async fn pdf(bytes: &[u8], ocr: bool, limit: usize) -> Result<String> {
-    let data = read(
-        "pdftotext",
-        &["-enc", "UTF-8", "-", "-"],
-        bytes,
-        (limit * 4).max(1024 * 1024),
-        300,
-    )
-    .await?;
+    let data = pdf_text(bytes, (limit * 4).max(1024 * 1024), 300)
+        .await?
+        .ok_or_else(unreadable)?;
     let decoded = String::from_utf8_lossy(&data);
     if !ocr {
         return Ok(decoded.into_owned());

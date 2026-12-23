@@ -6,7 +6,8 @@
 //! server in the test itself; nothing leaves this computer. `session/harness.rs`
 //! starts both. `session/tools.rs` holds the scenarios of the file tools,
 //! `session/services.rs` those of mail, calendars, documents, lists and tool servers,
-//! and `session/commands.rs` those of protected commands on Windows.
+//! `session/papers.rs` those of PDF files and pictures on Windows, and
+//! `session/commands.rs` those of protected commands there.
 use happy_bot_platform::{SessionDir, disk};
 use serde_json::{Value, json};
 use std::{
@@ -22,6 +23,9 @@ use std::{
 mod commands;
 #[path = "session/harness.rs"]
 mod harness;
+#[cfg(windows)]
+#[path = "session/papers.rs"]
+mod papers;
 #[path = "session/services.rs"]
 mod services;
 #[path = "session/tools.rs"]

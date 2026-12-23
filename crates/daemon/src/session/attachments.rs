@@ -6,7 +6,7 @@
 use super::{
     Session,
     api::{self, Fault, Result},
-    platform, process, search, store,
+    platform, search, store,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use happy_bot_core::paths::is_local;
@@ -108,17 +108,9 @@ impl Files {
             kind = if ext == "docx" { "DOCX" } else { "ODT" };
             bytes = body.into_bytes();
         } else if ext == "pdf" || bytes.starts_with(b"%PDF-") {
-            let out = process::run(
-                process::command("pdftotext")?.args(["-enc", "UTF-8", "-", "-"]),
-                &bytes,
-                400_000,
-                15,
-            )
-            .await?;
-            if !out.success {
-                return Err(failure("The PDF could not be read. Try a shorter excerpt."));
-            }
-            bytes = out.stdout;
+            bytes = super::meaning::text::pdf_text(&bytes, 400_000, 15)
+                .await?
+                .ok_or_else(|| failure("The PDF could not be read. Try a shorter excerpt."))?;
             kind = "PDF";
         }
         let content = std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))

@@ -7,13 +7,26 @@
 //! computer and no window of the user, and changes the working folder and a
 //! temporary folder of its own. `Access::Look` takes the network and the working
 //! folder away as well. A tool program (`search::stdio`) starts in the home
-//! folder and changes only its temporary folder.
+//! folder and changes only its temporary folder. `git` looks at a repository
+//! with `Access::Look`, because a repository can name programs of its own.
 //!
 //! A private file with another hard link makes commands unavailable, because
 //! the other name could expose it.
+//!
+//! `keep_index` makes the index that PowerShell needs to find commands quickly
+//! (`protection::index`) in the background and keeps it with the private data.
 use super::{Fault, Result, paths};
-use crate::session::platform::{self, disk, protection};
-use std::{collections::BTreeMap, env, fs, path::Path, thread, time::Duration};
+use crate::session::{
+    platform::{self, disk, protection},
+    process, store,
+};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
+};
 use tempfile::TempDir;
 use tokio::process::Command;
 
@@ -44,6 +57,44 @@ impl Drop for Temporary {
             }
         });
     }
+}
+
+/// How long an index of PowerShell's modules is kept.
+const INDEX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+fn index() -> PathBuf {
+    platform::data_root().join("powershell-modules")
+}
+/// Make the index of PowerShell's modules when it is missing or old. It keeps a
+/// processor busy for a while, so the first minute belongs to the user's login.
+pub(in crate::session) async fn keep_index() {
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let prepared = tokio::task::spawn_blocking(|| {
+        let recent = fs::metadata(index())
+            .and_then(|about| about.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < INDEX_AGE));
+        (offered() && !recent).then(|| {
+            protected(
+                protection::Program::Script(protection::index::MAKE.into()),
+                &platform::home(),
+                Access::Look,
+                BTreeMap::new(),
+                protection::Errors::Apart,
+            )
+        })
+    })
+    .await;
+    let Ok(Some(Ok((mut command, temporary)))) = prepared else {
+        return;
+    };
+    // Without an index commands still work, some of them slowly.
+    let made = process::run(&mut command, &[], 64 * 1024, 300).await;
+    let _ = tokio::task::spawn_blocking(move || {
+        let folder = temporary.0.as_ref().filter(|_| made.is_ok())?;
+        let found = protection::index::made(folder.path()).ok()?;
+        store::replace(&index(), &found).ok()
+    })
+    .await;
 }
 
 /// Whether this Windows can protect a command.
@@ -84,6 +135,21 @@ pub(super) fn shell(
         access,
         BTreeMap::new(),
         protection::Errors::WithOutput,
+    )
+}
+/// Prepare Git to look at the repository in `directory`, with its error output
+/// apart. Keep the second value until it has ended.
+pub(super) fn git(arguments: &[&str], directory: &Path) -> Result<(Command, Temporary)> {
+    paths::checked(directory, false)?;
+    let arguments: Vec<_> = arguments.iter().map(|a| a.to_string()).collect();
+    let program = protection::Program::named("git", &arguments)
+        .map_err(|_| Fault::new("unavailable", "Git for Windows is not installed."))?;
+    protected(
+        program,
+        directory,
+        Access::Look,
+        BTreeMap::new(),
+        protection::Errors::Apart,
     )
 }
 /// Prepare the tool program that people call `command`. Keep the second value
@@ -138,7 +204,7 @@ fn protected(
         .prefix("happy-bot-command-")
         .tempdir()
         .map_err(|_| Fault::failed("could not create a temporary folder for the command"))?;
-    let rules = protection::Rules {
+    let mut rules = protection::Rules {
         directory: directory.clone(),
         writable: match access {
             Access::Look | Access::Tool { .. } => vec![],
@@ -154,6 +220,8 @@ fn protected(
         ),
         variables,
     };
+    protection::index::lend(&index(), &mut rules)
+        .map_err(|_| Fault::failed("could not use the command's temporary folder"))?;
     let command = protection::command(&starter, program, &rules, errors)
         .map_err(|e| Fault::invalid(e.to_string()))?;
     Ok((command.into(), Temporary(Some(temporary))))

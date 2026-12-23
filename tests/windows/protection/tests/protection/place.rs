@@ -116,6 +116,9 @@ pub fn start(program: Program, rules: &Rules, errors: Errors) -> io::Result<(Chi
 }
 /// Run `program` to its end, at most for a minute.
 pub fn run(program: Program, rules: &Rules) -> Done {
+    run_within(Duration::from_secs(60), program, rules)
+}
+pub fn run_within(limit: Duration, program: Program, rules: &Rules) -> Done {
     let (mut child, tree) = match start(program, rules, Errors::WithOutput) {
         Ok(started) => started,
         Err(e) => {
@@ -131,7 +134,7 @@ pub fn run(program: Program, rules: &Rules) -> Done {
         let _ = output.read_to_end(&mut all);
         String::from_utf8_lossy(&all).into_owned()
     });
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + limit;
     let status = loop {
         match child.try_wait().expect("state") {
             Some(status) => break Some(status),

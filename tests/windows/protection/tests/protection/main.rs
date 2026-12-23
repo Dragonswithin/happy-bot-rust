@@ -2,19 +2,23 @@
 //!
 //! Each check gives a command the access Happy Bot gives it, through the same
 //! `happy_bot_platform::protection` (read most files, change one project folder,
-//! never see Happy Bot's private folder), and then tries to get around it. Every blocked action has a control that shows
-//! the same action works without the rule, so a program that never started
-//! cannot look like a program that was stopped.
+//! never see Happy Bot's private folder), and then tries to get around it. Every
+//! blocked action has a control that shows the same action works without the
+//! rule, so a program that never started cannot look like one that was stopped.
 //!
-//! This file covers files, network, Stop and refusal. `desktop.rs` covers what
-//! the user sees, types and copies, `services.rs` other programs that could act
-//! for the command, and `place.rs` holds the shared setup. The network checks
-//! need an internet connection. `PROTECTION_PROGRAMS` lists the programs that
-//! must work, separated by commas; the default is all of them.
+//! This file covers files, network and refusal. `children.rs` covers programs
+//! that a command starts, `desktop.rs` what the user sees, types and copies,
+//! `services.rs` other programs that could act for the command, `speed.rs` how
+//! long a start takes, and `place.rs` holds the shared setup. The network checks
+//! need an internet connection.
+//! `PROTECTION_PROGRAMS` lists the programs that must work, separated by commas;
+//! the default is all of them.
 #![cfg(windows)]
+mod children;
 mod desktop;
 mod place;
 mod services;
+mod speed;
 
 use happy_bot_platform::protection::{self, Errors, Program};
 use place::{
@@ -25,26 +29,15 @@ use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
     thread::sleep,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 #[test]
 fn windows_enforces_the_rules_itself() {
-    let place = Place::new();
-    let began = Instant::now();
-    let done = place.run("'it runs'", Network::None);
-    println!("{:?} after {:?}: {}", done.code, began.elapsed(), done.text);
+    let done = Place::new().run("'it runs'", Network::None);
+    println!("{:?} {}", done.code, done.text);
     assert!(protection::offered());
     assert!(done.ok() && done.text.contains("it runs"));
-    // Without network nothing may wait for an answer from outside.
-    let began = Instant::now();
-    assert!(place.run("Get-ChildItem", Network::None).ok());
-    let second = began.elapsed();
-    println!("the second start took {second:?}");
-    assert!(
-        second < Duration::from_secs(10),
-        "a command starts too slowly"
-    );
 }
 
 #[test]
@@ -297,34 +290,6 @@ fn internet_access_excludes_this_computers_services() {
 }
 
 #[test]
-fn stop_ends_every_child() {
-    let place = Place::new();
-    let script = "Start-Process helper.exe 'beat one' -WindowStyle Hidden; \
-        cmd /c 'start /b helper.exe beat two'; \
-        cmd /c 'start \"\" /min cmd /c helper.exe beat three'; Start-Sleep 60";
-    let script = Program::Script(script.into());
-    let (mut process, tree) =
-        start(script, &place.rules(Network::None), Errors::WithOutput).expect("start");
-    let size = |name: &str| fs::metadata(place.project.join(name)).map_or(0, |m| m.len());
-    let names = ["one", "two", "three"];
-    let started = (0..100).any(|_| {
-        sleep(Duration::from_millis(200));
-        names.iter().all(|n| size(n) > 2)
-    });
-    println!("started: {:?}", names.map(size));
-    tree.kill();
-    process.wait().expect("ended");
-    sleep(Duration::from_millis(500));
-    let before = names.map(size);
-    sleep(Duration::from_secs(1));
-    assert!(
-        started,
-        "the children never started, so this proves nothing"
-    );
-    assert_eq!(before, names.map(size), "a child outlived Stop");
-}
-
-#[test]
 fn a_tool_program_stays_open_between_turns() {
     let place = Place::new();
     let helper = |arguments: &[&str]| Program::Direct {
@@ -400,7 +365,7 @@ fn output_and_exit_codes_come_back() {
         ("cmd /c 'echo out& echo bad 1>&2& echo end'", 0, "bad"),
         ("Get-Item not-there", 1, "not-there"),
         ("throw 'my reason: Größe'", 1, "my reason: Größe"),
-        ("'unfinished", 1, "'unfinished"),
+        ("'unfinished", 1, "missing the terminator"),
         ("# only a remark", 0, ""),
         ("exit 5", 5, ""),
     ] {

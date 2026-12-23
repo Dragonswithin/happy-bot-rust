@@ -27,11 +27,8 @@ WINDOWS_WORDS = {
     "Use Kate to edit files": "Use Notepad to edit files",
     "Create, move, write and trash files": "Create, move and write files, and move them to the Recycle Bin",
     '"moves it to the trash"': '"moves it to the Recycle Bin"',
-    "Happy Bot reads the text, Markdown, PDF, Word and LibreOffice files in the folders you choose, and the text in "
-    "pictures and scans (such as a photo of a driver's licence), and indexes them on this computer. Hidden folders, "
-    "program files and anything KDE's File Search excludes are skipped automatically.":
-        "Happy Bot reads the text, Markdown, Word and LibreOffice files in the folders you choose, and indexes them on "
-        "this computer. Hidden folders and program files are skipped automatically.",
+    "Hidden folders, program files and anything KDE's File Search excludes are skipped automatically.":
+        "Hidden folders and program files are skipped automatically.",
     "Open Kate and Konsole side by side": "Open my shopping list and the calculator",
     "No file index was found. Install KDE’s Baloo file search from your software manager if it’s missing, then check again.":
         "No file index was found. Check that Windows Search is switched on, then check again.",

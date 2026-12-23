@@ -2,7 +2,7 @@
 // The daemon names the features a system does not have yet (`missing` in /health; today only on
 // Windows). No page may offer one of them: the wizard's steps and Settings' list of them, Home's
 // buttons, the tool permissions and the notification choices leave it out, and so do the parts of
-// pages about commands, tool programs, scans and servers of its own. Without `missing`, as on
+// pages about commands, tool programs and servers of its own. Without `missing`, as on
 // Linux, everything is offered. The daemon is a stand-in that answers nothing.
 import QtQuick
 import QtTest
@@ -40,7 +40,6 @@ Item {
     HappyBot.AssistantWelcome { id: welcome; width: parent.width; height: 600; assistantIcon: ""; accent: "#3daee9"; missing: daemon.missing }
     HappyBot.HomeSetup { id: home; width: parent.width; page: store }
     HappyBot.PimSetup { id: pim; width: parent.width; page: store }
-    HappyBot.MeaningSearch { id: documents; width: parent.width; page: store }
     HappyBot.AddToolServer { id: server; width: parent.width; page: store }
     HappyBot.ConfigNotifications { id: notifications; width: parent.width; height: 800; client: store.client }
     HappyBot.FirstRunSetup {
@@ -93,12 +92,12 @@ Item {
             findChild(server, "serverName").text = "notes";
             const command = findChild(server, "serverCommand");
             const connect = findChild(server, "serverConnect");
-            const parts = [[home, "homeOwnOffer"], [pim, "radicalePanel"], [documents, "documentsOcr"],
+            const parts = [[home, "homeOwnOffer"], [pim, "radicalePanel"],
                 [behaviour, "commandTimePresets"], [behaviour, "terminalChoice"], [behaviour, "loadPlugins"]];
             command.text = "npx some-server";
             for (const [page, part] of parts) tryVerify(() => findChild(page, part).visible, 1000, part);
             verify(connect.enabled);
-            leaveOut(["shell", "programs", "plugins", "scans", "own_home", "own_calendar"]);
+            leaveOut(["shell", "programs", "plugins", "own_home", "own_calendar"]);
             for (const [page, part] of parts) tryVerify(() => !findChild(page, part).visible, 1000, part);
             // Only a server with a web address can be added.
             verify(!connect.enabled);

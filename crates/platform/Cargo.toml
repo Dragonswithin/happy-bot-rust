@@ -25,8 +25,12 @@ rustix = { version = "1", features = ["fs"] }
 # keeps its reports to Microsoft out.
 mxc-sdk = { version = "=1.3.0", optional = true }
 windows = { version = "0.101", features = [
+    "Data_Pdf",
     "Data_Xml_Dom",
     "Foundation_Collections",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
     "UI_Notifications",
     "Win32_Devices_Bluetooth",
     "Win32_Devices_Display",
@@ -38,6 +42,7 @@ windows = { version = "0.101", features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_IndexServer",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Console",
@@ -53,9 +58,11 @@ windows = { version = "0.101", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_System_WinRT",
     "Win32_System_WindowsProgramming",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-core = "0.101"
