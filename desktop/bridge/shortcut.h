@@ -7,12 +7,15 @@
 //
 // While Start, Search or another panel of the taskbar is open, Windows lets no
 // program come to the front. `activated` therefore waits until such a panel has
-// closed, for which this object presses Escape as a person would.
+// closed, for which this object presses Escape as a person would. Windows may refuse
+// a moment longer, so the window that opens then asks through `bringForward`.
 #pragma once
 #include <QAbstractNativeEventFilter>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QTimer>
+#include <QWindow>
 
 class GlobalShortcut : public QObject, public QAbstractNativeEventFilter {
     Q_OBJECT
@@ -25,9 +28,13 @@ class GlobalShortcut : public QObject, public QAbstractNativeEventFilter {
     int id = 0;
     QTimer closing;  // runs while a panel is asked to close
     int looks = 0;   // how often it was looked at since
+    QTimer asking;   // runs until `wanted` is in front, or half a second
+    QPointer<QWindow> wanted;
+    int asked = 0;
 
     void release();
     void lookAgain();
+    void askAgain();
 public:
     explicit GlobalShortcut(QObject *parent = nullptr);
     ~GlobalShortcut() override;
@@ -38,6 +45,9 @@ public:
     Q_INVOKABLE QString check(const QString &sequence) const;
     /// The written form of a pressed key, or empty while only Ctrl, Alt, Shift or Win is held.
     Q_INVOKABLE QString written(int key, int modifiers) const;
+    /// Gives the keyboard to a visible window. Qt's `active` is no proof of that: it is
+    /// already true when only this program thinks so.
+    Q_INVOKABLE void bringForward(QWindow *window);
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
 signals:
     void changed();

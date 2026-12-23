@@ -33,6 +33,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -56,7 +57,7 @@ CHOICE = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Ru
 PROGRAMS = ("Notepad", "Paint", "Character Map", "Calculator", "WordPad", "Resource Monitor", "System Information")
 STORAGE = Path(os.environ["LOCALAPPDATA"], "Happy Bot")
 THEME = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-KEYS = {"win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "space": 0x20, "enter": 0x0D, "esc": 0x1B, "f9": 0x78}
+KEYS = {"win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "space": 0x20, "t": 0x54, "enter": 0x0D, "esc": 0x1B, "f9": 0x78}
 
 
 # --- Windows -----------------------------------------------------------------
@@ -348,6 +349,34 @@ def search_bar(app, check, scale=1.0):
     return bar
 
 
+def over_start(check):
+    """Windows gives the keyboard to no other program while Start is open."""
+    def panel():
+        # Not among `windows`, because Windows does not list its panels.
+        kind = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(wintypes.HWND(user32.GetForegroundWindow()), kind, 256)
+        return kind.value == PANEL
+    press("win")
+    if until(panel, 5):
+        # How soon after opening makes a difference, and so does what had the keyboard before.
+        worked = []
+        for pause in (0, 0.1, 0.3, 0.8):
+            time.sleep(pause)
+            worked.append(bool(opens("ctrl+alt+space", 3)))
+            closes()
+            press("win+t")  # the taskbar
+            time.sleep(0.5)
+            press("win")
+            until(panel, 5)
+        check("the shortcut also works while Start is open", all(worked), worked)
+        press("esc")
+        until(lambda: not panel())
+    elif "WINEPREFIX" in os.environ or sys.getwindowsversion().product_type != 1:
+        print("SKIP the Start menu does not open here", flush=True)
+    else:
+        check("Start opens", False)
+
+
 def opened(check, name, matches, close=True):
     """Whether another program's window came to the front. It is closed again."""
     window = until(lambda: next((w for w in windows() if w.active and not w.kind.startswith("Qt") and matches(w)), None))
@@ -501,14 +530,7 @@ def scenario(app, model, check):
         opens("ctrl+alt+space", 5)
         press("esc")
         check("Escape closes the bar", until(lambda: not shown(BAR)))
-        # Windows keeps the keyboard in Start while that is open.
-        press("win")
-        if "WINEPREFIX" in os.environ or not until(lambda: any(w.active and w.kind == PANEL for w in windows()), 5):
-            print("SKIP the Start menu does not open here", flush=True)
-        else:
-            check("the shortcut also works while Start is open", opens("ctrl+alt+space", 3),
-                  [(w.title, w.kind) for w in windows() if w.active])
-            closes()
+        over_start(check)
         opens("ctrl+alt+space", 5)
 
     check("a second start hands over to the first", app.open("settings") == 0)

@@ -60,6 +60,8 @@ QStringList held;  // the working shortcuts of this process
 constexpr int lookEvery = 15;    // milliseconds
 constexpr int pressEvery = 20;   // looks; a panel needs about 200 ms to close
 constexpr int looksInAll = 40;
+constexpr int askEvery = 50;     // milliseconds
+constexpr int asksInAll = 10;
 
 // Whether Start, Search, quick settings or the notifications have the keyboard.
 bool panelInFront() {
@@ -101,6 +103,8 @@ GlobalShortcut::GlobalShortcut(QObject *parent) : QObject(parent) {
     qApp->installNativeEventFilter(this);
     closing.setInterval(lookEvery);
     connect(&closing, &QTimer::timeout, this, &GlobalShortcut::lookAgain);
+    asking.setInterval(askEvery);
+    connect(&asking, &QTimer::timeout, this, &GlobalShortcut::askAgain);
 }
 
 GlobalShortcut::~GlobalShortcut() {
@@ -179,4 +183,20 @@ void GlobalShortcut::lookAgain() {
     }
     closing.stop();
     emit activated();
+}
+
+void GlobalShortcut::bringForward(QWindow *window) {
+    wanted = window;
+    asked = 0;
+    asking.start();
+    askAgain();
+}
+
+void GlobalShortcut::askAgain() {
+    const HWND window = wanted && wanted->isVisible() ? HWND(wanted->winId()) : nullptr;
+    if (!window || GetForegroundWindow() == window || asked++ >= asksInAll) {
+        asking.stop();
+        return;
+    }
+    SetForegroundWindow(window);
 }

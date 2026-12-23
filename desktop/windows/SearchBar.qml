@@ -40,10 +40,7 @@ Window {
     height: surface.height
     x: Math.round(area.x + (area.width - width) / 2)
     y: Math.round(area.y + area.height - height - Kirigami.Units.largeSpacing)
-    onActiveChanged: {
-        if (active) asking.stop();
-        if (!active && visible) leaving.restart(); else leaving.stop();
-    }
+    onActiveChanged: if (!active && visible) leaving.restart(); else leaving.stop()
 
     function adopt(ui) { shortcut = ui.search_shortcut ?? standardShortcut; }
     function open() {
@@ -56,14 +53,12 @@ Window {
         session.captureApplication();
         visible = true;
         requestActivate();
-        asking.left = 10;
-        asking.restart();
+        globalShortcut.bringForward(bar);
         field.takeFocus();
         if (!query) session.showRecent();
     }
     function dismiss() {
         leaving.stop();
-        asking.stop();
         visible = false;
         selection.reset();
         field.setText("");
@@ -106,19 +101,9 @@ Window {
         interval: 300
         onTriggered: if (!bar.active && !bar.app.page.opening && !bar.session.listening) bar.dismiss()
     }
-    // Windows may refuse the keyboard for a moment, while a panel of the taskbar closes.
-    Timer {
-        id: asking
-        property int left: 0
-        interval: 50
-        repeat: true
-        onTriggered: {
-            if (bar.active || left-- <= 0) stop();
-            else bar.requestActivate();
-        }
-    }
     Bridge.UpdateGuard { id: guard; needed: bar.visible }
     Bridge.GlobalShortcut {
+        id: globalShortcut
         objectName: "searchShortcut"
         sequence: bar.session.uiLoaded ? bar.shortcut : ""
         onActivated: bar.visible ? bar.dismiss() : bar.open()
