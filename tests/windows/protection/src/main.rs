@@ -1,11 +1,12 @@
-//! Small stand-in programs that the protection checks run inside the container.
+//! Small stand-in programs that the protection checks run inside the isolation.
 //!
-//! `tests/protection/place.rs` copies this executable into its project folder and
-//! starts it in one role per run: `echo` answers each input line until input
+//! The executable is the starter of the checks as well, like the daemon in Happy
+//! Bot: `main` calls `protection::serve` first. `tests/protection/place.rs` also
+//! copies it into its project folder and starts it in one role per run: `echo` answers each input line until input
 //! ends, like a stdio tool server; `beat FILE` appends to a file every 100 ms
 //! until something ends it; `connect HOST:PORT` tries one TCP connection and
-//! exits 0 only when it opened; `window TITLE`, `spy TITLE` and
-//! `aside PROGRAM ARGUMENTS...` are in `desktop.rs`. It has no other effect.
+//! exits 0 only when it opened; `arguments ...` prints each of its arguments;
+//! `window TITLE` and `spy TITLE` are in `desktop.rs`. It has no other effect.
 mod desktop;
 
 use std::{
@@ -18,6 +19,9 @@ use std::{
 };
 
 fn main() -> ExitCode {
+    if let Some(code) = happy_bot_platform::protection::serve() {
+        std::process::exit(code);
+    }
     let args: Vec<String> = env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["echo"] => echo(),
@@ -25,12 +29,12 @@ fn main() -> ExitCode {
         ["connect", target] => connect(target),
         ["window", title] => desktop::window(title),
         ["spy", title] => desktop::spy(title),
-        ["aside", ref command @ ..] if !command.is_empty() => match desktop::aside(command) {
-            Ok(code) => return ExitCode::from(code.min(255) as u8),
-            Err(e) => Err(e),
-        },
+        ["arguments", ref rest @ ..] => {
+            rest.iter().for_each(|argument| println!("<{argument}>"));
+            Ok(())
+        }
         _ => Err(io::Error::other(
-            "use: echo | beat FILE | connect HOST:PORT | window TITLE | spy TITLE | aside PROGRAM...",
+            "use: echo | beat FILE | connect HOST:PORT | arguments ... | window TITLE | spy TITLE",
         )),
     };
     match result {

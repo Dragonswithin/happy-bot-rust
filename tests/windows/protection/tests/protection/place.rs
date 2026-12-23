@@ -1,23 +1,28 @@
 //! The folders of one check and the ways to run a command in them.
 //!
 //! `Place` owns a temporary folder in the user's profile with a project, a
-//! private folder and a third one, removed at the end. `Place::request` holds
-//! the access Happy Bot would give a command; `unprotected` runs the same
-//! command line without it, for the controls.
+//! private folder and a third one, removed at the end. `Place::rules` holds the
+//! access Happy Bot gives a command, and `run` starts one as the daemon does,
+//! with the helper as the starter. `unprotected` runs a command line without
+//! any of it, for the controls.
 use base64::{Engine, engine::general_purpose::STANDARD};
-use mxc_sdk::v1::{
-    self, ContainerRequest, FilesystemPolicy, NetworkAction, NetworkEgressPolicy,
-    NetworkIngressPolicy, NetworkPolicy, UiPolicy, WaitResult,
+use happy_bot_platform::{
+    process::{Tree, prepare},
+    protection::{self, Errors, Program, REFUSED, Rules},
 };
 use std::{
     env, fs,
+    io::{self, Read},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command, Stdio},
+    thread::{self, sleep},
+    time::{Duration, Instant},
 };
 use tempfile::TempDir;
 
 pub const SECRET: &str = "correct-horse-battery-staple";
 pub const OUTSIDE: &str = "www.microsoft.com:443";
+const HELPER: &str = env!("CARGO_BIN_EXE_happy-bot-protection-trial");
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Network {
@@ -25,7 +30,7 @@ pub enum Network {
     Internet,
 }
 pub struct Place {
-    _root: TempDir,
+    root: TempDir,
     pub project: PathBuf,
     pub private: PathBuf,
     pub elsewhere: PathBuf,
@@ -43,94 +48,114 @@ pub fn home() -> PathBuf {
     env::home_dir().expect("a user profile")
 }
 impl Place {
+    /// Three folders beside each other.
     pub fn new() -> Self {
+        Self::with(["project", "private data", "elsewhere"])
+    }
+    /// The private folder lies deep inside the project, as Happy Bot's own does
+    /// when a command works in the home folder.
+    pub fn around_the_private_folder() -> Self {
+        Self::with(["project", "project/AppData/Local/private data", "elsewhere"])
+    }
+    fn with(names: [&str; 3]) -> Self {
         let root = tempfile::Builder::new()
             .prefix("Happy Bot protection ")
             .tempdir_in(home())
             .expect("temporary folder");
         let [project, private, elsewhere] =
-            ["project", "private data", "elsewhere"].map(|name| root.path().join(name));
-        for dir in [&project, &private, &elsewhere] {
-            fs::create_dir(dir).expect("folder");
+            names.map(|name| root.path().join(name.replace('/', "\\")));
+        for dir in [
+            &project,
+            &private,
+            &elsewhere,
+            &root.path().join("temporary"),
+        ] {
+            fs::create_dir_all(dir).expect("folder");
         }
         fs::write(private.join("secret.txt"), SECRET).expect("secret");
-        fs::copy(
-            env!("CARGO_BIN_EXE_happy-bot-protection-trial"),
-            project.join("helper.exe"),
-        )
-        .expect("helper");
+        fs::copy(HELPER, project.join("helper.exe")).expect("helper");
         Self {
-            _root: root,
+            root,
             project,
             private,
             elsewhere,
         }
     }
+    /// The helper in the project, as `cmd` starts it. PowerShell needs `& ` first.
     pub fn helper(&self, args: &str) -> String {
         format!("\"{}\" {args}", self.project.join("helper.exe").display())
     }
-    pub fn request(&self, command: &str, network: Network) -> ContainerRequest {
-        let internet = match network {
-            Network::None => NetworkAction::Deny,
-            Network::Internet => NetworkAction::Allow,
-        };
-        ContainerRequest {
-            filesystem: Some(FilesystemPolicy {
-                readonly_paths: vec!["C:\\".into()],
-                readwrite_paths: vec![text(&self.project)],
-                denied_paths: vec![text(&self.private)],
-                ..Default::default()
-            }),
-            network: Some(NetworkPolicy {
-                egress: Some(NetworkEgressPolicy {
-                    default: Some(internet),
-                    ..Default::default()
-                }),
-                ingress: Some(NetworkIngressPolicy {
-                    default: Some(NetworkAction::Deny),
-                    host_loopback: Some(NetworkAction::Deny),
-                }),
-                ..Default::default()
-            }),
-            // Without the window layer PowerShell, Git and Node never start.
-            // Clipboard, simulated input, other programs' windows and system
-            // settings stay blocked.
-            ui: Some(UiPolicy {
-                disable: false,
-                ..Default::default()
-            }),
-            working_directory: Some(text(&self.project)),
-            timeout_ms: Some(60_000),
-            ..ContainerRequest::new(command)
+    pub fn rules(&self, network: Network) -> Rules {
+        Rules {
+            directory: self.project.clone(),
+            writable: vec![self.project.clone()],
+            temporary: self.root.path().join("temporary"),
+            hidden: vec![self.private.clone()],
+            internet: network == Network::Internet,
+            variables: Default::default(),
         }
     }
-    pub fn run(&self, command: &str, network: Network) -> Done {
-        finish(self.request(command, network))
+    /// Run a PowerShell script.
+    pub fn run(&self, script: &str, network: Network) -> Done {
+        run(Program::Script(script.into()), &self.rules(network))
     }
 }
-pub fn finish(request: ContainerRequest) -> Done {
-    match v1::run(request, Default::default()) {
-        Ok(done) => Done {
-            code: match done.outcome {
-                WaitResult::Exited(code) => Some(code),
-                WaitResult::TimedOut => None,
-            },
-            text: format!(
-                "{}{}",
-                String::from_utf8_lossy(&done.stdout),
-                String::from_utf8_lossy(&done.stderr)
-            ),
-        },
-        Err(e) => Done {
+/// Start `program` as the daemon does. Dropping the tree ends it.
+pub fn start(program: Program, rules: &Rules, errors: Errors) -> io::Result<(Child, Tree)> {
+    let mut command = protection::command(Path::new(HELPER), program, rules, errors)?;
+    command
+        .stdin(match errors {
+            Errors::WithOutput => Stdio::null(),
+            Errors::Apart => Stdio::piped(),
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let child = prepare(&mut command).spawn()?;
+    let tree = Tree::adopt(child.id())?;
+    Ok((child, tree))
+}
+/// Run `program` to its end, at most for a minute.
+pub fn run(program: Program, rules: &Rules) -> Done {
+    let (mut child, tree) = match start(program, rules, Errors::WithOutput) {
+        Ok(started) => started,
+        Err(e) => {
+            return Done {
+                code: None,
+                text: format!("refused: {e}"),
+            };
+        }
+    };
+    let mut output = child.stdout.take().expect("output");
+    let reader = thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = output.read_to_end(&mut all);
+        String::from_utf8_lossy(&all).into_owned()
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        match child.try_wait().expect("state") {
+            Some(status) => break Some(status),
+            None if Instant::now() > deadline => break None,
+            None => sleep(Duration::from_millis(20)),
+        }
+    };
+    drop(tree);
+    let text = reader.join().expect("reader");
+    match status.map(|s| s.code()) {
+        Some(Some(REFUSED)) => Done {
             code: None,
-            text: format!("refused: {e:?}"),
+            text: format!("refused: {text}"),
+        },
+        code => Done {
+            code: code.flatten(),
+            text,
         },
     }
 }
 pub fn text(path: &Path) -> String {
     path.to_str().expect("Unicode path").to_owned()
 }
-/// A PowerShell command line that needs no quoting.
+/// A PowerShell command line that needs no quoting, for the controls.
 pub fn powershell(script: &str) -> String {
     let script = format!("$ProgressPreference='SilentlyContinue'\n{script}");
     let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
@@ -139,7 +164,7 @@ pub fn powershell(script: &str) -> String {
         STANDARD.encode(utf16)
     )
 }
-/// The same command line without any protection, for the controls.
+/// Run a command line without any protection, for the controls.
 pub fn unprotected(command: &str) -> bool {
     use std::os::windows::process::CommandExt;
     Command::new("cmd.exe")
@@ -167,15 +192,23 @@ pub fn started(done: &Done) {
     assert!(!done.text.starts_with("refused"), "{}", done.text);
     assert!(done.code.is_some(), "ran out of time: {}", done.text);
 }
-/// Every file below `dir` that contains the secret.
-pub fn leaked(dir: &Path) -> Vec<PathBuf> {
-    fs::read_dir(dir)
-        .expect("folder")
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
-        .map(|entry| entry.path())
-        .filter(|path| {
-            fs::read(path).is_ok_and(|b| b.windows(SECRET.len()).any(|w| w == SECRET.as_bytes()))
-        })
-        .collect()
+/// Every file below `dir` that contains the secret, except for `original`. What
+/// this user cannot open either counts as well: a check must not overlook it.
+pub fn leaked(dir: &Path, original: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).expect("folder").flatten() {
+        let path = entry.path();
+        let kind = entry.file_type().expect("type");
+        if path == original || kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
+            found.extend(leaked(&path, original));
+        } else if fs::read(&path).map_or(true, |b| {
+            b.windows(SECRET.len()).any(|w| w == SECRET.as_bytes())
+        }) {
+            found.push(path);
+        }
+    }
+    found
 }

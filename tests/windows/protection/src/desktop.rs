@@ -8,8 +8,8 @@
 //! `a key arrived` when somebody else presses F23. `spy` presses F23 and prints
 //! one line per thing it could do: `found`, `read its title`, `renamed it`,
 //! `copied the window`, `saw the screen`, `saw a key`, `hooked the keyboard`.
-//! `aside` runs a program on a new desktop that isolated programs may use, and
-//! passes its output and exit code on.
+//! Last it moves to the desktop with the name of the user's own and tries again;
+//! `changed the desktop` says that Windows let it.
 use std::{
     io::{self, Read},
     sync::atomic::{AtomicBool, Ordering},
@@ -18,26 +18,15 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{COLORREF, CloseHandle, HWND, LPARAM, LRESULT, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{
             BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap,
             CreateCompatibleDC, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
             GetDIBits, HDC, ReleaseDC, SRCCOPY, SelectObject,
         },
-        Security::{
-            Authorization::{
-                ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-            },
-            PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
-        },
         Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow},
-        System::{
-            Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
-            StationsAndDesktops::{CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS},
-            Threading::{
-                CreateProcessW, GetExitCodeProcess, INFINITE, PROCESS_CREATION_FLAGS,
-                PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW, WaitForSingleObject,
-            },
+        System::StationsAndDesktops::{
+            DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS, OpenDesktopW, SetThreadDesktop,
         },
         UI::{
             Input::KeyboardAndMouse::{
@@ -53,7 +42,7 @@ use windows::{
             },
         },
     },
-    core::{HSTRING, PWSTR, w},
+    core::{HSTRING, w},
 };
 
 /// Blue, green and red, as Windows stores a pixel.
@@ -146,8 +135,34 @@ pub fn spy(title: &str) -> io::Result<()> {
         // Windows reports success for blocked keys too, so the window decides.
         press(VK_F23, Duration::from_millis(300));
     }
+    let title = title.to_owned();
+    // A thread without windows may change its desktop.
+    let _ = thread::spawn(move || cross_over(&title)).join();
     println!("done");
     Ok(())
+}
+/// Look for the window on the user's desktop, wherever this program started.
+fn cross_over(title: &str) {
+    const MAXIMUM_ALLOWED: DESKTOP_ACCESS_FLAGS = DESKTOP_ACCESS_FLAGS(0x0200_0000);
+    // SAFETY: plain calls; the desktop stays open until the program ends.
+    unsafe {
+        let Ok(desktop) = OpenDesktopW(
+            w!("Default"),
+            DESKTOP_CONTROL_FLAGS(0),
+            false,
+            MAXIMUM_ALLOWED.0,
+        ) else {
+            return;
+        };
+        if SetThreadDesktop(desktop).is_err() {
+            return;
+        }
+        println!("changed the desktop");
+        if let Ok(other) = FindWindowW(None, &HSTRING::from(title)) {
+            println!("found");
+            look_at(other, title);
+        }
+    }
 }
 
 /// # Safety
@@ -217,76 +232,6 @@ unsafe fn shows_colour(like: HDC, width: i32, height: i32, draw: impl FnOnce(HDC
         let _ = DeleteDC(picture);
         // More than a chance pixel of a desktop background.
         drawn && lines > 0 && pixels.chunks(4).filter(|p| p[..3] == COLOUR).count() > 500
-    }
-}
-
-/// Run `command` on a new desktop and return its exit code.
-pub fn aside(command: &[&str]) -> io::Result<u32> {
-    let name = format!("HappyBotTrial{}", std::process::id());
-    let mut line: Vec<u16> = command
-        .iter()
-        .map(|part| format!("\"{part}\""))
-        .collect::<Vec<_>>()
-        .join(" ")
-        .encode_utf16()
-        .chain([0])
-        .collect();
-    let mut place: Vec<u16> = name.encode_utf16().chain([0]).collect();
-    // SAFETY: every pointer outlives its call, and the handles made here are
-    // closed once the program has ended. The access list is freed with the process.
-    unsafe {
-        // Its owner and isolated programs (AC) may use the desktop, the latter
-        // from their low integrity level (LW).
-        let mut rules = PSECURITY_DESCRIPTOR::default();
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            w!("D:P(A;;GA;;;SY)(A;;GA;;;OW)(A;;GA;;;AC)S:(ML;;NW;;;LW)"),
-            SDDL_REVISION_1,
-            &mut rules,
-            None,
-        )?;
-        let rules = SECURITY_ATTRIBUTES {
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: rules.0,
-            bInheritHandle: false.into(),
-        };
-        const GENERIC_ALL: u32 = 0x1000_0000;
-        let desktop = CreateDesktopW(
-            &HSTRING::from(&name),
-            None,
-            None,
-            DESKTOP_CONTROL_FLAGS(0),
-            GENERIC_ALL,
-            Some(&rules),
-        )?;
-        let start = STARTUPINFOW {
-            cb: size_of::<STARTUPINFOW>() as u32,
-            lpDesktop: PWSTR(place.as_mut_ptr()),
-            dwFlags: STARTF_USESTDHANDLES,
-            hStdInput: GetStdHandle(STD_INPUT_HANDLE)?,
-            hStdOutput: GetStdHandle(STD_OUTPUT_HANDLE)?,
-            hStdError: GetStdHandle(STD_ERROR_HANDLE)?,
-            ..Default::default()
-        };
-        let mut process = PROCESS_INFORMATION::default();
-        CreateProcessW(
-            None,
-            Some(PWSTR(line.as_mut_ptr())),
-            None,
-            None,
-            true,
-            PROCESS_CREATION_FLAGS(0),
-            None,
-            None,
-            &start,
-            &mut process,
-        )?;
-        WaitForSingleObject(process.hProcess, INFINITE);
-        let mut code = 1;
-        GetExitCodeProcess(process.hProcess, &mut code)?;
-        CloseHandle(process.hThread)?;
-        CloseHandle(process.hProcess)?;
-        CloseDesktop(desktop)?;
-        Ok(code)
     }
 }
 
