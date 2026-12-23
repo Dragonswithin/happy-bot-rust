@@ -117,12 +117,9 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
             undo::mark(&entry["id"])?;
             return Ok(report);
         }
-        // The pictures that one phone sent in a row. The phone's own list knows them.
-        Some("phone_saves") => {
-            let report = super::phone::undo_saves(&entry["data"]).await?;
-            undo::mark(&entry["id"])?;
-            return Ok(report);
-        }
+        // The pictures that one phone sent in a row. The phone's own list knows them,
+        // and its owner marks the entry when it is through.
+        Some("phone_saves") => return super::phone::undo_saves(&entry).await,
         Some(kind @ ("window" | "widget_added")) => {
             let tool = if kind == "window" {
                 "arrange_window"

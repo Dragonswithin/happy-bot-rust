@@ -13,7 +13,8 @@
 //! run, and so does a restart. The files of a run are the lines here that carry its id,
 //! each with what `tools::reversal` noted about the file. `undo` moves every one that
 //! is still exactly as it was saved to the trash, leaves the others alone and counts
-//! them. What it took away is forgotten here, so that the phone may send it again.
+//! them. It runs to its end on a task of its own and marks the entry as undone. What
+//! it took away is forgotten here, so that the phone may send it again.
 //!
 //! `order` keeps saves with `once` one at a time: two uploads of one picture cannot
 //! both be the first. The lists hold paths and checksums and no content, are private
@@ -243,8 +244,21 @@ fn report(moved: &[PathBuf], total: usize) -> String {
         ),
     }
 }
-/// Undoes a run: every file of it that is still as it was saved goes to the trash.
-pub(in crate::session) async fn undo(data: &Value) -> Result<String> {
+/// Undoes the run of a journal entry: every file of it that is still as it was saved
+/// goes to the trash, and the entry is marked as undone. Once started it runs to its
+/// end, whoever still listens: a long run would otherwise stop halfway when the phone
+/// that asked loses its connection.
+pub(in crate::session) async fn undo(entry: &Value) -> Result<String> {
+    let (id, data) = (entry["id"].clone(), entry["data"].clone());
+    tokio::spawn(async move {
+        let done = take_back(&data).await?;
+        journal::mark(&id)?;
+        Ok(done)
+    })
+    .await
+    .map_err(|_| files::storage())?
+}
+async fn take_back(data: &Value) -> Result<String> {
     let text = |key: &str| data[key].as_str().unwrap_or_default().to_owned();
     let (phone, run) = (text("phone"), text("run"));
     let saved = {
