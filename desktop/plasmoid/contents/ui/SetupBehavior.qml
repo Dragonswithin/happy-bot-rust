@@ -62,7 +62,8 @@ ColumnLayout {
         { name: "windows", label: Messages.i18n("Move, arrange and close windows") },
         { name: "apps", label: Messages.i18n("Start applications") },
         { name: "gui", label: Messages.i18n("Press buttons and type in other applications") },
-        { name: "system", label: Messages.i18n("Change sound, network, Bluetooth, displays, appearance and power") },
+        { name: "system", label: section.networkOffered ? Messages.i18n("Change sound, network, Bluetooth, displays, appearance and power")
+            : Messages.i18n("Change sound and displays, control media players, lock or shut down the computer") },
         { name: "files", label: Messages.i18n("Create, move, write and trash files") },
         { name: "shell", label: section.terminalOffered ? Messages.i18n("Run commands and open a terminal")
             : section.commandsOffered ? Messages.i18n("Run commands")
@@ -72,10 +73,11 @@ ColumnLayout {
         { name: "notifications", label: Messages.i18n("Read your notifications, open them and press their buttons") },
         { name: "browser", label: Messages.i18n("Use your web browser's tabs, read its page and fill in forms after you approve") },
         { name: "home", label: Messages.i18n("Control your Home Assistant (locks and alarms always ask first)") },
-    ].filter(group => group.name === "shell" || !SharedUiPreferences.missing.includes(group.name))
+    ].filter(group => ["shell", "system"].includes(group.name) || !SharedUiPreferences.missing.includes(group.name))
     readonly property bool typingOffered: !SharedUiPreferences.missing.includes("gui")
     readonly property bool commandsOffered: !SharedUiPreferences.missing.includes("shell")
     readonly property bool terminalOffered: section.commandsOffered && !SharedUiPreferences.missing.includes("terminal")
+    readonly property bool networkOffered: !SharedUiPreferences.missing.includes("network")
     readonly property bool pluginsOffered: !SharedUiPreferences.missing.includes("plugins")
 
     property bool typingAllowed: false

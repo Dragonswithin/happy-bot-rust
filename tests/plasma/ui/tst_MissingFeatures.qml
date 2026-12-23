@@ -78,8 +78,9 @@ Item {
             verify(findChild(overview, "openSetupStep-chat"));
             compare(ids(welcome.catalog),
                     ["field", "files", "web", "calculate", "help", "calendar", "tasks", "pictures", "mascot"]);
-            for (const id of ["gui", "system"]) verify(!ids(behaviour.groups).includes(id));
-            verify(ids(behaviour.groups).includes("files"));
+            verify(!ids(behaviour.groups).includes("gui"));
+            // Without the page about sensors, its group of tools still has some.
+            for (const id of ["files", "system"]) verify(ids(behaviour.groups).includes(id));
             verify(!behaviour.typingOffered);
             verify(!findChild(notifications, "mascot_nudges").visible);
             verify(!findChild(notifications, "notify_temperature").visible);
@@ -105,6 +106,13 @@ Item {
             verify(connect.enabled);
             // An existing Home Assistant or calendar can still be connected.
             verify(findChild(pim, "davChange").visible);
+        }
+
+        function test_a_group_names_only_what_it_has() {
+            const label = () => behaviour.groups.find(group => group.name === "system").label;
+            compare(label(), "Change sound, network, Bluetooth, displays, appearance and power");
+            leaveOut(["network"]);
+            compare(label(), "Change sound and displays, control media players, lock or shut down the computer");
         }
 
         function test_commands_and_tool_programs_work_without_a_terminal_or_plugins() {
