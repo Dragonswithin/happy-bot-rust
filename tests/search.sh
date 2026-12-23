@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Run real CLI, disposable MCP, plocate and optional KDE index processes in a
 # private session with no network, home, old index, live socket or system bus.
+# Installed applications are hidden, since each can offer tools of its own.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 bin=${CARGO_TARGET_DIR:-$root/target}/debug
 bwrap --die-with-parent --new-session --unshare-all \
-    --ro-bind /usr /usr --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 \
+    --ro-bind /usr /usr --tmpfs /usr/share/applications --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 \
     --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --dir /run --dir /var \
     --dir /guest --dir /guest/home --dir /guest/data --dir /guest/config \
     --dir /guest/cache --dir /guest/state --chdir /guest \
