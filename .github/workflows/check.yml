@@ -214,10 +214,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test -p happy-bot-daemon --locked --test session -- papers --nocapture
       - name: How long a start takes
-        if: steps.protection.outputs.offered == 'true'
+        if: ${{ !cancelled() && steps.protection.outputs.offered == 'true' }}
         run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml what_a_start_waits_for -- --ignored --nocapture
       - name: Protection checks as an ordinary user
-        if: steps.protection.outputs.offered == 'true'
+        if: ${{ !cancelled() && steps.protection.outputs.offered == 'true' }}
         run: tests/windows/protection/as-user.ps1
       # The daemon itself, with the same isolation.
       - name: Commands of the assistant

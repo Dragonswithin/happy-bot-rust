@@ -40,8 +40,8 @@ pub(super) enum Access {
     /// Read files and change nothing; the internet unless Local Only is on.
     Tool { local_only: bool },
 }
-/// The `TEMP` of one command, deleted when this goes away. Windows needs a
-/// moment to close the files of a program that was stopped.
+/// The folder that belongs to one command, deleted when this goes away. Windows
+/// needs a moment to close the files of a program that was stopped.
 pub(in crate::session) struct Temporary(Option<TempDir>);
 impl Drop for Temporary {
     fn drop(&mut self) {

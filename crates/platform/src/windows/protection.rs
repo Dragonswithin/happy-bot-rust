@@ -46,7 +46,8 @@ pub struct Rules {
     pub directory: PathBuf,
     /// Folders it may change, with everything in them.
     pub writable: Vec<PathBuf>,
-    /// A folder of its own for `TEMP`, also writable. The caller deletes it.
+    /// A folder of its own, also writable. The caller deletes it. Windows
+    /// replaces `TEMP` by one that it makes and deletes for each program.
     pub temporary: PathBuf,
     /// Existing folders it must not see, also inside a writable one. While it
     /// runs, neither they nor the folders above them can be renamed.

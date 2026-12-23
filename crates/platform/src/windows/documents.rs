@@ -22,8 +22,7 @@ use windows::{
     Win32::{
         Storage::IndexServer::{
             CHUNK_TEXT, FILTER_E_END_OF_CHUNKS, FILTER_E_NO_MORE_TEXT, FILTER_E_NO_TEXT,
-            FILTER_S_LAST_TEXT, IFILTER_INIT_CANON_PARAGRAPHS, IFILTER_INIT_CANON_SPACES,
-            IFILTER_INIT_HARD_LINE_BREAKS, IFilter, STAT_CHUNK,
+            FILTER_S_LAST_TEXT, IFilter, STAT_CHUNK,
         },
         System::{
             Com::{
@@ -48,8 +47,6 @@ pub const NO_RECOGNITION: i32 = 3;
 /// Windows' own PDF filter. Asking for the filter registered for PDF files could
 /// load the one of another program.
 const PDF_FILTER: GUID = GUID::from_u128(0x6c337b26_3e38_4f98_813b_fba18bab64f5);
-const FORM: i32 =
-    IFILTER_INIT_CANON_PARAGRAPHS.0 | IFILTER_INIT_HARD_LINE_BREAKS.0 | IFILTER_INIT_CANON_SPACES.0;
 /// Far more than an ordinary document needs, and too little to stop the computer.
 const MEMORY: usize = 1024 * 1024 * 1024;
 /// Text beyond this is left out.
@@ -152,9 +149,10 @@ fn stream(file: &[u8]) -> io::Result<IStream> {
     unsafe { SHCreateMemStream(Some(file)) }.ok_or_else(|| io::Error::other("no memory"))
 }
 
-/// The text of each page, with a form feed after it.
+/// The text of each page, with a form feed after it. The filter puts a space where
+/// a line ends, whatever it is asked for.
 fn text(file: &[u8]) -> io::Result<String> {
-    let pieces = pieces(file, FORM)?;
+    let pieces = pieces(file)?;
     // The filter gives one piece for each page, also for an empty one. Should
     // that ever differ, the whole text counts as one page.
     let paged = document(file)
@@ -164,7 +162,7 @@ fn text(file: &[u8]) -> io::Result<String> {
     whole.push('\x0c');
     Ok(whole)
 }
-fn pieces(file: &[u8], form: i32) -> io::Result<Vec<String>> {
+fn pieces(file: &[u8]) -> io::Result<Vec<String>> {
     let failed = |code: i32| io::Error::from(windows::core::Error::from(HRESULT(code)));
     let mut found = Vec::new();
     let mut length = 0;
@@ -177,7 +175,7 @@ fn pieces(file: &[u8], form: i32) -> io::Result<Vec<String>> {
             .cast::<IInitializeWithStream>()?
             .Initialize(&stream(file)?, STGM_READ.0)?;
         let mut flags = 0;
-        let code = filter.Init(form as u32, &[], &mut flags);
+        let code = filter.Init(0, &[], &mut flags);
         if code < 0 {
             return Err(failed(code));
         }
@@ -361,9 +359,6 @@ mod tests {
         );
         let whole = read(Part::Text, &file).unwrap();
         let pages: Vec<_> = whole.split('\x0c').map(str::trim).collect();
-        for form in [0, 1, 2, 4, 8, 16, 1024, 4096] {
-            println!("form {form}: {:?}", pieces(&file, form));
-        }
         assert_eq!(pages.len(), 4, "{whole:?}");
         assert!(
             pages[0].contains("invoice number is 48213") && pages[0].contains("Grüße aus Köln")
