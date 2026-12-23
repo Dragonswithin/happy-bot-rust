@@ -236,6 +236,15 @@ pub(super) fn clean_name(raw: &str) -> Result<String> {
 }
 
 #[cfg(test)]
+impl Phone {
+    /// A phone for tests, with the standard permissions and no folders.
+    pub fn pretend(id: &str) -> Self {
+        let fields = json!({"id":id,"name":"Test phone","pin":Pin([7; 32]),"added":0.});
+        serde_json::from_value(fields).expect("a valid phone")
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -6,6 +6,7 @@
 //! for programs the user lends tools to (`serve`).
 use super::operations::invoke;
 use super::*;
+use crate::session::undo;
 
 /// Marks a `type_text` call approved for a web page's field. No model can send
 /// this key: calls are validated before it is added.
@@ -95,9 +96,7 @@ pub(in crate::session) async fn dispatch(
         // Bind "undo the latest" before displaying the prompt. A different
         // action can land in the journal while the person is deciding.
         let entry = (name == "undo_change")
-            .then(|| {
-                super::super::undo::target(call["arguments"]["id"].as_str().unwrap_or("")).ok()
-            })
+            .then(|| undo::target(call["arguments"]["id"].as_str().unwrap_or("")).ok())
             .flatten();
         let bound;
         let call = if name == "undo_change" && call["arguments"].is_object() {
@@ -174,6 +173,7 @@ pub(in crate::session) async fn dispatch(
         let mut outcome = "not_run";
         let mut user_text = None;
         let mut ran = false;
+        let mut before = String::new();
         let result = if already_done {
             user_text = Some("Skipped this step because it already succeeded.");
             Err(Fault::invalid(ALREADY_DONE))
@@ -241,6 +241,9 @@ pub(in crate::session) async fn dispatch(
                     return Err(e);
                 }
                 ran = true;
+                if risk != "read" {
+                    before = undo::newest();
+                }
                 let current = &turn.session.settings().value;
                 if !enabled(current, name) {
                     return Err(Fault::denied("This tool has been switched off."));
@@ -338,6 +341,17 @@ pub(in crate::session) async fn dispatch(
         }
         if let Some(card) = answer.card.filter(|_| ok) {
             event["card"] = card;
+        }
+        if ok && risk != "read" {
+            // A phone offers these for download (phone::fetch).
+            let client = turn.running().client.key();
+            let made: Vec<_> = undo::made_since(&before, name)
+                .into_iter()
+                .map(|path| json!({"path":path,"for":client}))
+                .collect();
+            if !made.is_empty() {
+                event["made"] = made.into();
+            }
         }
         turn.emit(event).await?;
         turn.progress.check()?;

@@ -12,7 +12,7 @@ use super::{
         assistant, context, history,
         turns::{Client, Next, Running},
     },
-    confirm, input, ledger, pictures,
+    confirm, fetch, input, ledger, pictures,
     routes::{Call, allowed, not_allowed},
     store::Phone,
     uploads,
@@ -113,7 +113,7 @@ pub(super) fn events(
             .map_err(|_| Fault::invalid("after is a number."))?
     };
     let progress = turn.progress();
-    let phone = phone.id.clone();
+    let phone = phone.clone();
     Ok(stream(futures_util::stream::unfold(
         (turn, progress, after),
         move |(turn, mut progress, mut cursor)| {
@@ -157,8 +157,8 @@ fn stream(parts: impl futures_util::Stream<Item = String> + Send + 'static) -> R
         .body(Body::from_stream(parts.map(Ok::<_, Infallible>)))
         .expect("static streaming headers")
 }
-/// An event as a phone gets it: pictures by reference, and no list of every tool.
-pub(super) fn view(event: &Value, phone: &str) -> Value {
+/// An event as a phone gets it: pictures and files by reference, and no list of every tool.
+pub(super) fn view(event: &Value, phone: &Phone) -> Value {
     let mut event = event.clone();
     if event["type"] == "start"
         && let Some(fields) = event.as_object_mut()
@@ -166,8 +166,9 @@ pub(super) fn view(event: &Value, phone: &str) -> Value {
         fields.remove("tools");
     }
     if event["card"].is_object() {
-        pictures::replace(&mut event["card"], phone);
+        pictures::replace(&mut event["card"], &phone.id);
     }
+    fetch::offered(&mut event, phone);
     event
 }
 
@@ -345,7 +346,7 @@ pub(super) async fn conversations(
         ("GET", [id]) => {
             let mut chat = run("/conversation", json!({"id":id})).await?;
             for event in chat["events"].as_array_mut().into_iter().flatten() {
-                *event = view(event, &phone.id);
+                *event = view(event, phone);
             }
             Ok(chat)
         }

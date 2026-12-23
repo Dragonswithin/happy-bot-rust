@@ -110,6 +110,35 @@ pub(super) fn recent(limit: usize) -> Result<Vec<Value>> {
         })
         .collect())
 }
+/// The id of the newest change, or nothing before the first.
+pub(super) fn newest() -> String {
+    let Ok(_guard) = LOCK.lock() else {
+        return String::new();
+    };
+    read()
+        .ok()
+        .and_then(|entries| entries.last()?["id"].as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+/// The files that `tool` made or rewrote after the change with the id `mark`.
+pub(super) fn made_since(mark: &str, tool: &str) -> Vec<String> {
+    let Ok(_guard) = LOCK.lock() else {
+        return vec![];
+    };
+    read()
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .take_while(|e| e["id"] != mark)
+        .filter(|e| e["data"]["tool"] == tool)
+        .filter_map(|e| match e["kind"].as_str()? {
+            "file_created" | "file_replaced" => e["data"]["path"].as_str(),
+            "output_created" | "copied" => e["data"]["copy"].as_str(),
+            _ => None,
+        })
+        .map(str::to_owned)
+        .collect()
+}
 pub(super) fn target(id: &str) -> Result {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
     read()?

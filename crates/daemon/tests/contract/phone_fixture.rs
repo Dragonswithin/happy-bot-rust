@@ -184,8 +184,15 @@ impl FakePhone {
     }
     /// The status, the headers and the bytes of a call that answers with a file.
     pub fn file(&self, path: &str, body: &Value) -> (u16, String, Vec<u8>) {
+        self.raw("POST", path, body)
+    }
+    /// The same for a call that only reads.
+    pub fn fetch(&self, path: &str) -> (u16, String, Vec<u8>) {
+        self.raw("GET", path, &Value::Null)
+    }
+    fn raw(&self, method: &str, path: &str, body: &Value) -> (u16, String, Vec<u8>) {
         let (mut stream, _) = self.connect().unwrap();
-        send(&mut stream, "POST", path, body, "close").unwrap();
+        send(&mut stream, method, path, body, "close").unwrap();
         Self::reply(stream).unwrap()
     }
     fn reply(mut stream: Secure) -> Result<(u16, String, Vec<u8>), String> {

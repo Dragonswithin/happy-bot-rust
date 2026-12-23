@@ -13,7 +13,7 @@ use super::{
         api::{Fault, Result},
         engine, platform, search, speech,
     },
-    LINK_VERSION, Peer, Who, chat, computer_name, direct, everyday, outbox,
+    LINK_VERSION, Peer, Who, chat, computer_name, direct, everyday, fetch, outbox,
     pairing::Stage,
     pictures, push, saves, store, uploads,
 };
@@ -333,6 +333,12 @@ async fn kept(
             uploads::append(&phone, id, call.arg("at"), bytes()?).await?
         }
         ("GET", ["folders"]) => saves::folders(&phone),
+        // Both look only into the folders that this phone may read.
+        ("GET", ["files"]) => fetch::list(&phone, call).await?,
+        ("POST", ["downloads"]) => fetch::prepare(&phone, call).await?,
+        ("GET", ["downloads", id, "bytes"]) => {
+            return fetch::bytes(&phone, id, call.arg("at")).await;
+        }
         ("POST", ["voice", "text"]) => {
             chat_allowed()?;
             direct::heard(&session, bytes()?).await?
@@ -401,7 +407,7 @@ async fn kept(
         }
         ("GET", ["pictures", reference]) => {
             let small = call.arg("size") == "small";
-            let (bytes, kind) = pictures::read(&phone.id, reference, small).await?;
+            let (bytes, kind) = pictures::read(&phone, reference, small).await?;
             return Ok(bytes_reply(bytes, kind));
         }
         _ => return Err(unknown()),
