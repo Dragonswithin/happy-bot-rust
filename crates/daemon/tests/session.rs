@@ -47,6 +47,36 @@ fn only_the_holder_of_the_token_is_served() {
     assert_eq!(ask(&d.address, &page), "403");
 }
 
+/// The daemon answers these before it has read them to the end.
+#[test]
+fn a_refused_large_request_still_gets_its_answer() {
+    let d = Daemon::start(home(), &Value::Null);
+    let send = |path: &str, token: &str, megabytes: usize| {
+        let mut stream = TcpStream::connect(&d.address).unwrap();
+        let body = vec![b' '; megabytes << 20];
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            d.address,
+            body.len()
+        )
+        .unwrap();
+        stream.write_all(&body).expect("sent completely");
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).expect("an answer");
+        reply
+    };
+    for _ in 0..5 {
+        let reply = send("/ask", &d.token, 40);
+        assert!(
+            reply.contains(" 400 ") && reply.contains("too large"),
+            "{reply}"
+        );
+        assert!(send("/ask", "wrong", 20).contains(" 401 "));
+        assert!(send("/open", &d.token, 20).contains(" 400 "));
+    }
+}
+
 #[test]
 fn stored_files_are_private_and_end_with_the_session() {
     let (_model, config) = Model::new();

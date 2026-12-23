@@ -563,17 +563,14 @@ fn local_only_refuses_every_download() {
             None,
         )
     };
-    let view = d2.post("/voice/hands-free", json!({"on":true}), 200);
-    assert_eq!(view["job"]["state"], "working");
+    // The refusal can already be in the first answer.
+    let mut failed = d2.post("/voice/hands-free", json!({"on":true}), 200);
     let deadline = Instant::now() + Duration::from_secs(5);
-    let failed = loop {
-        let view = d2.get("/voice/hands-free");
-        if view["job"]["state"] != "working" {
-            break view;
-        }
+    while failed["job"]["state"] == "working" {
         assert!(Instant::now() < deadline);
         thread::sleep(Duration::from_millis(20));
-    };
+        failed = d2.get("/voice/hands-free");
+    }
     assert_eq!(failed["job"]["state"], "failed");
     assert!(
         failed["job"]["error"]

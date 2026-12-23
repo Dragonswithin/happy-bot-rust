@@ -30,6 +30,9 @@ try {
         LOCALAPPDATA = "$folder\AppData\Local"
         TEMP         = "$folder\AppData\Local\Temp"
         TMP          = "$folder\AppData\Local\Temp"
+        # This user has no login of its own here, so Windows shows it no screen
+        # contents and starts nothing for it through WMI, protected or not.
+        PROTECTION_MAY_LACK = 'saw the screen,wmi'
     }
     $logs = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'ordinary') -Force
     $run = @{

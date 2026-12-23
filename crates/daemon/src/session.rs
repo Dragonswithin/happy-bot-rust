@@ -61,6 +61,7 @@ mod tasks;
 mod tools;
 mod turns;
 mod undo;
+mod unread;
 mod web;
 // These need Linux desktop services. `absent` stands in for the ones that
 // shared code calls.
@@ -510,6 +511,7 @@ fn application(routes: Router<Arc<Session>>, session: Arc<Session>) -> Router {
     routes
         .fallback(dispatch)
         .layer(middleware::from_fn_with_state(session.clone(), authorize))
+        .layer(middleware::from_fn(unread::finish))
         .with_state(session)
 }
 
