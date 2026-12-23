@@ -474,6 +474,30 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_keeps_the_format_of_the_picture() {
+        super::super::prepare().unwrap();
+        let png = halves(BLUE, BitmapEncoder::PngEncoderId().unwrap());
+        for format in [Format::Png, Format::Bmp, Format::Tiff, Format::Gif] {
+            let file = convert(&png, format).unwrap();
+            for strip in [false, true] {
+                let change = Edit {
+                    resize: Some("20x".into()),
+                    turns: 2,
+                    strip,
+                };
+                let copy = edit(&file, &change).unwrap();
+                assert_eq!(copy[..2], file[..2], "{format:?}");
+                let (width, height, left, right) = seen(&copy);
+                assert_eq!((width, height), (20, 10), "{format:?}");
+                assert!(
+                    near(left, BLUE) && near(right, RED),
+                    "{format:?} {strip} {left:?} {right:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn nothing_is_lost_in_silence() {
         super::super::prepare().unwrap();
         let animation = include_bytes!("../../../tests/fixtures/animation.gif");
