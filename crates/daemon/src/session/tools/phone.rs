@@ -8,7 +8,8 @@
 //!
 //! The tools of `kde::NAMES` are always offered, as KDE Connect has no cheap way to say
 //! whether it is there. `APP` has what only the app can do, offered while a paired phone has
-//! it. Risk comes from the catalogue and does not depend on the provider.
+//! it. Risk comes from the catalogue and does not depend on the provider. The one tool
+//! that can also just look is a `read` then (`only_looks`).
 use super::super::{Session, api::Result, phone::provider};
 use super::{Fault, Value};
 
@@ -31,6 +32,10 @@ pub(super) fn owns(name: &str) -> bool {
 /// Whether only a phone with Happy Bot's app can do this.
 pub(super) fn app_only(name: &str) -> bool {
     APP.contains(&name)
+}
+/// Whether this call changes nothing on the phone, although the tool can.
+pub(super) fn only_looks(name: &str, args: &Value) -> bool {
+    name == "phone_media" && args["action"] == "now"
 }
 pub(super) fn offered(name: &str) -> bool {
     kde::NAMES.contains(&name) || APP.contains(&name) && provider::offered(name)
@@ -74,4 +79,17 @@ async fn devices(session: &Session) -> Result<String> {
     // KDE Connect is an extra here: one that is missing or has nothing to add is no news.
     lines.extend(others.ok().filter(|l| l.contains("KDE Connect ID")));
     Ok(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_looking_at_the_player_is_a_read() {
+        assert!(only_looks("phone_media", &json!({"action":"now"})));
+        assert!(!only_looks("phone_media", &json!({"action":"next"})));
+        assert!(!only_looks("send_sms", &json!({"action":"now"})));
+    }
 }

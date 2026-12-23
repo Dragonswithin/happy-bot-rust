@@ -71,6 +71,19 @@ fn note(reply: &Value) -> String {
     }
 }
 
+/// What became of something that opens on the phone. With `waits` another app was in front
+/// there: the phone shows a notification, and nothing has happened yet.
+fn opened(name: &str, reply: &Value, done: String, then: &str) -> String {
+    if reply["waits"] == true {
+        format!(
+            "Not done yet: {name} shows a notification, and {then} once the person taps it.{}",
+            note(reply)
+        )
+    } else {
+        format!("{done}{}", note(reply))
+    }
+}
+
 /// The names of the phones that the app serves, for the KDE Connect side.
 pub(in crate::session) fn names(session: &Session) -> Vec<String> {
     session
@@ -156,9 +169,13 @@ async fn act(session: &Session, phone: &Phone, kind: &'static str, args: &Value)
             }
             if kind == "dial" {
                 let reply = ask(json!({"number":number})).await?;
-                format!(
-                    "{name} has {number} ready in its dialer. The person presses the call button.{}",
-                    note(&reply)
+                opened(
+                    name,
+                    &reply,
+                    format!(
+                        "{name} has {number} ready in its dialer. The person presses the call button."
+                    ),
+                    &format!("the dialer opens with {number}"),
                 )
             } else {
                 let text = said(args, "message");
@@ -184,7 +201,12 @@ async fn act(session: &Session, phone: &Phone, kind: &'static str, args: &Value)
             })
             .await?;
             let what = if app.is_empty() { url } else { app };
-            format!("Opened {what} on {name}.{}", note(&reply))
+            opened(
+                name,
+                &reply,
+                format!("Opened {what} on {name}."),
+                &format!("{what} opens"),
+            )
         }
         "location" => place(name, &ask(json!({"why":said(args, "reason")})).await?)?,
         "photo" => {
@@ -269,7 +291,7 @@ async fn alarm(name: &str, args: &Value, session: &Session, phone: &Phone) -> Re
     let (time, minutes) = (said(args, "time"), args["minutes"].as_f64());
     let label = said(args, "label");
     let wish = match (time.is_empty(), minutes) {
-        (false, None) if TIME.is_match(time) => json!({"time":time,"label":label}),
+        (false, None) if TIME.is_match(time) => json!({"time":format!("{time:0>5}"),"label":label}),
         (true, Some(m)) if m > 0. && m <= 24. * 60. => {
             json!({"seconds":(m * 60.).round() as u64,"label":label})
         }
@@ -281,13 +303,20 @@ async fn alarm(name: &str, args: &Value, session: &Session, phone: &Phone) -> Re
     };
     let reply = session.phones.ask(phone, "alarm", wish).await?;
     Ok(if time.is_empty() {
-        format!(
-            "Started a timer for {} minutes on {name}.{}",
-            args["minutes"],
-            note(&reply)
+        let minutes = &args["minutes"];
+        opened(
+            name,
+            &reply,
+            format!("Started a timer for {minutes} minutes on {name}."),
+            &format!("the timer for {minutes} minutes starts"),
         )
     } else {
-        format!("Set an alarm for {time} on {name}.{}", note(&reply))
+        opened(
+            name,
+            &reply,
+            format!("Set an alarm for {time} on {name}."),
+            &format!("the alarm for {time} is set"),
+        )
     })
 }
 fn place(name: &str, reply: &Value) -> Result<String> {
@@ -482,6 +511,22 @@ mod tests {
             "[a1] Chat: Ana: Lunch? Today (can reply)\n[a2] Mail: News"
         );
         assert!(listed("Phone", &Value::Null).contains("no notifications"));
+    }
+
+    #[test]
+    fn what_waits_for_a_tap_is_not_called_done() {
+        let told = |reply: Value| {
+            opened(
+                "Phone",
+                &reply,
+                "Set an alarm.".into(),
+                "the alarm for 07:30 is set",
+            )
+        };
+        assert_eq!(told(json!({"ok":true})), "Set an alarm.");
+        let waits = told(json!({"ok":true,"waits":true,"note":"The phone is locked."}));
+        assert!(waits.starts_with("Not done yet: Phone shows a notification, and the alarm"));
+        assert!(waits.ends_with("The phone is locked."));
     }
 
     #[test]

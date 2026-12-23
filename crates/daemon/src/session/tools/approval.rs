@@ -135,6 +135,8 @@ pub(in crate::session) async fn dispatch(
             || entry.as_ref().is_some_and(undo::removes)
         {
             "danger"
+        } else if phone::only_looks(name, args) {
+            "read"
         } else {
             info["risk"].as_str().unwrap_or("danger")
         };

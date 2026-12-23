@@ -47,6 +47,9 @@ pub(super) mod phone {
     pub(in crate::session) fn app_only(_: &str) -> bool {
         false
     }
+    pub(in crate::session) fn only_looks(_: &str, _: &Value) -> bool {
+        false
+    }
     pub(in crate::session) async fn run(
         _: &Session,
         _: &str,
