@@ -109,6 +109,7 @@ fn a_command_reaches_neither_the_private_folders_nor_the_daemon() {
 
 /// A tool server in PowerShell. Its tool runs a script and answers with the output.
 const TOOL_SERVER: &str = r#"
+foreach ($m in 'Management', 'Utility') { Import-Module "$PSHOME\Modules\Microsoft.PowerShell.$m" }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
     $m = $line | ConvertFrom-Json
     if ($null -eq $m.id) { continue }
@@ -199,7 +200,7 @@ fn a_repository_is_read_without_running_its_programs() {
     assert!(changes.contains("+two"), "{changes}");
     assert!(!d.at("owned.txt").exists());
     // Control: outside the isolation the repository's program does run.
-    git(&["status"]);
+    git(&["diff"]);
     assert!(d.at("owned.txt").exists(), "this proves nothing");
 }
 
