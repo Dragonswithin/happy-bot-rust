@@ -17,8 +17,8 @@ pub(super) use services::*;
 /// What the app leaves out, by id: setup steps (FirstRunSetup.qml), start tiles
 /// (AssistantWelcome.qml) and groups of tools (SetupBehavior.qml). The last four
 /// are parts of pages: tool programs and plugins, text in PDF files and pictures,
-/// and servers that Happy Bot runs itself. `/health` reports them.
-pub(super) const MISSING: &[&str] = &[
+/// and servers that Happy Bot runs itself. `/health` reports `missing`.
+const MISSING: &[&str] = &[
     "storage",
     "voice",
     "speech",
@@ -41,6 +41,16 @@ pub(super) const MISSING: &[&str] = &[
     "own_home",
     "own_calendar",
 ];
+
+/// `MISSING` without what this build and this Windows do offer.
+pub(super) fn missing() -> Vec<&'static str> {
+    let commands = super::tools::commands_offered();
+    MISSING
+        .iter()
+        .copied()
+        .filter(|id| !(commands && *id == "shell"))
+        .collect()
+}
 
 pub(super) fn later<T>() -> Result<T> {
     Err(Fault::new(

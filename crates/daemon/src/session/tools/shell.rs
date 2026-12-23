@@ -1,41 +1,38 @@
 //! Shell tools: run a command as the user, or in a terminal window the user watches.
 //!
 //! Port of Happy Bot KDE `tools/shell.py` (run_command and the shared checks)
-//! and `tools/terminal_text.py`. `assess` classifies each command with
-//! `shell_risk::danger` (approval needed) and `shell_reads::reads` (a `read`,
-//! so the "changes" policy does not ask); everything else is `change`. Before
-//! approval a command that would ask for a password is refused for
-//! `run_command` and pointed at `run_in_terminal`; an administrator command
-//! that cannot work from here (privilege raising blocked, or a package command
-//! missing `sudo`) is refused for both with the corrected command.
+//! and `tools/terminal_text.py`. `system` is what differs: Bash on Linux
+//! (`shell/bash.rs`), PowerShell on Windows (`shell/powershell.rs`). It names the
+//! tools, judges a call before the approval (`assess`) and starts a command in
+//! its isolation (`start`).
 //!
-//! `run_command` runs `bash -c` inside `sandbox::shell` in the working folder
-//! (the chat's project, else home), without a terminal or input, in its own
-//! process group, stdout and stderr merged. The latest output line is sent as a
-//! `tool_progress` event at most once a second. A timeout (the user's
+//! `run_command` runs in the working folder (the chat's project, else home),
+//! without a terminal or input, stdout and stderr merged. The latest output line
+//! is sent as a `tool_progress` event at most once a second. A timeout (the user's
 //! `command_timeout_seconds`, at most 1800) or cancellation ends the whole
 //! process tree. Output is cleaned of terminal control sequences and carriage-return
 //! redraws (`clean`) and shortened to its start and end. A non-zero exit, a
 //! timeout or a stop is a failed step carrying the same text. `terminal` owns
-//! `run_in_terminal`.
-use super::{
-    Fault, Result, Turn, Value,
-    gate::{self, Assessment},
-    paths, sandbox, shell_reads, shell_risk, shell_words,
-};
-use crate::session::{platform, process};
+//! `run_in_terminal`, which only Linux has.
+#[cfg(target_os = "linux")]
+#[path = "shell/bash.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "shell/powershell.rs"]
+mod system;
+use super::{Fault, Result, Turn, Value, gate, paths};
+use crate::session::platform;
+use happy_bot_platform::process::Tree;
 use regex::Regex;
 use serde_json::json;
 use std::{
-    os::fd::OwnedFd,
     path::PathBuf,
-    process::Stdio,
     sync::LazyLock,
     time::{Duration, Instant},
 };
+pub(super) use system::{NAMES, assess};
 use tokio::io::AsyncReadExt;
 
-pub(super) const NAMES: &[&str] = &["run_command", "run_in_terminal"];
 const MAX_TIMEOUT: u64 = 1800;
 const KEEP_BYTES: usize = 256 * 1024;
 
@@ -87,7 +84,7 @@ pub(super) fn directory(ws: &str, args: &Value) -> Result<PathBuf> {
                     Fault::invalid("Give a working directory, or omit it to use your home folder.")
                 })?;
             let path = paths::path(ws, raw)?;
-            Ok(path.canonicalize().unwrap_or(path))
+            Ok(platform::disk::canonicalize(&path).unwrap_or(path))
         }
     }
 }
@@ -97,108 +94,16 @@ fn command(args: &Value) -> Result<&str> {
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| Fault::invalid("'command' is required"))
 }
-fn privilege_blocked() -> Option<&'static str> {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    status
-        .lines()
-        .any(|l| l.starts_with("NoNewPrivs:") && l.split_whitespace().nth(1) == Some("1"))
-        .then_some("Happy Bot itself runs with privilege raising blocked (NoNewPrivileges), so sudo cannot work from it")
-}
-/// A separate interactive call for a direct native install or removal with plain package names.
-fn with_sudo(command: &str) -> Option<String> {
-    if command.contains(['\n', '\r']) {
-        return None;
-    }
-    let words = shell_words::words(command)?;
-    let program = words.first()?;
-    let (folder, manager) = program.rsplit_once('/').unwrap_or(("", program));
-    if words.len() < 3 || !["", "/bin", "/usr/bin", "/sbin", "/usr/sbin"].contains(&folder) {
-        return None;
-    }
-    let operations: &[&str] = match manager {
-        "pacman" => &["-S", "--sync", "-R", "-Rs", "-Rns", "--remove"],
-        "apt" | "apt-get" | "dnf" | "dnf5" | "zypper" => &["install", "remove"],
-        _ => return None,
-    };
-    if !operations.contains(&words[1].as_str()) {
-        return None;
-    }
-    static NAME: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^[a-zA-Z0-9_+][a-zA-Z0-9._+:@-]*(?:/[a-zA-Z0-9_+][a-zA-Z0-9._+@-]*)?$")
-            .expect("package name")
-    });
-    let (mut names, mut options) = (vec![], vec![]);
-    for word in &words[2..] {
-        if matches!(
-            word.as_str(),
-            "--" | "--noconfirm" | "-y" | "--assumeyes" | "--assume-yes"
-        ) {
-            continue;
-        }
-        if word == "--needed" && manager == "pacman" && matches!(words[1].as_str(), "-S" | "--sync")
-        {
-            options.push(word.clone());
-        } else if NAME.is_match(word) {
-            names.push(word.clone());
-        } else {
-            return None;
-        }
-    }
-    (!names.is_empty()).then(|| {
-        let mut all = vec!["sudo".to_owned(), program.clone(), words[1].clone()];
-        all.extend(options);
-        all.extend(names);
-        all.join(" ")
-    })
-}
-fn terminal_privileges(command: &str) -> Result<()> {
-    if !shell_risk::raises_privileges(command) {
-        return Ok(());
-    }
-    if let Some(reason) = privilege_blocked() {
-        return Err(Fault::denied(format!(
-            "Not run: {reason}. Stop and report this restriction."
-        )));
-    }
-    if rustix::process::geteuid().is_root() {
-        return Ok(());
-    }
-    if let Some(corrected) = with_sudo(command) {
-        if platform::files::program("sudo").is_none() {
-            return Err(Fault::new(
-                "unavailable",
-                "This package operation requires an administrator. sudo is unavailable on this computer. No package command ran.",
-            ));
-        }
-        return Err(Fault::invalid(format!(
-            "Nothing ran or requested approval. This package command requires administrator rights and was missing sudo. For the requested operation with this package manager, call run_in_terminal with command: {corrected}\nHappy Bot will request approval for that command and open the terminal."
-        )));
-    }
-    Ok(())
-}
-pub(super) fn assess(ws: &str, name: &str, args: &Value) -> Result<Assessment> {
-    let dir = directory(ws, args)?;
-    let line = command(args)?;
-    if name == "run_command"
-        && let Some(reason) = shell_risk::needs_password(line)
-    {
-        terminal_privileges(line)?;
-        return Err(Fault::invalid(format!(
-            "Not run: {reason}, and this command has no terminal to type it into. Use run_in_terminal so the user can watch it and enter their password."
-        )));
-    }
-    if name == "run_in_terminal" {
-        terminal_privileges(line)?;
-        crate::session::terminal::check_helpers()?;
-    }
-    let cwd = dir.to_string_lossy();
-    Ok(if let Some(reason) = shell_risk::danger(line, &cwd) {
-        Assessment::danger(reason)
-    } else if shell_reads::reads(line) {
-        Assessment::new("read")
-    } else {
-        Assessment::new("change")
-    })
+
+/// A command that `system::start` started, with its merged output.
+struct Running<O> {
+    /// The command's own temporary folder. It goes last, when nothing uses it.
+    #[cfg(windows)]
+    kept: super::sandbox::Temporary,
+    child: tokio::process::Child,
+    /// Kept until the end, so nothing the command left in the background stays.
+    tree: Tree,
+    output: O,
 }
 
 /// Bounded capture: the start and the latest end of the output.
@@ -285,26 +190,13 @@ async fn run_command(turn: &mut Turn, args: &Value) -> Result<String> {
             .ok_or_else(|| Fault::invalid("'timeout_seconds' must be a number"))?
             .clamp(1.0, MAX_TIMEOUT as f64) as u64,
     };
-    let argv = sandbox::shell(&line, &dir, config.agent.local_only)?;
-    let (reader, writer): (OwnedFd, OwnedFd) =
-        nix::unistd::pipe().map_err(|_| Fault::failed("could not start the command"))?;
-    let mut spawn = tokio::process::Command::new(&argv[0]);
-    spawn
-        .args(&argv[1..])
-        .current_dir(&dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(
-            writer
-                .try_clone()
-                .map_err(|_| Fault::failed("could not start the command"))?,
-        ))
-        .stderr(Stdio::from(writer));
-    // Kept until the end, so nothing the command left in the background stays.
-    let (mut child, tree) = process::start(&mut spawn)
-        .map_err(|e| Fault::failed(format!("could not start the command: {e}")))?;
-    drop(spawn);
-    let mut pipe = tokio::net::unix::pipe::Receiver::from_owned_fd(reader)
-        .map_err(|_| Fault::failed("could not read the command's output"))?;
+    let Running {
+        #[cfg(windows)]
+            kept: _kept,
+        mut child,
+        tree,
+        output: mut pipe,
+    } = system::start(&line, &dir, config.agent.local_only)?;
     let (started, mut shown) = (Instant::now(), Instant::now());
     let mut capture = Capture::default();
     let mut buffer = vec![0u8; 64 * 1024];
@@ -353,10 +245,17 @@ async fn run_command(turn: &mut Turn, args: &Value) -> Result<String> {
         .wait()
         .await
         .map_err(|_| Fault::failed("could not wait for the command"))?;
+    #[cfg(unix)]
     let code = status
         .code()
         .or_else(|| std::os::unix::process::ExitStatusExt::signal(&status).map(|s| -s));
+    #[cfg(windows)]
+    let code = status.code();
     let output = keep_head_and_tail(clean(&capture.text()).trim(), 2500, 4500);
+    #[cfg(windows)]
+    if code == Some(platform::protection::REFUSED) {
+        return Err(Fault::new("unavailable", format!("Not run. {output}")));
+    }
     let state = if stopped.is_empty() {
         format!("exit status {}", code.unwrap_or(-1))
     } else {
@@ -376,11 +275,12 @@ async fn run_command(turn: &mut Turn, args: &Value) -> Result<String> {
     Ok(result)
 }
 pub(super) async fn run(turn: &mut Turn, name: &str, args: &Value) -> Result<String> {
-    if name == "run_command" {
-        run_command(turn, args).await
-    } else {
-        super::terminal::run(turn, args, command(args)?).await
+    #[cfg(target_os = "linux")]
+    if name == "run_in_terminal" {
+        return super::terminal::run(turn, args, command(args)?).await;
     }
+    debug_assert_eq!(name, "run_command");
+    run_command(turn, args).await
 }
 
 #[cfg(test)]
@@ -399,18 +299,5 @@ mod tests {
             keep_head_and_tail(&long, 5, 5),
             "aaaaa\n[... 20 characters cut ...]\naaaaa"
         );
-    }
-    #[test]
-    fn package_commands_gain_sudo_only_when_plain() {
-        assert_eq!(
-            with_sudo("pacman -S --noconfirm vim").unwrap(),
-            "sudo pacman -S vim"
-        );
-        assert_eq!(
-            with_sudo("apt install -y curl").unwrap(),
-            "sudo apt install curl"
-        );
-        assert!(with_sudo("pacman -S vim; rm x").is_none());
-        assert!(with_sudo("yay -S thing").is_none());
     }
 }

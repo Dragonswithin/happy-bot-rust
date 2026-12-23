@@ -56,18 +56,23 @@ mod paths;
 #[cfg(target_os = "linux")]
 mod phone;
 mod places;
+#[cfg(any(all(windows, feature = "commands"), test))]
+mod powershell_reads;
 mod public;
 mod renames;
 pub(super) mod reversal;
 #[cfg(target_os = "linux")]
 pub(super) mod sandbox;
+#[cfg(all(windows, feature = "commands"))]
+#[path = "tools/sandbox/windows.rs"]
+mod sandbox;
 #[cfg(any(windows, test))]
 mod scan;
 #[cfg(target_os = "linux")]
 mod screen;
 #[cfg(target_os = "linux")]
 mod services;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", feature = "commands"))]
 mod shell;
 #[cfg(target_os = "linux")]
 mod shell_read_forms;
@@ -149,6 +154,14 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
     wording::apply(&mut catalog);
     catalog
 });
+/// Whether this computer can run commands in isolation. Linux says so when one
+/// is started, because bubblewrap can be installed at any time.
+pub(super) fn commands_offered() -> bool {
+    #[cfg(all(windows, feature = "commands"))]
+    return sandbox::offered();
+    #[cfg(not(all(windows, feature = "commands")))]
+    cfg!(target_os = "linux")
+}
 pub(super) fn enabled(c: &Config, name: &str) -> bool {
     let group = CATALOG[name]["group"].as_str().unwrap_or_default();
     !c.agent.disabled_tool_groups.iter().any(|g| {
@@ -210,6 +223,7 @@ pub(super) fn registry(
             {
                 continue;
             }
+            n if shell::NAMES.contains(&n) && !commands_offered() => continue,
             n if basics::NAMES.contains(&n) || gate::owns(n) => (),
             n if apps::NAMES.contains(&n)
                 || defaults::NAMES.contains(&n)

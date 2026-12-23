@@ -20,6 +20,9 @@
   "restore_from_trash": {
     "description": "Put an item from the Recycle Bin back where it came from."
   },
+  "run_command": {
+    "description": "Run a command in Windows PowerShell and return its output. Use for anything no other tool covers. Programs on the PATH work too, such as git or python. The command runs isolated: it reads this computer's files, but changes only the working folder. It cannot install software, change Windows settings or the registry, open windows, use the clipboard or reach services on this computer. Not interactive, and never as administrator. Give the working folder when the command changes something elsewhere than in the project."
+  },
   "select_workspace": {
     "description": "Set the existing project folder for this chat when the user chooses one. New documents, spreadsheets and presentations are saved here by default. File reads, edits and project searches can use relative paths."
   },

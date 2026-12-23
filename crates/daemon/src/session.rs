@@ -296,7 +296,7 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
             let mut body = serde_json::json!(settings.health(state, &costs));
             #[cfg(windows)]
             {
-                body["missing"] = absent::MISSING.into();
+                body["missing"] = absent::missing().into();
             }
             body["active_turns"] = active.into();
             body["pending_work"] =
