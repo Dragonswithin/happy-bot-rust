@@ -48,9 +48,9 @@ pub fn detach(command: &mut Command) -> &mut Command {
     command.creation_flags((CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW).0)
 }
 
-/// Closes a kernel handle that this module opened.
+/// Closes a kernel handle that this crate opened.
 #[derive(Debug)]
-struct Owned(HANDLE);
+pub(super) struct Owned(pub(super) HANDLE);
 // SAFETY: a kernel handle may be used and closed from any thread.
 unsafe impl Send for Owned {}
 // SAFETY: the calls made through a shared reference are thread-safe.

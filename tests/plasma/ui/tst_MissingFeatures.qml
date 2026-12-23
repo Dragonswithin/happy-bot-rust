@@ -98,7 +98,7 @@ Item {
             command.text = "npx some-server";
             for (const [page, part] of parts) tryVerify(() => findChild(page, part).visible, 1000, part);
             verify(connect.enabled);
-            leaveOut(["shell", "programs", "scans", "own_home", "own_calendar"]);
+            leaveOut(["shell", "programs", "plugins", "scans", "own_home", "own_calendar"]);
             for (const [page, part] of parts) tryVerify(() => !findChild(page, part).visible, 1000, part);
             // Only a server with a web address can be added.
             verify(!connect.enabled);
@@ -106,6 +106,19 @@ Item {
             verify(connect.enabled);
             // An existing Home Assistant or calendar can still be connected.
             verify(findChild(pim, "davChange").visible);
+        }
+
+        function test_commands_and_tool_programs_work_without_a_terminal_or_plugins() {
+            const label = () => behaviour.groups.find(group => group.name === "shell").label;
+            compare(label(), "Run commands and open a terminal");
+            leaveOut(["terminal", "plugins"]);
+            compare(label(), "Run commands");
+            tryVerify(() => !findChild(behaviour, "terminalChoice").visible);
+            tryVerify(() => !findChild(behaviour, "loadPlugins").visible);
+            verify(findChild(behaviour, "commandTimePresets").visible);
+            findChild(server, "serverName").text = "notes";
+            findChild(server, "serverCommand").text = "npx some-server";
+            verify(findChild(server, "serverConnect").enabled);
         }
     }
 }

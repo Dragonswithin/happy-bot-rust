@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+# Protected commands on Windows. Off until they pass on the test machine, see
+# docs/WINDOWS.md. Without it the programs do not contain mxc-sdk at all.
+commands = ["dep:mxc-sdk"]
+
 [dependencies]
 serde_json.workspace = true
 caseless = "0.2.2"
@@ -16,6 +21,9 @@ nix = { version = "0.31", features = ["fs", "signal", "user"] }
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
+# Exact, because the hostile checks prove this version. `.cargo/config.toml`
+# keeps its reports to Microsoft out.
+mxc-sdk = { version = "=1.3.0", optional = true }
 windows = { version = "0.101", features = [
     "Data_Xml_Dom",
     "Foundation_Collections",
@@ -34,12 +42,14 @@ windows = { version = "0.101", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
     "Win32_System_JobObjects",
     "Win32_System_Ole",
     "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_Search",
+    "Win32_System_StationsAndDesktops",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Variant",

@@ -14,10 +14,15 @@
  * globbing), because the daemon starts the server directly, not through a
  * shell. `join` quotes only words that need it, so `split(join(x))` gives
  * back `x`.
+ *
+ * With `windows` a backslash separates folders (C:\Tools\notes.exe), so it
+ * escapes nothing but a quote.
  */
 .pragma library
 
-function split(text) {
+function split(text, windows) {
+    const escapes = (next, quoted) => next !== undefined
+        && (windows ? (quoted ? "\"" : "\"'").includes(next) : !quoted || "\"\\".includes(next));
     const words = [];
     let word = "";
     let inWord = false;
@@ -34,7 +39,7 @@ function split(text) {
         } else if (quote === "\"") {
             if (character === "\"") {
                 quote = "";
-            } else if (character === "\\" && (source[index + 1] === "\"" || source[index + 1] === "\\")) {
+            } else if (character === "\\" && escapes(source[index + 1], true)) {
                 word += source[++index];
             } else {
                 word += character;
@@ -42,7 +47,7 @@ function split(text) {
         } else if (character === "'" || character === "\"") {
             quote = character;
             inWord = true;
-        } else if (character === "\\" && index + 1 < source.length) {
+        } else if (character === "\\" && escapes(source[index + 1], false)) {
             word += source[++index];
             inWord = true;
         } else if (character === " " || character === "\t") {
@@ -62,13 +67,14 @@ function split(text) {
     return words;
 }
 
-function quoteWord(word) {
-    if (word.length > 0 && /^[A-Za-z0-9_@%+=:,.\/~-]+$/.test(word)) {
+function quoteWord(word, windows) {
+    const plain = windows ? /^[A-Za-z0-9_@%+=:,.\/\\~-]+$/ : /^[A-Za-z0-9_@%+=:,.\/~-]+$/;
+    if (plain.test(word)) {
         return word;
     }
     return "'" + word.replace(/'/g, "'\\''") + "'";
 }
 
-function join(command, args) {
-    return [command].concat(args || []).filter(word => word !== undefined).map(quoteWord).join(" ");
+function join(command, args, windows) {
+    return [command].concat(args || []).filter(word => word !== undefined).map(word => quoteWord(word, windows)).join(" ");
 }

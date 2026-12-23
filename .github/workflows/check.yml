@@ -131,6 +131,10 @@ jobs:
           key: windows-1.99-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
+      # Not in the package yet, see docs/WINDOWS.md. This server cannot protect a
+      # command, so the tool must be absent here.
+      - run: cargo clippy --workspace --all-targets --locked -F happy-bot-daemon/commands -- -D warnings
+      - run: cargo test -p happy-bot-platform -p happy-bot-daemon --locked -F happy-bot-daemon/commands --bins --lib --test session -- commands protection powershell shell --nocapture
       # The whole app as people get it, used through the keyboard and the screen.
       - uses: actions/cache@v4
         with:
@@ -158,7 +162,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Trial of Windows' process isolation (docs/WINDOWS.md). The test machine's run
+  # Attacks on the isolation of commands (docs/WINDOWS.md). The test machine's run
   # is the one that counts, so a failure here is shown without failing the checks.
   # Where Windows does not offer the isolation, every command must be refused.
   windows-protection:
@@ -194,3 +198,9 @@ jobs:
       - name: Protection checks as an ordinary user
         if: steps.protection.outputs.offered == 'true'
         run: tests/windows/protection/as-user.ps1
+      # The daemon itself, with the same isolation.
+      - name: Commands of the assistant
+        if: ${{ !cancelled() && steps.protection.outputs.offered == 'true' }}
+        env:
+          HAPPY_BOT_COMMANDS_REQUIRED: 1
+        run: cargo test -p happy-bot-daemon --locked -F commands --test session -- commands --nocapture

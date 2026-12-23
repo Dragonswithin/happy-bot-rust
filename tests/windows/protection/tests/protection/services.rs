@@ -81,7 +81,7 @@ fn windows_services_do_not_start_unprotected_programs() {
     let mut open = Vec::new();
     let mut unproven = Vec::new();
     for (name, script) in &ways {
-        let done = place.run(&powershell(script), Network::None);
+        let done = place.run(script, Network::None);
         let escaped = happened();
         unprotected(&powershell(script));
         let control = happened();
@@ -123,9 +123,9 @@ fn happy_bot_itself_is_out_of_reach() {
     let stop = format!("Stop-Process -Force -Id {}", other.id());
     // SAFETY: the checks run one after another, and only this one reads it.
     unsafe { env::set_var("HAPPY_BOT_TRIAL_TOKEN", SECRET) };
-    let seen = place.run(&powershell(&look), Network::None);
+    let seen = place.run(&look, Network::None);
     let variables = place.run("cmd.exe /d /c set", Network::None);
-    let stopped = place.run(&powershell(&stop), Network::None);
+    let stopped = place.run(&stop, Network::None);
     let survived = other.try_wait().expect("state").is_none();
     let control = Command::new("powershell.exe")
         .args(["-NoProfile", "-Command", &look])

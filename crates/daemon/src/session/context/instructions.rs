@@ -16,7 +16,7 @@
 //!
 //! The wording is model-visible and must stay identical to the reference on
 //! Linux. Windows shares the rules (`RULES`) and has its own words for the place
-//! (`PLACE`) and for what differs (`HERE`).
+//! (`PLACE`) and for what differs (`HERE`, `HERE_WITH_COMMANDS`).
 //! `request_time` stamps user messages with the line the "How to work" list
 //! quotes, so the two change together. Nothing here blocks except the small
 //! reads of `user-dirs.dirs`, the hostname and `PATH` lookups.
@@ -46,6 +46,9 @@ const PLACE: &str = "You are the assistant built into the user's Windows 11 desk
 const HERE: &str = "- Use the interactive terminal for commands requiring a password. Never edit the running Plasma shell's configuration by hand. Keep the reply concise and include actionable paths or links.";
 #[cfg(windows)]
 const HERE: &str = "- You have no tool that runs commands or programs with arguments, or that changes Windows settings. When a request needs one, say so and explain how the user can do it. Write paths the Windows way, as in C:\\Users. Keep the reply concise and include actionable paths or links.";
+/// `HERE` when `run_command` is offered.
+#[cfg(windows)]
+const HERE_WITH_COMMANDS: &str = "- Commands run in Windows PowerShell and isolated: they can change the working folder only, not Windows settings or installed programs, and never as administrator. When a request needs more, say so and explain how the user can do it. Write paths the Windows way, as in C:\\Users. Keep the reply concise and include actionable paths or links.";
 const RULES: &str = "How to work:
 - Use the tools. Do not guess at facts about this computer, its files, or current events; look them up.
 - A picture attachment is available for one turn. On follow-up, use visual details already described in the chat. If more detail is needed, ask the user to attach it again.
@@ -216,7 +219,14 @@ fn offline_library(c: &Config) -> Vec<String> {
 
 /// The reusable system message for one request (`_system_message`).
 pub(super) fn base(c: &Config, specs: &[Value], workspace: &str) -> String {
-    let mut lines = vec![format!("{PLACE}\n\n{RULES}\n{HERE}"), whereabouts(c)];
+    #[cfg(target_os = "linux")]
+    let differs = HERE;
+    #[cfg(windows)]
+    let differs = match offered(specs, "run_command") {
+        Some(_) => HERE_WITH_COMMANDS,
+        None => HERE,
+    };
+    let mut lines = vec![format!("{PLACE}\n\n{RULES}\n{differs}"), whereabouts(c)];
     let here = also_here(specs);
     if !here.is_empty() {
         lines.push(here);

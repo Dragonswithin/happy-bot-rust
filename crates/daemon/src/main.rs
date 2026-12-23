@@ -2,7 +2,8 @@
 //!
 //! `session` reads command line and environment options, owns the listener and cleans up its
 //! publication on shutdown. This entry reports startup or serving errors on stderr and
-//! returns failure to the caller.
+//! returns failure to the caller. On Windows the program also starts itself as the starter of
+//! a protected command (`happy_bot_platform::protection`), which ends before any of that.
 #![cfg_attr(
     windows,
     expect(
@@ -13,6 +14,10 @@
 mod runtime;
 mod session;
 fn main() -> std::process::ExitCode {
+    #[cfg(all(windows, feature = "commands"))]
+    if let Some(code) = happy_bot_platform::protection::serve() {
+        std::process::exit(code);
+    }
     match session::run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {

@@ -6,11 +6,12 @@
 use crate::session::{
     Session,
     api::{Fault, Input, Result},
-    app_servers, platform, store,
+    app_servers, platform, store, tools,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+#[cfg(target_os = "linux")]
 const FILES: &[(&str, &str)] = &[
     ("Claude Code", ".claude.json"),
     (
@@ -23,6 +24,20 @@ const FILES: &[(&str, &str)] = &[
     ("OpenCode", ".config/opencode/opencode.json"),
     ("VS Code", ".config/Code/User/mcp.json"),
     ("Windsurf", ".codeium/windsurf/mcp_config.json"),
+];
+#[cfg(windows)]
+const FILES: &[(&str, &str)] = &[
+    ("Claude Code", ".claude.json"),
+    (
+        "Claude Desktop",
+        "AppData\\Roaming\\Claude\\claude_desktop_config.json",
+    ),
+    ("Codex", ".codex\\config.toml"),
+    ("Cursor", ".cursor\\mcp.json"),
+    ("Gemini CLI", ".gemini\\settings.json"),
+    ("OpenCode", ".config\\opencode\\opencode.json"),
+    ("VS Code", "AppData\\Roaming\\Code\\User\\mcp.json"),
+    ("Windsurf", ".codeium\\windsurf\\mcp_config.json"),
 ];
 
 pub(in crate::session) struct Found {
@@ -104,12 +119,18 @@ fn parse(label: &str, path: &str, name: &str, v: &Value) -> Option<Found> {
     })
 }
 pub(in crate::session) fn find() -> Vec<Found> {
-    let home = platform::home();
     let mut result = vec![];
+    // A computer that cannot protect a tool program has no use for a list of them.
+    if !tools::commands_offered() {
+        return result;
+    }
+    // The form of a path that `canonicalize` gives, to notice links below it.
+    let home = platform::home();
+    let home = platform::disk::canonicalize(&home).unwrap_or(home);
     let mut seen = BTreeSet::new();
     for &(label, rel) in FILES {
         let file = home.join(rel);
-        if !file.canonicalize().is_ok_and(|p| p == file) {
+        if !platform::disk::canonicalize(&file).is_ok_and(|p| p == file) {
             continue;
         }
         let Ok(Some(raw)) = store::bytes(&file, 2 * 1024 * 1024) else {
