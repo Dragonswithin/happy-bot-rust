@@ -80,7 +80,7 @@ fn group_description(group: &str) -> &str {
         }
         "shell" => "running shell commands and opening a terminal",
         "phone" => {
-            "using the user's phone through KDE Connect (ringing it, sending to it, text messages)"
+            "using the user's phone (ringing it, sending to it, its notifications, calls and text messages, alarms)"
         }
         "schedule" => {
             "setting reminders and timers, keeping notes and to-dos, saving or deleting routines, and the user's calendar, contacts and mail"

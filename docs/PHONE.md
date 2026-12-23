@@ -85,6 +85,8 @@ that can do nearly the same. The boundary is in the code:
 | `phone/drawing.rs` | Making and changing pictures |
 | `phone/window.rs` | A picture of the open window for a question |
 | `phone/everyday.rs` | Tasks, notes, reminders and timers, typed commands and the quick controls |
+| `phone/calls.rs` | What the assistant asks a phone to do: the queue, the one hand-over, the bounded wait and what each phone offers |
+| `phone/provider.rs` | The assistant's phone tools on top of that, and the phone as a stand-in for a calendar and contacts |
 | `phone/news.rs` | What phones are told, in words |
 | `phone/outbox.rs` | `outbox.json`: what waits for each phone |
 | `phone/push.rs` | Encrypted wake-ups through the push service that the phone chose |
@@ -130,6 +132,44 @@ the phone before a question takes it along.
 A chat moves both ways. "Continue on the computer" opens it in Happy Bot's window. In
 the conversation list, the open chat has a code that the phone scans. The code holds
 this computer's fingerprint and the chat's id and is of no use to an unpaired phone.
+
+## The phone as a tool
+
+The assistant's phone tools have two providers behind the same names
+(`tools/phone.rs`): the app on a paired phone, and KDE Connect (`tools/phone/kde.rs`).
+The `tools` permission chooses for each phone. With it the app does the work, without
+it KDE Connect does, where that is set up. A phone that both know is used once, through
+the app. The rest of the approval rules do not depend on the provider: a reply to a
+notification and an SMS are `danger` and always ask with the exact text.
+
+- **What a phone offers** comes from its app (`POST /v1/tools`): the tools it has, each
+  with the person's switch. The seven tools that only the app has (dialer, opening
+  something, location, photo, alarm, media, Do Not Disturb) are offered to a model while
+  some phone has them, and are never lent to other programs.
+- **A tool that is off is refused.** The answer names the phone, and KDE Connect is not
+  tried instead.
+- **A call is given out once.** The phone sees it in its state feed. A sleeping phone gets
+  a wake-up without content, by the way notifications already take. It then takes the call
+  (`begin`), after which nobody else gets it, does it and sends the result. A phone that
+  restarts in between cannot do it twice.
+- **The wait is bounded**: 45 seconds, or up to ten minutes when the phone says with
+  `begin` that a person has to decide something. After that the assistant hears that the
+  phone did not answer, and whether it had begun.
+- **The phone decides last.** It checks its own switch again, shows a request for a photo
+  or a location before it answers, and keeps its own list of what was done.
+- **Files** go to a phone by a reference that is good for that phone and that version.
+  A photo comes back as an upload and is saved in the Pictures folder, where Undo can
+  move it to the trash.
+- "What did I miss?" adds the notifications of the phone apps that the person picked
+  there. They are asked for at that moment and never stored here.
+- A computer without a calendar or contacts of its own offers `agenda` and
+  `find_contact` when a phone lends them.
+
+A routine can be started by something on the phone, such as arriving at a place. The
+phone knows the place and keeps it. It only starts the routine, with a few words on
+why, which the history repeats.
+
+The clipboard goes either way one text at a time, when the person taps for it.
 
 ## Away from home
 

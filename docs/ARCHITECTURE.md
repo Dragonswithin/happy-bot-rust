@@ -63,7 +63,7 @@ One platform crate owns OS-dependent discovery and actions. The core knows JSON 
 | File search | Configured index via MCP, Baloo or existing plocate database | Configured index or Windows Search |
 | Packages | Detect apt, dnf, zypper, pacman and Flatpak independently | winget |
 | Background service | Logged-in user's service manager | Per-user logon startup |
-| Phone link | KDE Connect session service | Capability stub until supported integration is verified |
+| Phone link | [Phone access](PHONE.md) with the phone's own app, and KDE Connect where it is set up | Capability stub until supported integration is verified |
 
 Privileged operations use the external broker. Availability alone never authorizes a command.
 

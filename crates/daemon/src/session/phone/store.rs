@@ -123,6 +123,9 @@ pub(in crate::session) struct Phone {
     /// What this phone wants to be told, and where its wake-ups go.
     #[serde(default)]
     pub notify: super::push::Notify,
+    /// What its app can do for the assistant, each with the person's switch (`calls`).
+    #[serde(default)]
+    pub offers: BTreeMap<String, bool>,
     pub added: f64,
     #[serde(default)]
     pub seen: f64,

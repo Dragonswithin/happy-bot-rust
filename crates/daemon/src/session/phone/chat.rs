@@ -336,6 +336,7 @@ async fn snapshot(session: &Session, phone: &Phone) -> Value {
         .iter()
         .map(|i| i.id.as_str())
         .collect();
+    state["calls"] = session.phones.calls_for(phone).into();
     state
 }
 

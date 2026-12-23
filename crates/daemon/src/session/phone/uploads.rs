@@ -156,7 +156,7 @@ impl Upload {
         json!({"ok":true,"id":self.id,"name":self.name,"size":self.size,
             "received":self.received(),"whole":self.whole,"saved":self.saved})
     }
-    fn forget(&self) {
+    pub fn forget(&self) {
         let _ = fs::remove_file(self.bytes());
         let _ = fs::remove_file(folder().join(self.key() + ".json"));
     }

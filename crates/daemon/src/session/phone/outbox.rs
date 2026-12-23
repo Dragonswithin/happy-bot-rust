@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 
-/// Every kind a phone can ask for. The phone has a switch for each.
+/// Every kind a phone can ask for. The phone has a switch for each. The one kind that is
+/// not listed is `call`: something for the phone to do (`calls`), never shown to anybody.
 pub(in crate::session) const KINDS: [&str; 8] = [
     "answer", "approval", "reminder", "alarm", "alert", "nudge", "routine", "briefing",
 ];
@@ -32,7 +33,7 @@ pub(super) struct Item {
     /// Not shown or pushed before this time.
     #[serde(default)]
     pub due: f64,
-    /// What to open: `conversation_id`, `turn` or `approval`.
+    /// What to open: `conversation_id`, `turn` or `approval`. For a `call`, its id.
     #[serde(default)]
     pub data: Value,
     #[serde(skip)]
@@ -68,6 +69,7 @@ fn path() -> std::path::PathBuf {
 /// How long an item is worth telling, in seconds.
 fn lifetime(kind: &str) -> f64 {
     match kind {
+        "call" => 120.,
         "approval" => 300.,
         "alarm" => 3600.,
         "nudge" | "alert" => 12. * 3600.,
@@ -122,7 +124,10 @@ impl Hub {
             .phones
             .iter()
             .filter(|p| news.only.as_ref().is_none_or(|id| *id == p.id))
-            .filter(|p| p.notify.kinds.iter().any(|k| k == news.kind))
+            .filter(|p| {
+                // Work for the phone itself is no notification, so it has no switch there.
+                news.kind == "call" || p.notify.kinds.iter().any(|k| k == news.kind)
+            })
             .collect();
         if !book.enabled || phones.is_empty() {
             return;

@@ -403,7 +403,8 @@ pub(in crate::session) async fn serve(
     // The tools the reference lends (`tool_server_routes._lent_tools`): the
     // built-in tools that work without the daemon's settings, so not the
     // project folder, memory, routines, layouts, notes, calendar, contacts,
-    // to-dos, Home Assistant, pictures, photo or document search. Lent tools
+    // to-dos, Home Assistant, pictures, photo or document search, and not what only
+    // the phone app does, such as its location and camera. Lent tools
     // are not filtered for a model, so application reads are included.
     let reader = Model {
         own_server: true,
@@ -427,7 +428,8 @@ pub(in crate::session) async fn serve(
                 | "make_picture"
                 | "search_photos"
                 | "search_documents"
-        ) && !super::super::routines::NAMES.contains(&name)
+        ) && !phone::app_only(name)
+            && !super::super::routines::NAMES.contains(&name)
             && !super::super::pim::NAMES.contains(&name)
             && !super::super::tasks::NAMES.contains(&name)
             && !super::super::home::NAMES.contains(&name)

@@ -26,7 +26,7 @@
 mod appearance;
 mod audio;
 mod bluetooth;
-mod clipboard;
+pub(super) mod clipboard;
 mod dbus;
 mod displays;
 mod drives;

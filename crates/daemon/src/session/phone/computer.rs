@@ -2,18 +2,19 @@
 //! permission it needs. `routes` hands over what is not about chats, files or voice.
 //!
 //! `look` covers what the computer is doing. What people wrote or are told (notifications,
-//! mail, calendar, contacts, facts, the history) needs `chat`, like conversations.
+//! mail, calendar, contacts, facts, the clipboard, the history) needs `chat`, like conversations.
 //! Changes need `approve`, and `danger` ones a signature as well (`signed`).
 use super::{
     super::{
         Session,
-        api::{Fault, Result},
+        api::{self, Fault, Result},
     },
-    drawing, finds, glance, house, people, remote,
+    direct, drawing, finds, glance, house, people, remote,
     routes::{Call, allowed},
     store::Phone,
     window,
 };
+use serde_json::json;
 use std::sync::Arc;
 
 pub(super) async fn answer(
@@ -36,6 +37,20 @@ pub(super) async fn answer(
         ("GET", ["drawing", "sessions", id]) => {
             personal()?;
             drawing::session(phone, id).await
+        }
+        // One text each time, because the person tapped. Nothing is kept in step.
+        ("GET", ["clipboard"]) => {
+            personal()?;
+            let text = direct::clipboard(session, phone).await?;
+            Ok(json!({"ok":true,"text":text}))
+        }
+        ("POST", ["clipboard"]) => {
+            change()?;
+            direct::once(session, phone, call, async {
+                direct::fill_clipboard(session, phone, call.arg("text")).await?;
+                Ok(api::ok())
+            })
+            .await
         }
         ("GET", ["window"]) => {
             personal()?;

@@ -13,7 +13,8 @@ use super::{
         api::{Fault, Result},
         engine, platform, search, speech,
     },
-    LINK_VERSION, Peer, Who, chat, computer, computer_name, direct, everyday, fetch, finds, outbox,
+    LINK_VERSION, Peer, Who, calls, chat, computer, computer_name, direct, everyday, fetch, finds,
+    outbox,
     pairing::Stage,
     pictures, push, saves, store, uploads,
 };
@@ -257,14 +258,17 @@ async fn kept(
     let may = phone.permissions;
     let chat_allowed = || allowed(may.chat, "Chat");
     let change_allowed = || allowed(may.approve, "Approve changes");
+    let tools_allowed = || allowed(may.tools, "Let the assistant use tools on this phone");
     let bytes = || raw.ok_or_else(|| Fault::invalid("Send the bytes as application/octet-stream."));
-    // An update waits for changes that have begun. A turn holds its own guard.
-    let _change =
-        if call.method == Method::POST && !matches!(parts[0], "ask" | "approvals" | "turns") {
-            Some(crate::runtime::hold_update().map_err(|_| super::super::updating())?)
-        } else {
-            None
-        };
+    // An update waits for changes that have begun. A turn holds its own guard, also while
+    // it waits for a call that this phone carries out.
+    let _change = if call.method == Method::POST
+        && !matches!(parts[0], "ask" | "approvals" | "turns" | "calls")
+    {
+        Some(crate::runtime::hold_update().map_err(|_| super::super::updating())?)
+    } else {
+        None
+    };
     let value = match (call.method.as_str(), parts.as_slice()) {
         ("GET", ["status"]) => own_status(&session, &phone).await?,
         ("GET", ["search"]) => {
@@ -409,6 +413,16 @@ async fn kept(
             session.phones.done(&phone.id, &call.body["ids"])?;
             api::ok()
         }
+        ("POST", ["tools"]) => calls::offer(&session.phones, &phone, call)?,
+        ("GET", ["calls"]) => calls::list(&session.phones, &phone),
+        ("POST", ["calls", id, "begin"]) => {
+            tools_allowed()?;
+            calls::begin(&session.phones, &phone, id, call)?
+        }
+        ("POST", ["calls", id]) => {
+            tools_allowed()?;
+            calls::finish(&session.phones, &phone, id, call)?
+        }
         ("GET", ["notify", "key"]) => json!({"ok":true,"key":push::public_key()?}),
         ("POST", ["notify"]) => {
             push::subscribe(&session.phones, &phone.id, &call.body)?;
@@ -437,7 +451,7 @@ fn bytes_reply(bytes: Vec<u8>, kind: &str) -> Response<Body> {
 }
 
 fn link() -> Value {
-    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct","lists","quick","away","files","computer"]})
+    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct","lists","quick","away","files","computer","tools"]})
 }
 
 /// The status of a paired phone, with its ways to come back from outside the home network.

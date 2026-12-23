@@ -143,7 +143,8 @@ fn a_routine_run_from_a_phone_is_that_phones_question() {
     let phone = paired(&d, json!({}));
     let list = phone.get("/v1/routines");
     assert_eq!(list["routines"][0]["when"], "only when asked");
-    let run = json!({"request_id":"routine-1","name":"Harbour report"});
+    let because = "The phone started charging";
+    let run = json!({"request_id":"routine-1","name":"Harbour report","because":because});
     let turn = phone.post("/v1/routines/run", run.clone());
     answer(request(&server).0, "The harbour is calm");
     let events = format!("/v1/turns/{}/events", turn["turn"].as_str().unwrap());
@@ -157,6 +158,7 @@ fn a_routine_run_from_a_phone_is_that_phones_question() {
         .collect();
     assert_eq!(ran.len(), 1, "{ran:?}");
     assert_eq!(ran[0]["phone"], "Test phone");
+    assert!(ran[0].to_string().contains(because), "{}", ran[0]);
 
     let change = |id: &str, action: &str, more: Value| {
         let mut body = json!({"request_id":id,"action":action,"name":"Harbour report"});

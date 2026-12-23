@@ -133,6 +133,20 @@ pub(super) mod phone {
     pub(in crate::session) fn tell_approval(_: &Session, _: &Value, _: &Running) {}
     pub(in crate::session) fn tell_reminder(_: &Session, _: &str, _: &str, _: &str) {}
     pub(in crate::session) fn tell_result(_: &Session, _: &Running, _: &str, _: &str, _: &Value) {}
+    /// What a phone lends to the assistant.
+    pub(in crate::session) mod provider {
+        use super::*;
+        pub(in crate::session) fn stands_in(_: &str) -> bool {
+            false
+        }
+        pub(in crate::session) async fn stand_in(
+            _: &Session,
+            _: &str,
+            _: &Value,
+        ) -> Option<Result<Value>> {
+            None
+        }
+    }
     pub(in crate::session) mod desk {
         use super::*;
         pub(in crate::session) async fn route(_: &Session, _: &Input) -> Result {

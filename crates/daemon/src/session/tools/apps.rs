@@ -36,7 +36,7 @@ const MAX_LISTED: usize = 25;
 
 /// `os.path.abspath(os.path.expanduser(raw))`: `~` is the home folder and the result is
 /// normalized lexically, without resolving links.
-pub(super) fn expand(raw: &str) -> PathBuf {
+pub(in crate::session) fn expand(raw: &str) -> PathBuf {
     let path = if raw == "~" {
         platform::home()
     } else if let Some(rest) = paths::below_home(raw) {

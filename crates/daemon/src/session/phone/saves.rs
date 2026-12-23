@@ -132,6 +132,40 @@ pub(super) async fn save(session: &Session, phone: &Phone, id: &str, call: &Call
     }
     Ok(done)
 }
+/// Keeps a file that the phone sent because the assistant asked for it, such as a photo.
+/// It goes to the Pictures folder. The tool call is already in the history.
+pub(super) async fn received(
+    session: &Session,
+    phone: &Phone,
+    id: &str,
+    tool: &'static str,
+) -> Result<PathBuf> {
+    let folders = platform::Native.folders(&session.settings().value.folders);
+    let folder = ["Pictures", "Downloads"]
+        .iter()
+        .filter_map(|name| attachments::checked_path(folders.get(*name)?).ok())
+        .find(|f| f.is_dir())
+        .ok_or_else(|| Fault::failed("There is no Pictures folder on this computer."))?;
+    let mut upload = Upload::whole(&phone.id, id)?;
+    let hold = Hold::take(&key(&phone.id, id))?;
+    let from = phone.name.clone();
+    tokio::task::spawn_blocking(move || {
+        let _hold = hold;
+        let path = place(&mut upload, &folder)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let undo = json!({"tool":tool,"copy":path});
+        let _ = reversal::record(
+            "output_created",
+            &format!("Saved {name} from {from}"),
+            undo,
+            &path,
+        );
+        upload.forget();
+        Ok(path)
+    })
+    .await
+    .map_err(|_| files::storage())?
+}
 /// Where an interrupted save already put the whole file.
 fn finished(upload: &Upload) -> Option<PathBuf> {
     let path = upload.planned.clone()?;

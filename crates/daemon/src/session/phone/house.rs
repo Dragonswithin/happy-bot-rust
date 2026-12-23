@@ -135,7 +135,13 @@ pub(super) async fn run(session: &Arc<Session>, phone: &Phone, call: &Call) -> R
     let known = ledger::find(&phone.id, call.arg("request_id"))?.is_some();
     let reply = chat::ask(session, phone, &question).await?;
     if !dry && !known {
-        direct::noted(phone, "run_routine", &json!({"name":name}))?;
+        let mut done = json!({"name":name});
+        // What set it off on the phone, such as a place or a charger, in its own words.
+        let because = call.arg("because").trim();
+        if !because.is_empty() {
+            done["because"] = because.chars().take(80).collect::<String>().into();
+        }
+        direct::noted(phone, "run_routine", &done)?;
     }
     Ok(reply)
 }

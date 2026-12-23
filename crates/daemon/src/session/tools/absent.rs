@@ -33,7 +33,29 @@ macro_rules! desktop_tools {
         }
     )*};
 }
-desktop_tools! { defaults phone services updates }
+desktop_tools! { defaults services updates }
+
+/// The user's phone, through its own app or KDE Connect.
+pub(super) mod phone {
+    use super::*;
+    pub(in crate::session) fn owns(_: &str) -> bool {
+        false
+    }
+    pub(in crate::session) fn offered(_: &str) -> bool {
+        false
+    }
+    pub(in crate::session) fn app_only(_: &str) -> bool {
+        false
+    }
+    pub(in crate::session) async fn run(
+        _: &Session,
+        _: &str,
+        _: &str,
+        _: &Value,
+    ) -> Result<String> {
+        later()
+    }
+}
 
 pub(super) mod visibility {
     use super::*;

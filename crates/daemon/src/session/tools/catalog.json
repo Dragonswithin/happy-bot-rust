@@ -3361,7 +3361,7 @@
   "list_phone_devices": {
     "group": "phone",
     "risk": "read",
-    "description": "Phones and tablets paired with KDE Connect: each one's type, whether it is reachable or offline, its battery level when it reports one, and its KDE Connect ID. For Bluetooth accessories such as headphones or earbuds, use bluetooth_devices.",
+    "description": "The user's phones and tablets, reached through Happy Bot's own app or through KDE Connect: each one's type, whether it is reachable or offline, its battery level and what it says about its connection. For Bluetooth accessories such as headphones or earbuds, use bluetooth_devices.",
     "parameters": {
       "type": "object",
       "properties": {},
@@ -3404,7 +3404,7 @@
   "send_to_device": {
     "group": "phone",
     "risk": "change",
-    "description": "Send a file, a web link or a piece of text to the user's phone through KDE Connect's sharing, so the phone receives the item itself. Use this when asked to send or share something to the phone; ping_device only pops up a notification.",
+    "description": "Send a file, a web link or a piece of text to the user's phone, so the phone receives the item itself. Use this when asked to send or share something to the phone; ping_device only pops up a notification.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -3482,6 +3482,162 @@
       "required": [
         "phone_number",
         "message"
+      ]
+    }
+  },
+  "dial_on_phone": {
+    "group": "phone",
+    "risk": "change",
+    "description": "Open the phone's dialer with a number filled in, for \"call Sam\". The user presses the call button; this never places the call. Look the number up with find_contact first when only a name is given.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "phone_number": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": [
+        "phone_number"
+      ]
+    }
+  },
+  "open_on_phone": {
+    "group": "phone",
+    "risk": "change",
+    "description": "Open a web address or an app on the user's phone. Give exactly one of 'url' or 'app'. While the phone is locked or in use for something else it shows a notification to tap instead.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "A web address that begins with https:// or http://"
+        },
+        "app": {
+          "type": "string",
+          "description": "The app's name as the phone shows it"
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": []
+    }
+  },
+  "phone_location": {
+    "group": "phone",
+    "risk": "read",
+    "description": "Where the user's phone is now: latitude, longitude, how exact, and a map link. For \"where is my phone\" and \"directions from here\". The phone asks its holder each time unless that was allowed once and for all, so this can be declined.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "One short sentence that the phone shows, such as \"For directions to the station\""
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": []
+    }
+  },
+  "take_phone_photo": {
+    "group": "phone",
+    "risk": "change",
+    "description": "Ask the user to take a photo with their phone. The phone shows the request and the reason first, and only the user takes the picture. It is saved in the Pictures folder and the path is returned.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "One short sentence that the phone shows, such as \"To read the label on the router\""
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    }
+  },
+  "set_phone_alarm": {
+    "group": "phone",
+    "risk": "change",
+    "description": "Set an alarm or start a timer in the phone's own clock app. Give 'time' for an alarm or 'minutes' for a timer. Use this only when the user wants it on the phone; otherwise use set_reminder.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "string",
+          "description": "HH:MM in 24-hour time"
+        },
+        "minutes": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": []
+    }
+  },
+  "phone_media": {
+    "group": "phone",
+    "risk": "change",
+    "description": "Control what is playing on the phone, or see what it is with action=now.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "now",
+            "play",
+            "pause",
+            "next",
+            "previous",
+            "stop"
+          ]
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  "phone_do_not_disturb": {
+    "group": "phone",
+    "risk": "change",
+    "description": "Turn the phone's Do Not Disturb on or off.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string",
+          "description": "Part of the device's name; default is the one reachable phone"
+        }
+      },
+      "required": [
+        "on"
       ]
     }
   },
@@ -4088,7 +4244,7 @@
   "recent_notifications": {
     "group": "notifications",
     "risk": "read",
-    "description": "The desktop notifications that arrived while the user was away (default: since the screen last locked, else the last hour) or in the last hours, grouped by app, each with its id and buttons. For \"what did I miss?\".",
+    "description": "The desktop notifications, and those of the phone apps the user picked, that arrived while the user was away (default: since the screen last locked, else the last hour) or in the last hours, grouped by app, each with its id and buttons. For \"what did I miss?\".",
     "parameters": {
       "type": "object",
       "properties": {

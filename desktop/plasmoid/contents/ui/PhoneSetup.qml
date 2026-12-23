@@ -259,6 +259,16 @@ ColumnLayout {
                     }
                 }
             }
+            QQC2.Label {
+                objectName: "phoneToolsNote"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                opacity: 0.8
+                text: row.modelData.permissions.tools
+                    ? Messages.i18n("Each tool has its own switch in the app on the phone. The app says what was done there.")
+                    : Messages.i18n("The assistant does not use the app on this phone. KDE Connect still works where it is set up.")
+            }
             PhoneFolders {
                 objectName: "phoneSaves"
                 Layout.fillWidth: true

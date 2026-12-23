@@ -90,6 +90,37 @@ pub(super) async fn by_tool(
     )?;
     result
 }
+/// `GET /v1/clipboard`. The history says that a phone took it, and not what it was.
+pub(super) async fn clipboard(session: &Session, phone: &Phone) -> Result<String> {
+    const LONGEST: usize = 200_000;
+    clipboard_on(session, "clipboard_text")?;
+    let text = system_tools::clipboard::current().await?;
+    if text.len() > LONGEST {
+        return Err(Fault::invalid(
+            "What is on the computer's clipboard is too long to send.",
+        ));
+    }
+    noted(phone, "clipboard_text", &json!({}))?;
+    Ok(text)
+}
+/// `POST /v1/clipboard`. The text stays out of the history, as it may be a password.
+pub(super) async fn fill_clipboard(session: &Session, phone: &Phone, text: &str) -> Result<()> {
+    clipboard_on(session, "set_clipboard")?;
+    if text.is_empty() {
+        return Err(Fault::invalid("There is no text to put on the clipboard."));
+    }
+    system_tools::clipboard::run("set_clipboard", &json!({"text":text})).await?;
+    let length = text.chars().count();
+    noted(phone, "set_clipboard", &json!({"characters":length}))
+}
+fn clipboard_on(session: &Session, tool: &str) -> Result<()> {
+    if tools::enabled(&session.settings().value, tool) {
+        return Ok(());
+    }
+    Err(Fault::denied(
+        "Using the clipboard is switched off in Happy Bot's settings.",
+    ))
+}
 /// `POST /v1/notes` and `POST /v1/tasks`: one line in the person's own list.
 pub(super) async fn add(
     session: &Arc<Session>,

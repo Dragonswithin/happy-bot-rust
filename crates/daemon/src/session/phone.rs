@@ -5,7 +5,8 @@
 //! the switch for the life of the session. `routes` is everything a phone may call and
 //! `desk` everything the computer's own clients may call. The rules are in
 //! docs/PHONE.md, the wire format in the phone app's link contract. `away` and `relay`
-//! are the ways in from outside the home network.
+//! are the ways in from outside the home network. `calls` and `provider` go the other
+//! way: what the assistant has a phone do.
 //!
 //! Locks are held for memory and one small file write only, never across an await.
 //! Every change bumps `changes`, which wakes the listener, open connections (so that a
@@ -13,6 +14,7 @@
 mod announce;
 mod ask_here;
 mod away;
+mod calls;
 mod chat;
 mod computer;
 mod confirm;
@@ -31,6 +33,7 @@ mod outbox;
 mod pairing;
 mod people;
 mod pictures;
+pub(super) mod provider;
 mod push;
 mod relay;
 mod remote;
@@ -108,6 +111,8 @@ pub(super) struct Hub {
     /// The last phone that unpaired itself, which still gets its answer.
     leaving: Mutex<Option<Pin>>,
     outbox: Mutex<outbox::Outbox>,
+    /// What the assistant asked a phone to do and still waits for.
+    calls: Mutex<Vec<calls::Waiting>>,
     relay: Mutex<Option<Arc<away::Relay>>>,
     relay_state: Mutex<relay::State>,
 }
@@ -115,8 +120,12 @@ impl Default for Hub {
     fn default() -> Self {
         // An unreadable setup code counts as none: phones keep every other path.
         let relay = away::Relay::load().ok().flatten().map(Arc::new);
+        let book = Book::load();
+        if let Ok(book) = &book {
+            calls::note(book);
+        }
         Self {
-            book: Mutex::new(Book::load()),
+            book: Mutex::new(book),
             identity: OnceLock::new(),
             pairing: Mutex::default(),
             connected: Mutex::default(),
@@ -125,6 +134,7 @@ impl Default for Hub {
             asking: Default::default(),
             leaving: Mutex::default(),
             outbox: Default::default(),
+            calls: Mutex::default(),
             relay: Mutex::new(relay),
             relay_state: Mutex::new(relay::State::Off),
         }
@@ -158,6 +168,7 @@ impl Hub {
         let mut next = held.clone()?;
         let result = change(&mut next)?;
         next.save()?;
+        calls::note(&next);
         *held = Ok(next);
         drop(held);
         self.changed();
@@ -251,6 +262,7 @@ impl Hub {
             read_folders: vec![],
             write_folders,
             notify: Default::default(),
+            offers: BTreeMap::new(),
             added: now,
             seen: now,
             app: app.to_owned(),
