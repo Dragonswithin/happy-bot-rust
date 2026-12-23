@@ -77,6 +77,21 @@ pub(in crate::session) fn offered(name: &str) -> bool {
         .contains(name)
 }
 
+/// Whether the app on this phone does `kind` now, and if not, why.
+pub(super) fn offered_by(phone: &Phone, kind: &str) -> Result<()> {
+    match phone.offers.get(kind) {
+        Some(true) => Ok(()),
+        Some(false) => Err(Fault::denied(format!(
+            "This is switched off on {}. It can be switched on there, in Happy Bot's settings under Phone tools.",
+            phone.name
+        ))),
+        None => Err(Fault::failed(format!(
+            "The app on {} cannot do that.",
+            phone.name
+        ))),
+    }
+}
+
 /// Takes the call off the list however the wait ends, also when the turn is stopped.
 struct Taken<'a>(&'a Hub, String);
 impl Drop for Taken<'_> {
@@ -116,21 +131,7 @@ impl Hub {
         args: Value,
         wait: f64,
     ) -> Result<Value> {
-        match phone.offers.get(name) {
-            Some(true) => {}
-            Some(false) => {
-                return Err(Fault::denied(format!(
-                    "This is switched off on {}. It can be switched on there, in Happy Bot's settings under Phone tools.",
-                    phone.name
-                )));
-            }
-            None => {
-                return Err(Fault::failed(format!(
-                    "The app on {} cannot do that.",
-                    phone.name
-                )));
-            }
-        }
+        offered_by(phone, name)?;
         let id = files::random_id()?;
         let (send, mut answer) = oneshot::channel();
         {

@@ -211,6 +211,7 @@ pub(in crate::session) async fn dispatch(
                 if let Some(problem) = assessed.as_ref().and_then(|a| a.problem.clone()) {
                     return Err(problem);
                 }
+                phone::ready(&turn.session, turn.running().client.key(), name, args)?;
                 let force = match name {
                     "research_web" => Source::web(config)?.server.approve_each_call,
                     _ => connected.is_some_and(|(_, force)| force),

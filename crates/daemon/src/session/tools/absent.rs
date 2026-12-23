@@ -50,6 +50,9 @@ pub(super) mod phone {
     pub(in crate::session) fn only_looks(_: &str, _: &Value) -> bool {
         false
     }
+    pub(in crate::session) fn ready(_: &Session, _: &str, _: &str, _: &Value) -> Result<()> {
+        Ok(())
+    }
     pub(in crate::session) async fn run(
         _: &Session,
         _: &str,

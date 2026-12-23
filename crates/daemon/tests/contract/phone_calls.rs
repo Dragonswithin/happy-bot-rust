@@ -240,7 +240,7 @@ case "$*" in *--id-name-only) echo 'abcdef0123456789 Other phone';; esac"#,
     let (d, model, phone) = ready(root, json!({}));
     phone.post(
         "/v1/tools",
-        json!({"tools":{"ring":false,"location":true,"invented":true}}),
+        json!({"tools":{"ring":false,"location":true,"sms":false,"invented":true}}),
     );
     let stop = AtomicBool::new(false);
     thread::scope(|scope| {
@@ -258,6 +258,12 @@ case "$*" in *--id-name-only) echo 'abcdef0123456789 Other phone';; esac"#,
                 Step("phone_location", json!({}), None),
                 // A device that only KDE Connect knows is still served by it.
                 Step("ring_phone", json!({"device":"other"}), None),
+                // Nobody is asked to approve what the phone will not do.
+                Step(
+                    "send_sms",
+                    json!({"phone_number":"+1 555 0100","message":"Hi"}),
+                    None,
+                ),
             ],
         );
         let said = texts(&results);
@@ -272,6 +278,11 @@ case "$*" in *--id-name-only) echo 'abcdef0123456789 Other phone';; esac"#,
             said[1]
         );
         assert_eq!(said[2], "Ringing Other phone.");
+        assert!(
+            said[3].starts_with("This is switched off on Test phone."),
+            "{}",
+            said[3]
+        );
         assert_eq!(helper.asked().len(), 1);
     });
     let log = fs::read_to_string(log).unwrap();

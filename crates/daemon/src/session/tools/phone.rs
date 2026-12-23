@@ -40,6 +40,10 @@ pub(super) fn only_looks(name: &str, args: &Value) -> bool {
 pub(super) fn offered(name: &str) -> bool {
     kde::NAMES.contains(&name) || APP.contains(&name) && provider::offered(name)
 }
+/// Refuses a call that the phone has switched off, so that nobody is asked to approve it.
+pub(super) fn ready(session: &Session, asker: &str, name: &str, args: &Value) -> Result<()> {
+    provider::ready(session, asker, name, args)
+}
 /// Runs one tool. `asker` is the id of the phone that the request came from, or empty.
 pub(super) async fn run(
     session: &Session,

@@ -120,6 +120,22 @@ fn choose(mut phones: Vec<Phone>, wanted: &str, asker: &str) -> Result<Option<Ph
     Ok(phones.pop())
 }
 
+/// Refuses what the phone that is meant would refuse anyway, before anybody is asked to
+/// approve it. Whatever else is wrong with the call is left to `run`.
+pub(in crate::session) fn ready(
+    session: &Session,
+    asker: &str,
+    tool: &str,
+    args: &Value,
+) -> Result<()> {
+    let Some(kind) = kind(tool) else {
+        return Ok(());
+    };
+    match choose(session.phones.helpers(), said(args, "device"), asker) {
+        Ok(Some(phone)) => calls::offered_by(&phone, kind),
+        _ => Ok(()),
+    }
+}
 /// Runs one tool on a paired phone. `None` leaves it to KDE Connect. `asker` is the id of
 /// the phone that the request came from, or empty.
 pub(in crate::session) async fn run(
@@ -228,7 +244,15 @@ async fn act(session: &Session, phone: &Phone, kind: &'static str, args: &Value)
                 "Paused"
             };
             match (title.is_empty(), artist.is_empty()) {
-                (true, _) => format!("Done on {name}."),
+                (true, _) if said(args, "action") == "now" => {
+                    let what = if reply["playing"] == true {
+                        "Something"
+                    } else {
+                        "Nothing"
+                    };
+                    format!("{what} is playing on {name}.{}", note(&reply))
+                }
+                (true, _) => format!("Done on {name}.{}", note(&reply)),
                 (_, true) => format!("{state} on {name}: {title}."),
                 _ => format!("{state} on {name}: {title} by {artist}."),
             }
