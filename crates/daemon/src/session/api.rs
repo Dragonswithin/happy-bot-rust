@@ -95,9 +95,8 @@ impl Fault {
             }
             "missing" | "not_found" => StatusCode::NOT_FOUND,
             "denied" | "local_only" | "private" | "disabled" => StatusCode::FORBIDDEN,
-            "conflict" | "stale" | "busy" | "budget" | "not_configured" | "declined" => {
-                StatusCode::CONFLICT
-            }
+            "conflict" | "stale" | "busy" | "budget" | "not_configured" | "declined"
+            | "no_desktop" => StatusCode::CONFLICT,
             // The reference sends `tool_failed` with 422 for a screenshot edit
             // and with 502 for a search tool or the library reader.
             "failed" | "storage" | "edit_failed" => StatusCode::UNPROCESSABLE_ENTITY,
@@ -139,6 +138,9 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
         ("GET", "/check") => super::doctor::run(&s).await,
         ("GET", "/export") => blocking(move || super::history::export(&s)).await,
         ("POST", "/import") => s.save_and_apply(Update::Import(r.body)).await,
+        ("GET", "/conversations/search") => {
+            blocking(move || super::history::said(&s, r.arg("q"), 24)).await
+        }
         ("GET", "/conversations" | "/conversation")
         | (
             "POST",
@@ -302,6 +304,19 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             super::photos::route(s, &r).await
         }
         ("POST", "/services/immich") => super::photos::command(&r).await,
+        ("GET", "/phones" | "/phones/wait" | "/phones/chat")
+        | (
+            "POST",
+            "/phones"
+            | "/phones/pair"
+            | "/phones/pair/answer"
+            | "/phones/pair/cancel"
+            | "/phones/relay"
+            | "/phones/relay/remove"
+            | "/phones/address"
+            | "/phones/remove"
+            | "/phones/update",
+        ) => super::phone::desk::route(&s, &r).await,
         ("GET" | "POST", "/office" | "/office/install") => super::office::route(s, &r).await,
         ("POST", "/pim/mail" | "/pim/mail/check" | "/pim/mail/guess")
         | ("POST", "/pim/radicale/setup" | "/pim/radicale/share" | "/pim/radicale/remove") => {

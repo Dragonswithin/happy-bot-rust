@@ -508,6 +508,32 @@ fn list(tasks: &[Task], a: &Value) -> String {
         format!("No task has the exact title {title:?}.")
     }
 }
+/// The lines of the notes file that contain `needle`, the newest first.
+fn matching(sheet: Sheet, needle: &Value, most: usize) -> Result<Vec<String>> {
+    let needle = plain(needle)?.to_lowercase();
+    Ok(sheet
+        .lines
+        .into_iter()
+        .rev()
+        .filter(|l| !l.trim().is_empty() && l.to_lowercase().contains(&needle))
+        .take(most)
+        .collect())
+}
+/// Notes for a phone's page, the newest first, each without its list mark.
+pub(super) fn notes(s: &Session, needle: &str, most: usize) -> Result<Vec<String>> {
+    let _lock = documents::EDIT.lock().map_err(|_| store::storage())?;
+    let sheet = Sheet::open(&s.settings().value, true)?;
+    let lines = matching(sheet, &json!(needle), most)?;
+    Ok(lines
+        .iter()
+        .map(|l| {
+            l.trim()
+                .trim_start_matches(['-', '*', '+'])
+                .trim()
+                .to_owned()
+        })
+        .collect())
+}
 pub(super) fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
     let _lock = documents::EDIT.lock().map_err(|_| store::storage())?;
     super::tools::gate::before_commit()?;
@@ -526,14 +552,7 @@ pub(super) fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
         return Ok(format!("Noted in {}.", sheet.file.display()));
     }
     if name == "find_notes" {
-        let needle = plain(&a["contains"])?.to_lowercase();
-        let mut matches: Vec<_> = sheet
-            .lines
-            .into_iter()
-            .rev()
-            .filter(|l| !l.trim().is_empty() && l.to_lowercase().contains(&needle))
-            .take(60)
-            .collect();
+        let mut matches = matching(sheet, &a["contains"], 60)?;
         matches.reverse();
         return Ok(if matches.is_empty() {
             "No matching note in Happy Bot's notes file. Use file search for other notes.".into()

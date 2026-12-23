@@ -6,6 +6,7 @@ mod config;
 mod eval;
 mod jobs;
 mod mcp;
+mod phone;
 mod services;
 #[cfg(windows)]
 mod session;
@@ -192,6 +193,7 @@ fn run() -> client::Result<()> {
             }
             reply
         }
+        ("phone", args) => return phone::run(&client::Client::discover(url)?, args),
         ("homeassistant" | "immich" | "radicale", args) => {
             return services::run(&client::Client::discover(url)?, command, args);
         }
@@ -210,7 +212,7 @@ fn run() -> client::Result<()> {
     }
     Ok(())
 }
-const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | start|stop|quit (Windows) | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | library update | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL | searxng status|update|remove | reminder-due alarm|reminder [--] TEXT | task-reminder-due ID STAMP | routine-check --kind network|battery --value VALUE NAME | eval [--model NAME] | homeassistant|immich status|update|remove [--delete-data] | radicale status|remove";
+const USAGE: &str = "usage: happy-bot [--url URL] app [open|start|settings|setup|talk|fix|chat:ID] | status | start|stop|quit (Windows) | endpoint | doctor | model list|probe|add|use|remove|test|check | folders [NAME PATH] | policy [danger|changes|everything] | history [ID] | export FILE | import FILE | search [--limit N] QUERY | library update | open PATH | ask [--model NAME] [--conversation ID] [--workspace PATH] [--dry-run] [--json] MESSAGE | conversations | conversation ID | cancel ID | spend | settings | tools list|discover|import|set|remove | role choices|use|set|clear | mcp-serve | file-index-serve --index kde|locate|folders | web-search-serve --searxng URL | searxng status|update|remove | reminder-due alarm|reminder [--] TEXT | task-reminder-due ID STAMP | routine-check --kind network|battery --value VALUE NAME | eval [--model NAME] | homeassistant|immich status|update|remove [--delete-data] | radicale status|remove | phone status|on|off|pause [MINUTES]|resume|pair|allow ID chat|approve|danger|tools on|off|remove ID|relay [test|off]|address HOST[:PORT] [anyway]|address off";
 fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,

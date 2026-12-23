@@ -135,7 +135,10 @@ pub(super) async fn watch(s: Arc<Session>) {
         } else {
             last = None
         }
-        s.monitor.icon.nudges(&s.settings().value.ui, conditions);
+        let new = s.monitor.icon.nudges(&s.settings().value.ui, conditions);
+        for kind in new {
+            s.phones.tell(crate::session::phone::nudge(kind));
+        }
         tokio::select! {
             _=s.monitor.nudges.notified()=>{},
             _=tokio::time::sleep(Duration::from_secs(60))=>{}

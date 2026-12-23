@@ -24,7 +24,8 @@
 //! with 403 `local_only` while Local Only is on. Errors are
 //! `{"ok": false, "error", "code"}`.
 //!
-//! Hands-free (`hands_free`, `wake`): see `hands_free`.
+//! Hands-free (`hands_free`, `wake`): see `hands_free`. A paired phone's voice is in
+//! `remote`; its calls come through `phone::direct`, not through these routes.
 //!
 //! One `Speech` per daemon holds the listener, the reader and hands-free; it
 //! is created by `start` at daemon start (or by the first request) and keeps
@@ -39,6 +40,7 @@ mod listen;
 mod md5;
 mod piper;
 mod reader;
+pub(super) mod remote;
 mod spoken;
 mod transcribe;
 mod wake;

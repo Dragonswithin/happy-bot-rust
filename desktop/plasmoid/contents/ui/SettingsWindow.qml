@@ -30,6 +30,7 @@ Controls.ApplicationWindow {
         {page: "KeyboardShortcuts", label: qsTr("Keyboard Shortcuts"), icon: "preferences-desktop-keyboard"},
         {page: "Behavior", label: qsTr("Behaviour"), icon: "preferences-system"},
         {page: "History", label: qsTr("History & Folders"), icon: "folder-open-recent"},
+        {page: "Phones", label: qsTr("Phone access"), icon: "smartphone"},
         {page: "Routines", label: qsTr("Routines & Reminders"), icon: "chronometer"},
         {page: "Advanced", label: qsTr("Advanced"), icon: "configure"}
     ]

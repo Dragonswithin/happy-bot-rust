@@ -1,6 +1,7 @@
 //! Direct Quick Settings, typed commands and approved model actions share
 //! a typed implementation and the same per-group switches. `undo_change`
-//! reverses its own kinds, asks `tools::reversal` first for files and hands
+//! reverses its own kinds, asks `tools::reversal` first for files, hands a run of
+//! pictures from a phone to `phone::undo_saves` and hands
 //! device and settings kinds to `system_tools::reverse`; `danger` also applies
 //! that owner's rules.
 //!
@@ -8,8 +9,14 @@
 //! computer: `linux` with the programs and services of the desktop, `windows`
 //! with Windows itself. Its `NAMES` say which tools exist there. A typed command
 //! for a tool that does not exist is no command.
+//!
+//! `paired` is the way in for a paired phone, only on Linux, where phones are
+//! listened for. Without a desktop (`always_on`) a control or command whose tool
+//! needs one says so and is not suggested.
 mod arguments;
 mod commands;
+#[cfg(target_os = "linux")]
+mod paired;
 #[cfg(target_os = "linux")]
 #[path = "controls/linux.rs"]
 mod system;
@@ -17,13 +24,21 @@ mod system;
 #[path = "controls/windows.rs"]
 mod system;
 use super::{
-    Session,
+    Session, always_on,
     api::{Fault, Input, Result},
-    notify, permissions, reminders, tools, undo,
+    notify, permissions, reminders, tools,
+    turns::Client,
+    undo,
+};
+#[cfg(target_os = "linux")]
+pub(super) use paired::{
+    command_for_phone, command_title, confirmed_for_phone, for_phone, set_for_phone, view,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
 pub(super) use system::NAMES;
+#[cfg(target_os = "linux")]
+pub(super) use system::locked;
 #[cfg(windows)]
 pub(super) use system::silent;
 use tokio::sync::{Mutex, Semaphore};
@@ -53,6 +68,9 @@ async fn reverse(s: &Session, id: &str) -> Result<String> {
             undo::mark(&entry["id"])?;
             return Ok(report);
         }
+        // The pictures that one phone sent in a row. The phone's own list knows them,
+        // and its owner marks the entry when it is through.
+        Some("phone_saves") => return super::phone::undo_saves(&entry).await,
         Some(kind @ ("window" | "widget_added")) => {
             let tool = if kind == "window" {
                 "arrange_window"
@@ -129,11 +147,20 @@ pub(super) async fn run(s: &Session, name: &str, a: &Value) -> Result<String> {
         }
     })
 }
-async fn direct(s: &Session, name: &str, args: Value, source: &str) -> Result<String> {
+async fn direct(
+    s: &Session,
+    name: &str,
+    args: Value,
+    source: &str,
+    client: &Client,
+) -> Result<String> {
     if !tools::enabled(&s.settings().value, name) {
         return Err(Fault::denied(
             "The tools for this are switched off in Happy Bot's settings.",
         ));
+    }
+    if always_on::on() && tools::needs_desktop(name) {
+        return Err(always_on::no_desktop("it cannot do that."));
     }
     let result = if name == "set_reminder" {
         reminders::run(name, &args)
@@ -146,12 +173,31 @@ async fn direct(s: &Session, name: &str, args: Value, source: &str) -> Result<St
     } else {
         "change"
     };
-    let _ = permissions::audit(
+    let _ = permissions::audit_for(
         &json!({"name":name,"arguments":args}),
         risk,
         &format!("{outcome} from {source}"),
+        client,
+        None,
     );
     result
+}
+/// The tool behind one Quick Settings control and its new value.
+fn setting(key: &str, v: &Value) -> Result<(&'static str, Value)> {
+    if v.is_null() {
+        return Err(Fault::invalid("Choose a setting value."));
+    }
+    Ok(match key {
+        "volume" => ("set_volume", json!({"percent":v})),
+        "mute" => ("set_volume", json!({"mute":v})),
+        "brightness" => ("set_brightness", json!({"percent":v})),
+        radio @ ("wifi" | "bluetooth") => ("set_radio", json!({"radio":radio,"enabled":v})),
+        "dnd" if v.is_boolean() => ("do_not_disturb", json!({"minutes":if v==true{1440}else{0}})),
+        "night_light" => ("set_night_light", json!({"enabled":v})),
+        "power_profile" => ("set_power_profile", json!({"profile":v})),
+        "keyboard" => ("set_keyboard_layout", json!({"layout":v})),
+        _ => return Err(Fault::invalid("Choose a Quick Settings control.")),
+    })
 }
 pub(super) async fn route(s: &Session, r: &Input) -> Result {
     let mut message = None;
@@ -163,31 +209,16 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
                 "This closes every application. Confirm it first.",
             ));
         }
-        let message = direct(s, "session_action", args, "the power buttons").await?;
+        let computer = &Client::Computer;
+        let message = direct(s, "session_action", args, "the power buttons", computer).await?;
         return Ok(json!({"ok":true,"message":message}));
     }
     let _permit = READS
         .try_acquire()
         .map_err(|_| Fault::new("busy", "Quick Settings is busy."))?;
     if r.method == axum::http::Method::POST {
-        let v = &r.body["value"];
-        if v.is_null() {
-            return Err(Fault::invalid("Choose a setting value."));
-        }
-        let (name, args) = match r.arg("setting") {
-            "volume" => ("set_volume", json!({"percent":v})),
-            "mute" => ("set_volume", json!({"mute":v})),
-            "brightness" => ("set_brightness", json!({"percent":v})),
-            radio @ ("wifi" | "bluetooth") => ("set_radio", json!({"radio":radio,"enabled":v})),
-            "dnd" if v.is_boolean() => {
-                ("do_not_disturb", json!({"minutes":if v==true{1440}else{0}}))
-            }
-            "night_light" => ("set_night_light", json!({"enabled":v})),
-            "power_profile" => ("set_power_profile", json!({"profile":v})),
-            "keyboard" => ("set_keyboard_layout", json!({"layout":v})),
-            _ => return Err(Fault::invalid("Choose a Quick Settings control.")),
-        };
-        message = Some(direct(s, name, args, "the quick settings").await?)
+        let (name, args) = setting(r.arg("setting"), &r.body["value"])?;
+        message = Some(direct(s, name, args, "the quick settings", &Client::Computer).await?)
     }
     let mut result = read().await;
     if let Some(message) = message {
@@ -221,13 +252,17 @@ fn command(text: &str) -> Option<commands::Command> {
 }
 pub(super) fn row(text: &str) -> Option<Value> {
     let c = command(text)?;
+    // A command that needs a desktop is not offered where there is none.
+    if always_on::on() && tools::needs_desktop(c.tool) {
+        return None;
+    }
     Some(
         json!({"kind":"quick","title":c.title,"icon":c.icon,"subtitle":"Command · Press Enter to do it","action":{"type":"command","target":text.split_whitespace().collect::<Vec<_>>().join(" ")}}),
     )
 }
 pub(super) async fn activate(s: &Session, text: &str) -> Option<Result> {
     let c = command(text)?;
-    let result = direct(s, c.tool, c.args, "the search bar").await;
+    let result = direct(s, c.tool, c.args, "the search bar", &Client::Computer).await;
     if result.is_ok() {
         system::announce(c.icon, c.title);
     }

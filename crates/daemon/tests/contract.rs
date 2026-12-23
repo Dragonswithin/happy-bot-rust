@@ -304,6 +304,11 @@ fn golden_case(name: &str, f: &Value, reference: &Value, clean: bool) {
         health.as_object_mut().unwrap().remove("active_turns"),
         Some(json!(0))
     );
+    // No phone is paired before the person pairs one.
+    assert_eq!(
+        health.as_object_mut().unwrap().remove("phones"),
+        Some(json!(false))
+    );
     assert!(
         health
             .as_object_mut()
@@ -1238,6 +1243,34 @@ mod library;
 mod mail;
 #[path = "contract/office.rs"]
 mod office;
+#[path = "contract/phone_access.rs"]
+mod phone_access;
+#[path = "contract/phone_always_on.rs"]
+mod phone_always_on;
+#[path = "contract/phone_calls.rs"]
+mod phone_calls;
+#[path = "contract/phone_carry.rs"]
+mod phone_carry;
+#[path = "contract/phone_chat.rs"]
+mod phone_chat;
+#[path = "contract/phone_computer.rs"]
+mod phone_computer;
+#[path = "contract/phone_everyday.rs"]
+mod phone_everyday;
+#[path = "contract/phone_fetch.rs"]
+mod phone_fetch;
+#[path = "contract/phone_files.rs"]
+mod phone_files;
+#[path = "contract/phone_finds.rs"]
+mod phone_finds;
+#[path = "contract/phone_fixture.rs"]
+mod phone_fixture;
+#[path = "contract/phone_handover.rs"]
+mod phone_handover;
+#[path = "contract/phone_once.rs"]
+mod phone_once;
+#[path = "contract/phone_relay.rs"]
+mod phone_relay;
 #[path = "contract/phone_tools.rs"]
 mod phone_tools;
 #[path = "../src/session/photos/samples.rs"]

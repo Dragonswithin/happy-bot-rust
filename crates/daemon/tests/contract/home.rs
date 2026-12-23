@@ -8,9 +8,9 @@
 //! `systemctl`; no container engine is on `PATH`.
 use super::{fakes::*, *};
 
-const TOKEN: &str = "Secret-Home-Token";
+pub(super) const TOKEN: &str = "Secret-Home-Token";
 
-fn fake_home() -> Server {
+pub(super) fn fake_home() -> Server {
     Server::start(|r| {
         if r.headers.get("authorization").map(String::as_str) != Some(&format!("Bearer {TOKEN}")) {
             return json(401, json!({"message":"no"}));

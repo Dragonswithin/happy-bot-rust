@@ -1,4 +1,8 @@
 //! Private, bounded journal shared by direct and assistant changes.
+//!
+//! Each entry says what changed and holds what its owner needs to reverse it. `add`
+//! returns the new entry's id, and `revise` changes an entry in place, so that a run
+//! of like changes, such as the pictures one phone sends in a row, stays one entry.
 use super::{
     api::{Fault, Result},
     documents, platform, store,
@@ -63,15 +67,41 @@ fn write(entries: &[Value]) -> Result<()> {
     }
     Ok(())
 }
+fn time() -> String {
+    chrono::Local::now()
+        .format("%Y-%m-%dT%H:%M:%S%z")
+        .to_string()
+}
 pub(super) fn record(kind: &str, summary: &str, data: Value) -> Result<()> {
+    add(kind, summary, data).map(drop)
+}
+/// `record` that returns the id of the new entry.
+pub(super) fn add(kind: &str, summary: &str, data: Value) -> Result<String> {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
     let mut entries = read()?;
+    let id = store::random_id()?[..12].to_owned();
     entries.push(json!({
-        "id": &store::random_id()?[..12],
-        "time": chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string(),
-        "kind":kind, "summary":summary, "data":data, "undone":false
+        "id":id, "time":time(), "kind":kind, "summary":summary, "data":data, "undone":false
     }));
-    write(&entries)
+    write(&entries)?;
+    Ok(id)
+}
+/// Gives an entry that is not undone a new summary, new data and the time of now.
+/// Answers whether it was still there.
+pub(super) fn revise(id: &str, summary: &str, data: Value) -> Result<bool> {
+    let _guard = LOCK.lock().map_err(|_| store::storage())?;
+    let mut entries = read()?;
+    let Some(entry) = entries
+        .iter_mut()
+        .find(|e| e["id"] == id && e["undone"] == false)
+    else {
+        return Ok(false);
+    };
+    entry["summary"] = summary.into();
+    entry["data"] = data;
+    entry["time"] = time().into();
+    write(&entries)?;
+    Ok(true)
 }
 /// Run once with the session lock held, before accepting edits. This also
 /// reclaims snapshots left by older releases and interrupted commits.
@@ -110,6 +140,50 @@ pub(super) fn recent(limit: usize) -> Result<Vec<Value>> {
         })
         .collect())
 }
+/// Whether undoing a change takes something away that was made or written.
+pub(super) fn removes(entry: &Value) -> bool {
+    matches!(
+        entry["kind"].as_str(),
+        Some(
+            "file_created"
+                | "file_replaced"
+                | "copied"
+                | "file_appended"
+                | "widget_added"
+                | "output_created"
+                | "phone_saves"
+        )
+    )
+}
+/// The id of the newest change, or nothing before the first.
+pub(super) fn newest() -> String {
+    let Ok(_guard) = LOCK.lock() else {
+        return String::new();
+    };
+    read()
+        .ok()
+        .and_then(|entries| entries.last()?["id"].as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+/// The files that `tool` made or rewrote after the change with the id `mark`.
+pub(super) fn made_since(mark: &str, tool: &str) -> Vec<String> {
+    let Ok(_guard) = LOCK.lock() else {
+        return vec![];
+    };
+    read()
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .take_while(|e| e["id"] != mark)
+        .filter(|e| e["data"]["tool"] == tool)
+        .filter_map(|e| match e["kind"].as_str()? {
+            "file_created" | "file_replaced" => e["data"]["path"].as_str(),
+            "output_created" | "copied" => e["data"]["copy"].as_str(),
+            _ => None,
+        })
+        .map(str::to_owned)
+        .collect()
+}
 pub(super) fn target(id: &str) -> Result {
     let _guard = LOCK.lock().map_err(|_| store::storage())?;
     read()?
@@ -131,6 +205,11 @@ pub(super) fn mark(id: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_run_is_one_kind_that_takes_files_away() {
+        assert!(removes(&json!({"kind":"phone_saves"})));
+        assert!(!removes(&json!({"kind":"moved"})));
+    }
     #[test]
     fn byte_limit_can_evict_earlier_than_entry_limit() {
         let mut records = vec![json!({"data":{"backup":"legacy"}}); 14];

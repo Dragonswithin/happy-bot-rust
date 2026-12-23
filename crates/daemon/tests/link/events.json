@@ -1,0 +1,28 @@
+{
+  "about": "One example of each stream event and card (docs/LINK.md, 'Stream events'). Happy Bot's tests check that its real events have these fields with these types, and the app's tests show each of them. null means: any type.",
+  "events": {
+    "user": {"type": "user", "text": "Name a lake"},
+    "start": {"type": "start", "conversation_id": "c0ffee00c0ffee00c0ffee00c0ffee00", "title": "Name a lake", "message": "Name a lake", "model": "bot", "created": 1797970958.09, "warnings": []},
+    "context_usage": {"type": "context_usage", "used": 900, "capacity": 32768, "estimated": false, "model": "bot"},
+    "thinking": {"type": "thinking"},
+    "text_delta": {"type": "text_delta", "text": "Lake "},
+    "tool_call": {"type": "tool_call", "id": "call_1", "name": "write_text_file", "risk": "change", "summary": "Create /home/you/Documents/a.txt", "arguments": {}},
+    "tool_progress": {"type": "tool_progress", "id": "call_1", "text": "Half way"},
+    "tool_result": {"type": "tool_result", "id": "call_1", "name": "write_text_file", "ok": true, "text": "Created /home/you/Documents/a.txt (5 characters)."},
+    "approval_required": {"type": "approval_required", "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0", "call_id": "call_1", "tool": "write_text_file", "risk": "change", "summary": "Create /home/you/Documents/a.txt", "detail": "{\n  \"path\": \"/home/you/Documents/a.txt\"\n}", "can_remember": true, "asked": 1797970959.6, "expires": 1797971259.6},
+    "approval_resolved": {"type": "approval_resolved", "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0", "decision": "allow"},
+    "notice": {"type": "notice", "message": "bot did not answer; second is answering instead."},
+    "done": {"type": "done", "stop": "answered", "model": "bot", "actions": [], "usage": {"input_tokens": 900, "output_tokens": 4}, "cost": null},
+    "error": {"type": "error", "code": "provider", "message": "The service could not process the request."}
+  },
+  "cards": {
+    "choices": {"kind": "choices", "question": "Which harbour?", "choices": ["Bergen", "Turku"], "follow_up": false},
+    "weather": {"kind": "weather", "place": "Bergen", "now": {"temperature": "7.4", "feels": "3.9", "conditions": "partly cloudy", "wind": "21.3"}, "days": [{"date": "2026-12-22", "low": "2.1", "high": "8.0", "conditions": "rain", "rain": "80", "sunrise": "09:42", "sunset": "15:29"}]},
+    "route": {"kind": "route", "mode": "drive", "start": "Bergen", "end": "Voss", "km": "101.2", "miles": "62.9", "duration": "1 hour 25 minutes", "url": "https://www.openstreetmap.org/directions?from=60.39%2C5.32&to=60.63%2C6.42"},
+    "web_sources": {"kind": "web_sources", "links": [{"title": "Lakes of Slovenia", "url": "https://example.com/lakes"}]},
+    "pictures": {"kind": "pictures", "pictures": [{"id": "p1", "picture": "0123456789abcdef0123456789abcdef", "prompt": "A lake at dawn", "cost": 0.04, "service": "example", "model": "painter"}]},
+    "photos": {"kind": "photos", "photos": [{"id": "f1", "title": "Lake.jpg", "taken": "2026-05-04", "place": "Bohinj", "picture": "0123456789abcdef0123456789abcdef", "location": "/home/you/Pictures/Lake.jpg", "video": false}]},
+    "wallpapers": {"kind": "wallpapers", "wallpapers": [{"name": "Mountain", "target": "mountain", "picture": "0123456789abcdef0123456789abcdef", "current": true}]},
+    "project_matches": {"kind": "project_matches", "matches": [{"path": "src/main.rs", "line": 12, "text": "fn main() {"}]}
+  }
+}

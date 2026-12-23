@@ -36,7 +36,8 @@ fn entries() -> Arc<Vec<Entry>> {
     entries
 }
 
-const FOLDERS: [&str; 6] = [
+/// The folders that "Open …" knows by name.
+pub const FOLDERS: [&str; 6] = [
     "Desktop",
     "Documents",
     "Downloads",

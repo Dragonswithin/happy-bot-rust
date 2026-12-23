@@ -72,7 +72,8 @@ async fn wl_copy(text: &str) -> Result<()> {
     .map_err(|_| failed())?
 }
 /// The clipboard's text from Klipper, else from `wl-paste` in Wayland.
-async fn current() -> Result<String> {
+/// The text on the clipboard as it is, empty when it holds none.
+pub(in crate::session) async fn current() -> Result<String> {
     let reply: Result<String> = match klipper().await {
         Ok(k) => k
             .call("getClipboardContents", &())
@@ -174,7 +175,7 @@ async fn set(args: &Value) -> Result<String> {
     ))
 }
 
-pub(super) async fn run(name: &str, args: &Value) -> Result<String> {
+pub(in crate::session) async fn run(name: &str, args: &Value) -> Result<String> {
     match name {
         "clipboard_text" => {
             let text = current().await?;

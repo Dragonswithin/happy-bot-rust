@@ -3,18 +3,31 @@
 //! journaling and the events a turn emits (`dispatch`, the reference
 //! `agent_loop.run_turn` rules for repeated, finished, malformed and
 //! separate calls, withheld approval and answer buttons), and the same path
-//! for programs the user lends tools to (`serve`).
+//! for programs the user lends tools to (`serve`). An approval that nobody
+//! could be asked for, on a computer without a desktop, ends the turn like a
+//! withheld one and says why (`permissions`).
 use super::operations::invoke;
 use super::*;
+use crate::session::undo;
 
 /// Marks a `type_text` call approved for a web page's field. No model can send
 /// this key: calls are validated before it is added.
 pub(super) const WEB_APPROVED: &str = "\u{0}web_typing_approved";
 
-fn summary(name: &str, args: &Value) -> String {
+pub(in crate::session) fn summary(name: &str, args: &Value) -> String {
     let verb = match name {
         "remember" => "Remember".into(),
         "forget" => "Forget facts about".into(),
+        // A run of pictures that a phone sent by itself is one line of the history.
+        "save_from_phone" if args["count"].as_u64().is_some_and(|n| n > 1) => format!(
+            "Save {} files from phone{}",
+            args["count"],
+            if args["folder"].is_string() {
+                " into"
+            } else {
+                ""
+            }
+        ),
         n => {
             let s = n.replace('_', " ");
             let mut it = s.chars();
@@ -81,6 +94,8 @@ pub(in crate::session) async fn dispatch(
     let mut next = Next::Continue;
     let mut handed_back = false;
     let mut denied: Option<String> = None;
+    // Why, when nobody could be asked (`permissions::check_with` without a desktop).
+    let mut unasked: Option<String> = None;
     let warned = (turn.repeats.count >= 3)
         .then(|| turn.repeats.key.clone())
         .flatten();
@@ -95,9 +110,7 @@ pub(in crate::session) async fn dispatch(
         // Bind "undo the latest" before displaying the prompt. A different
         // action can land in the journal while the person is deciding.
         let entry = (name == "undo_change")
-            .then(|| {
-                super::super::undo::target(call["arguments"]["id"].as_str().unwrap_or("")).ok()
-            })
+            .then(|| undo::target(call["arguments"]["id"].as_str().unwrap_or("")).ok())
             .flatten();
         let bound;
         let call = if name == "undo_change" && call["arguments"].is_object() {
@@ -133,21 +146,11 @@ pub(in crate::session) async fn dispatch(
             risk
         } else if super::super::controls::danger(name, args)
             || escalated(config, name, args).await
-            || entry.as_ref().is_some_and(|e| {
-                matches!(
-                    e["kind"].as_str(),
-                    Some(
-                        "file_created"
-                            | "file_replaced"
-                            | "copied"
-                            | "file_appended"
-                            | "widget_added"
-                            | "output_created"
-                    )
-                )
-            })
+            || entry.as_ref().is_some_and(undo::removes)
         {
             "danger"
+        } else if phone::only_looks(name, args) {
+            "read"
         } else {
             info["risk"].as_str().unwrap_or("danger")
         };
@@ -174,6 +177,7 @@ pub(in crate::session) async fn dispatch(
         let mut outcome = "not_run";
         let mut user_text = None;
         let mut ran = false;
+        let mut before = String::new();
         let result = if already_done {
             user_text = Some("Skipped this step because it already succeeded.");
             Err(Fault::invalid(ALREADY_DONE))
@@ -221,6 +225,7 @@ pub(in crate::session) async fn dispatch(
                 if let Some(problem) = assessed.as_ref().and_then(|a| a.problem.clone()) {
                     return Err(problem);
                 }
+                phone::ready(&turn.session, turn.running().client.key(), name, args)?;
                 let force = match name {
                     "research_web" => Source::web(config)?.server.approve_each_call,
                     _ => connected.is_some_and(|(_, force)| force),
@@ -234,13 +239,19 @@ pub(in crate::session) async fn dispatch(
                 if let Err(e) =
                     permissions::check_with(turn, call, risk, approval, reason, force).await
                 {
-                    if e.code == "denied" {
+                    if matches!(e.code, "denied" | "nobody_to_ask") {
                         outcome = "declined";
                         denied = Some(label.clone());
+                    }
+                    if e.code == "nobody_to_ask" {
+                        unasked = Some(e.message.clone());
                     }
                     return Err(e);
                 }
                 ran = true;
+                if risk != "read" {
+                    before = undo::newest();
+                }
                 let current = &turn.session.settings().value;
                 if !enabled(current, name) {
                     return Err(Fault::denied("This tool has been switched off."));
@@ -274,7 +285,7 @@ pub(in crate::session) async fn dispatch(
         if ran {
             outcome = if ok { "done" } else { "failed" };
             if !ok {
-                let _ = permissions::audit(call, risk, "failed");
+                let _ = permissions::audit_for(call, risk, "failed", &turn.running().client, None);
             }
         }
         if !blocked {
@@ -339,6 +350,17 @@ pub(in crate::session) async fn dispatch(
         if let Some(card) = answer.card.filter(|_| ok) {
             event["card"] = card;
         }
+        if ok && risk != "read" {
+            // A phone offers these for download (phone::fetch).
+            let client = turn.running().client.key();
+            let made: Vec<_> = undo::made_since(&before, name)
+                .into_iter()
+                .map(|path| json!({"path":path,"for":client}))
+                .collect();
+            if !made.is_empty() {
+                event["made"] = made.into();
+            }
+        }
         turn.emit(event).await?;
         turn.progress.check()?;
         handed_back |= ends;
@@ -350,17 +372,28 @@ pub(in crate::session) async fn dispatch(
             .filter(|a| a["outcome"] == "done")
             .filter_map(|a| a["summary"].as_str())
             .collect::<Vec<_>>();
+        let (so, nothing_ran) = match &unasked {
+            Some(why) => (
+                format!("{why} So"),
+                format!("{why} The requested action did not run."),
+            ),
+            None => (
+                "I stopped when approval was withheld, so".to_owned(),
+                "I stopped when approval was withheld. The requested action did not run."
+                    .to_owned(),
+            ),
+        };
         let message = if !done.is_empty() {
             format!(
-                "I stopped when approval was withheld, so this step did not run: {step}. Already done in this request: {}.",
+                "{so} this step did not run: {step}. Already done in this request: {}.",
                 done.join("; ")
             )
         } else if !turn.succeeded.is_empty() {
             format!(
-                "I stopped when approval was withheld, so this step did not run: {step}. Earlier steps in this request were already done."
+                "{so} this step did not run: {step}. Earlier steps in this request were already done."
             )
         } else {
-            "I stopped when approval was withheld. The requested action did not run.".into()
+            nothing_ran
         };
         turn.chat
             .messages
@@ -401,7 +434,8 @@ pub(in crate::session) async fn serve(
     // The tools the reference lends (`tool_server_routes._lent_tools`): the
     // built-in tools that work without the daemon's settings, so not the
     // project folder, memory, routines, layouts, notes, calendar, contacts,
-    // to-dos, Home Assistant, pictures, photo or document search. Lent tools
+    // to-dos, Home Assistant, pictures, photo or document search, and not what only
+    // the phone app does, such as its location and camera. Lent tools
     // are not filtered for a model, so application reads are included.
     let reader = Model {
         own_server: true,
@@ -425,7 +459,8 @@ pub(in crate::session) async fn serve(
                 | "make_picture"
                 | "search_photos"
                 | "search_documents"
-        ) && !super::super::routines::NAMES.contains(&name)
+        ) && !phone::app_only(name)
+            && !super::super::routines::NAMES.contains(&name)
             && !super::super::pim::NAMES.contains(&name)
             && !super::super::tasks::NAMES.contains(&name)
             && !super::super::home::NAMES.contains(&name)

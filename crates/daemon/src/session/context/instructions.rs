@@ -16,10 +16,14 @@
 //!
 //! The wording is model-visible and must stay identical to the reference on
 //! Linux. Windows shares the rules (`RULES`) and has its own words for the place
-//! (`PLACE`) and for what differs (`HERE`, `HERE_WITH_COMMANDS`).
+//! (`PLACE`) and for what differs (`HERE`, `HERE_WITH_COMMANDS`). So does a Linux
+//! computer without a desktop (`always_on`): a model there is not told of a panel,
+//! a Plasma shell or a terminal that nobody could look at.
 //! `request_time` stamps user messages with the line the "How to work" list
 //! quotes, so the two change together. Nothing here blocks except the small
 //! reads of `user-dirs.dirs`, the hostname and `PATH` lookups.
+#[cfg(target_os = "linux")]
+use super::super::always_on;
 use super::super::{library, tools};
 use chrono::{DateTime, Local};
 use happy_bot_core::schema::{Config, FactInput, Model};
@@ -44,6 +48,11 @@ const PLACE: &str = "You are the assistant built into the user's KDE Plasma desk
 const PLACE: &str = "You are the assistant built into the user's Windows 11 desktop. The user types a request into a search bar above their taskbar and you carry it out or answer it.";
 #[cfg(target_os = "linux")]
 const HERE: &str = "- Use the interactive terminal for commands requiring a password. Never edit the running Plasma shell's configuration by hand. Keep the reply concise and include actionable paths or links.";
+/// `PLACE` and `HERE` on a computer that runs without a desktop.
+#[cfg(target_os = "linux")]
+const PLACE_WITHOUT_DESKTOP: &str = "You are the assistant on a computer that is always on and has no desktop: no screen, no windows, no sound and nobody sitting at it. The user sends a request from their phone or from a command line and you carry it out or answer it.";
+#[cfg(target_os = "linux")]
+const HERE_WITHOUT_DESKTOP: &str = "- Nothing can be shown, opened or played on this computer, and no command can ask for a password. When a request needs a screen or a desktop, say that this computer has none. Keep the reply concise and include actionable paths or links.";
 #[cfg(windows)]
 const HERE: &str = "- You have no tool that runs commands or programs with arguments, or that changes Windows settings. When a request needs one, say so and explain how the user can do it. Write paths the Windows way, as in C:\\Users. Keep the reply concise and include actionable paths or links.";
 /// `HERE` when `run_command` is offered.
@@ -83,7 +92,7 @@ fn group_description(group: &str) -> &str {
         }
         "shell" => "running shell commands and opening a terminal",
         "phone" => {
-            "using the user's phone through KDE Connect (ringing it, sending to it, text messages)"
+            "using the user's phone (ringing it, sending to it, its notifications, calls and text messages, alarms)"
         }
         "schedule" => {
             "setting reminders and timers, keeping notes and to-dos, saving or deleting routines, and the user's calendar, contacts and mail"
@@ -99,6 +108,15 @@ fn group_description(group: &str) -> &str {
     }
 }
 
+/// Where the assistant is and what differs there, with a desktop or without one.
+#[cfg(target_os = "linux")]
+fn place(without_desktop: bool) -> (&'static str, &'static str) {
+    if without_desktop {
+        (PLACE_WITHOUT_DESKTOP, HERE_WITHOUT_DESKTOP)
+    } else {
+        (PLACE, HERE)
+    }
+}
 fn offered<'a>(specs: &'a [Value], name: &str) -> Option<&'a Value> {
     specs.iter().find(|s| s["name"] == name)
 }
@@ -220,13 +238,13 @@ fn offline_library(c: &Config) -> Vec<String> {
 /// The reusable system message for one request (`_system_message`).
 pub(super) fn base(c: &Config, specs: &[Value], workspace: &str) -> String {
     #[cfg(target_os = "linux")]
-    let differs = HERE;
+    let (place, differs) = place(always_on::on());
     #[cfg(windows)]
-    let differs = match offered(specs, "run_command") {
-        Some(_) => HERE_WITH_COMMANDS,
-        None => HERE,
+    let (place, differs) = match offered(specs, "run_command") {
+        Some(_) => (PLACE, HERE_WITH_COMMANDS),
+        None => (PLACE, HERE),
     };
-    let mut lines = vec![format!("{PLACE}\n\n{RULES}\n{differs}"), whereabouts(c)];
+    let mut lines = vec![format!("{place}\n\n{RULES}\n{differs}"), whereabouts(c)];
     let here = also_here(specs);
     if !here.is_empty() {
         lines.push(here);
@@ -380,5 +398,18 @@ pub(in crate::session) fn python_json(value: &Value) -> String {
                 .join(", ")
         ),
         scalar => scalar.to_string(),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_computer_without_a_desktop_is_described_as_one() {
+        let (here, differs) = place(true);
+        assert!(here.contains("has no desktop") && !here.contains("Plasma"));
+        assert!(differs.starts_with("- ") && !differs.contains("terminal"));
+        assert_eq!(place(false), (PLACE, HERE));
     }
 }

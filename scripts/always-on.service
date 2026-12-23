@@ -1,0 +1,25 @@
+# Happy Bot on a computer without a desktop, as one user's own service.
+#
+# scripts/install.sh --always-on installs this file under the name of the desktop's
+# unit, so a computer has one of the two. It belongs to the user's own service manager
+# and starts with it. A user with lingering has that manager from the computer's start,
+# without logging in: an administrator runs "loginctl enable-linger USER" once.
+# Nothing here runs as root, and Phone access stays off until the user switches it on.
+# docs/INSTALL.md, "A small computer that is always on", has the steps.
+[Unit]
+Description=Happy Bot assistant, always on without a desktop
+X-HappyBotRust=yes
+X-HappyBotAlwaysOn=yes
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+# No login has put the user's own programs on the path of this manager.
+Environment=PATH=%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=%h/.local/bin/happy-bot-daemon --foreground --always-on
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=default.target

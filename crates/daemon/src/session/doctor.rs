@@ -3,8 +3,10 @@
 //! Each row names one thing Happy Bot needs, whether it works, what was found
 //! and how to fix it. Rows cover the chosen model, every enabled tool server,
 //! the two search tools, permission to type into other apps, helper programs,
-//! the panel widget (KDE only), the offline library, scheduled routines and the
-//! daemon itself. Models and tools are listed without sending a prompt, invoking
+//! the panel widget (KDE only), the offline library, scheduled routines, phone
+//! access while it is switched on and the daemon itself. A Happy Bot without a desktop
+//! (`always_on`) says so in a row of its own and leaves out what only a desktop has.
+//! Models and tools are listed without sending a prompt, invoking
 //! a tool, probing an unconfigured hosted endpoint or buying tokens. Nothing is
 //! repaired here, except that a local model service Happy Bot manages is started
 //! so that it can answer.
@@ -27,6 +29,16 @@ fn check(name: &str, ok: bool, detail: &str, fix: &str) -> Value {
 /// programs that its features call.
 #[cfg(target_os = "linux")]
 async fn integrations(rows: &mut Vec<Value>) -> Vec<&'static str> {
+    if super::always_on::on() {
+        rows.push(check(
+            "Desktop",
+            true,
+            "Happy Bot runs without a desktop here. What needs a screen says so, and paired phones are told what a desktop would show.",
+            "",
+        ));
+        // What the trash and reading text in pictures call.
+        return vec!["gio", "tesseract"];
+    }
     let allowed = store::bytes(
         &platform::settings_dir().join("keyboard-portal-token"),
         16384,
@@ -233,6 +245,12 @@ pub(super) async fn run(s: &Session) -> Result {
                 "Restart the Happy Bot user service, which sets up its routines again."
             },
         ));
+    }
+    if let Some((ok, detail, fix)) = s.phones.check() {
+        rows.push(check("Phone access", ok, &detail, &fix));
+    }
+    if let Some((ok, detail, fix)) = s.phones.check_relay() {
+        rows.push(check("Relay for phones", ok, &detail, &fix));
     }
     let mut status = s.state.clone();
     s.runtime_status(&mut status);

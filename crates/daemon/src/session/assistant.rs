@@ -2,7 +2,10 @@
 //! request in the reference order (message, models, project folder,
 //! attachments), stores the user's message and runs the turn; `assistant::chain`
 //! chooses and runs the models, `context` builds each request and
-//! `tools::dispatch` runs the calls. Each ask owns a bounded event queue.
+//! `tools::dispatch` runs the calls. Each ask owns a bounded event queue, and
+//! `turns::Registry` keeps every event as well. The desktop's turn ends when its
+//! reader hangs up. A phone's turn (`start`) goes on without one and is read from
+//! the registry.
 //! Cancelling stops provider I/O and pending approvals. A committed writer
 //! finishes before the turn closes. Interrupted calls of uncertain outcome
 //! remain distinct from those never started. A request opened from an
@@ -16,6 +19,7 @@ use super::{
     history::Chat,
     provider::{self, Usage},
     tools,
+    turns::{Client, Ending, Running},
 };
 use axum::{body::Body, http::Response};
 use happy_bot_core::schema::Model;
@@ -30,9 +34,16 @@ mod cues;
 const MAX_MESSAGE_CHARS: usize = 20000;
 /// A dry run adds instructions for this turn without modifying the user's text.
 const DRY_RUN_PREFIX: &str = "Dry run: do not change anything (only look-up tools are available). Look up what you need, then list exactly the steps you would take for this request, one per line:\n";
-type Events = mpsc::Sender<Value>;
+/// Where a turn's events go: into the registry, then to the turn's own reader.
+#[derive(Clone)]
+struct Events {
+    reader: mpsc::Sender<Value>,
+    running: Arc<Running>,
+}
 async fn send(tx: &Events, event: &Value) -> Result<()> {
-    tx.send(event.clone())
+    tx.running.record(event);
+    tx.reader
+        .send(event.clone())
         .await
         .map_err(|_| Fault::new("cancelled", "The client disconnected."))
 }
@@ -124,13 +135,21 @@ impl Turn {
         }
     }
     pub(super) fn external(session: Arc<Session>) -> Result<Self> {
-        let (tx, _) = mpsc::channel(1);
+        let (reader, _) = mpsc::channel(1);
+        let tx = Events {
+            reader,
+            running: Running::unlisted(),
+        };
         Ok(Self::new(
             session,
             Chat::new("Connected program")?,
             tx,
             String::new(),
         ))
+    }
+    /// The turn's entry in the registry: its id, who asked and who may see it.
+    pub(super) fn running(&self) -> &Arc<Running> {
+        &self.tx.running
     }
 
     pub async fn emit(&mut self, event: Value) -> Result<()> {
@@ -275,7 +294,9 @@ async fn serve(
     let files = if let Some(paths) = r.body.get("attachments") {
         attachments::load(&session, paths).await?
     } else {
-        Files::default()
+        // Only a phone's own turn can name uploads, and only its own. `phone::chat` has
+        // checked the files of this computer that it names.
+        super::phone::attached(&session, &tx.running.client, &r.body).await?
     };
     if !files.matches(&r.body["attachment_digests"]) {
         return Err(Fault::new(
@@ -306,14 +327,23 @@ async fn serve(
     let request = message.to_owned();
     let (mut chat, claim) =
         api::blocking(move || owner.archive.claim(&id, &request, ephemeral)).await?;
+    chat.with_files(files.previews.iter().map(|f| f["name"].clone()).collect());
     chat.temporary |= config.history_days <= 0;
+    if r.flag("temporary") {
+        chat.temporary = true;
+        chat.private_to = Some(tx.running.client.key().to_owned());
+    }
+    tx.running.begin(&chat.id, &chat.title, chat.temporary);
     if let Some(workspace) = workspace {
         chat.workspace = workspace;
     }
     chat.model = chosen.clone();
     let mut entry = json!({"role":"user","text":message,"sent":super::store::now()});
-    let note =
+    let mut note =
         super::app_facts::background_note(&r.body["about_window"], r.flag("full_context")).await;
+    if tx.running.client.phone().is_some() {
+        note.push_str(FROM_PHONE);
+    }
     if !note.is_empty() {
         entry["context"] = note.into();
     }
@@ -330,8 +360,9 @@ async fn serve(
     turn.buttons = r.flag("buttons");
     turn.dry = r.flag("dry_run");
     turn.walkthrough = r.flag("walkthrough");
+    let at_computer = tx.running.client == Client::Computer;
     turn.cues = cues::Cues::new(
-        !r.flag("ephemeral"),
+        !r.flag("ephemeral") && at_computer,
         r.flag("background"),
         config.agent.notify_after_seconds,
     );
@@ -347,7 +378,8 @@ async fn serve(
             biased;
             _ = stopping.wait_for(|stop| *stop) => None,
             _ = claim.cancel.notified() => None,
-            _ = tx.closed() => None,
+            _ = tx.running.stopping() => None,
+            _ = tx.reader.closed() => None,
             result = &mut run => Some(result),
         };
         if outcome.is_none() && progress.cancel_and_drain() {
@@ -363,6 +395,21 @@ async fn serve(
         terminal["message"] = "Happy Bot stopped before the reply was complete.".into();
         terminal["incomplete"] = true.into();
     }
+    if terminal["stop"] == "cancelled"
+        && let Some(by) = tx.running.stopped_by()
+    {
+        if let Some(name) = by.phone() {
+            terminal["stopped_by"] = name.into();
+        }
+        if by != tx.running.client {
+            terminal["message"] = by
+                .phone()
+                .map_or("Stopped at the computer.".to_owned(), |name| {
+                    format!("Stopped from {name}.")
+                })
+                .into();
+        }
+    }
     // Tools may have been interrupted between a complete model reply and the
     // last result. Make the archive a valid next request without replaying calls.
     close_pending(&mut turn.chat, turn.running_call.as_ref());
@@ -371,6 +418,16 @@ async fn serve(
         terminal["message"] = UNKNOWN_OUTCOME.into();
     }
     turn.chat.record(terminal.clone());
+    let reply = turn
+        .chat
+        .messages
+        .iter()
+        .rev()
+        .take_while(|m| m["role"] != "user")
+        .find(|m| m["role"] == "assistant")
+        .and_then(|m| m["text"].as_str())
+        .unwrap_or_default()
+        .to_owned();
     let ui = session.settings().value.ui.clone();
     turn.cues.after(&ui, &terminal);
     let id = turn.chat.id.clone();
@@ -383,6 +440,7 @@ async fn serve(
             .finish(turn.chat, owner.settings().value.history_days)
     })
     .await;
+    session.turns.conversations_changed();
     if !matches!(saved, Ok(Ok(()))) {
         let _ = send(
             &tx,
@@ -391,11 +449,14 @@ async fn serve(
         .await;
     }
     let _ = send(&tx, &terminal).await;
+    if !at_computer || r.flag("background") && r.flag("notify") {
+        super::phone::tell_result(&session, &tx.running, r.arg("message"), &reply, &terminal);
+    }
     drop(tx);
-    drop(turn.tx);
     // A launcher refresh may have scheduled a Plasma shell restart for after the request.
     tools::after_turn();
     if !ephemeral
+        && at_computer
         && !r.flag("notify")
         && terminal["stop"] == "answered"
         && config.agent.notify_after_seconds > 0
@@ -406,6 +467,8 @@ async fn serve(
     }
     Ok(())
 }
+/// Told to the model with each request from a phone.
+const FROM_PHONE: &str = "The user sent this from the Happy Bot app on their phone and may be away from this computer. They will not see windows you open or hear sound you play here, so put what they need in your reply.";
 const UNKNOWN_OUTCOME: &str =
     "The operation started but its outcome is unknown. Check before retrying.";
 fn close_pending(chat: &mut Chat, running: Option<&Value>) {
@@ -435,18 +498,24 @@ fn close_pending(chat: &mut Chat, running: Option<&Value>) {
         .collect::<Vec<_>>();
     chat.messages.extend(missing);
 }
-fn events(session: Arc<Session>, r: Input) -> mpsc::Receiver<Value> {
-    let (tx, rx) = mpsc::channel(64);
+fn events(session: Arc<Session>, r: Input, running: Arc<Running>) -> mpsc::Receiver<Value> {
+    let (reader, rx) = mpsc::channel(64);
+    let ending = Ending(running.clone());
+    let tx = Events { reader, running };
     let stopping = session.stopping.subscribe();
     let guard = crate::runtime::hold_update();
     if *stopping.borrow() || guard.is_err() {
-        let _ = tx.try_send(error(super::updating(), ""));
+        let event = error(super::updating(), "");
+        tx.running.record(&event);
+        let _ = tx.reader.try_send(event);
         return rx;
     }
     tokio::spawn(async move {
         let _guard = guard;
+        let _ending = ending;
         let ephemeral = r.flag("ephemeral");
         let background = r.flag("background");
+        let quiet = ephemeral || tx.running.client != Client::Computer;
         let ui = session.settings().value.ui.clone();
         let result = tokio::spawn(serve(session, r, tx.clone(), stopping))
             .await
@@ -457,7 +526,7 @@ fn events(session: Arc<Session>, r: Input) -> mpsc::Receiver<Value> {
             });
         if let Err(e) = result {
             let event = error(e, "");
-            cues::Cues::new(!ephemeral, background, 0).after(&ui, &event);
+            cues::Cues::new(!quiet, background, 0).after(&ui, &event);
             let _ = send(&tx, &event).await;
         }
     });
@@ -475,6 +544,7 @@ pub(super) async fn background(session: Arc<Session>, body: Value) -> Result<Str
             query: Default::default(),
             body,
         },
+        Running::unlisted(),
     );
     let mut text = String::new();
     while let Some(event) = events.recv().await {
@@ -509,8 +579,38 @@ pub(super) async fn background(session: Arc<Session>, body: Value) -> Result<Str
     Ok(text)
 }
 
+/// Starts a turn whose reader comes and goes. It runs to its end, or until
+/// `Running::stop`, however often the client reconnects.
+pub(super) fn start(
+    session: Arc<Session>,
+    body: Value,
+    client: Client,
+    request: &str,
+    id: String,
+) -> Arc<Running> {
+    let running = session.turns.open(id, client, request, true);
+    if body["ask_first"] == true {
+        running.ask_first();
+    }
+    let mut rx = events(
+        session,
+        Input {
+            method: axum::http::Method::POST,
+            path: "/ask".into(),
+            query: Default::default(),
+            body,
+        },
+        running.clone(),
+    );
+    tokio::spawn(async move { while rx.recv().await.is_some() {} });
+    running
+}
+
 pub(super) fn ask(session: Arc<Session>, r: Input) -> Response<Body> {
-    let rx = events(session, r);
+    let listed = !r.flag("ephemeral") && !r.flag("background");
+    let id = super::store::random_id().unwrap_or_default();
+    let running = session.turns.open(id, Client::Computer, "", listed);
+    let rx = events(session, r, running);
     let body = Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move {
         rx.recv()
             .await

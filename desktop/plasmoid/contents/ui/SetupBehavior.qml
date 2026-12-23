@@ -68,7 +68,7 @@ ColumnLayout {
         { name: "shell", label: section.terminalOffered ? Messages.i18n("Run commands and open a terminal")
             : section.commandsOffered ? Messages.i18n("Run commands")
             : Messages.i18n("See and stop running programs, check the network and open files in the editor") },
-        { name: "phone", label: Messages.i18n("Ring your phone, send files and text through KDE Connect") },
+        { name: "phone", label: Messages.i18n("Use your phone: ring it, send to it, and what its app or KDE Connect allows") },
         { name: "schedule", label: Messages.i18n("Manage reminders, notes, to-dos, routines, and your calendar, contacts and mail") },
         { name: "notifications", label: Messages.i18n("Read your notifications, open them and press their buttons") },
         { name: "browser", label: Messages.i18n("Use your web browser's tabs, read its page and fill in forms after you approve") },

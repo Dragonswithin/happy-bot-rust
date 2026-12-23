@@ -4,7 +4,8 @@
 //!
 //! The Conversations routes also list, pin, delete, clear and expire the
 //! start screen's picture sessions (`pictures::sessions`, `kind` "pictures"),
-//! as the reference `conversation_routes.py` does.
+//! as the reference `conversation_routes.py` does. `handover` saves a chat
+//! that a paired phone held by itself.
 use super::{
     Session, accounting,
     api::{self, Fault, Input, Result},
@@ -12,6 +13,8 @@ use super::{
     platform, store,
 };
 mod backup;
+#[cfg(target_os = "linux")]
+pub(super) mod handover;
 pub(super) use backup::{export, import};
 use happy_bot_platform::disk::{self, Stamp};
 use serde::{Deserialize, Serialize};
@@ -21,9 +24,12 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
-    time::Instant,
+    time::{Duration, Instant},
 };
 use tokio::sync::Notify;
+
+/// How long a search through what was said may read saved chats.
+const SAID_LIMIT: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Chat {
@@ -46,6 +52,9 @@ pub(super) struct Chat {
     // memory even if the user later enables history for new conversations.
     #[serde(skip)]
     pub temporary: bool,
+    // The one client that sees this temporary chat in lists (`Client::key`).
+    #[serde(skip)]
+    pub private_to: Option<String>,
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
 }
@@ -112,6 +121,7 @@ impl Chat {
             events: vec![],
             context_usage: Value::Null,
             temporary: false,
+            private_to: None,
             other: Default::default(),
         })
     }
@@ -170,6 +180,14 @@ impl Chat {
             &serde_json::to_value(self).map_err(|_| store::storage())?,
         )
     }
+    /// Names the files that came with the question that was just recorded.
+    pub fn with_files(&mut self, names: Vec<Value>) {
+        if let Some(question) = self.events.last_mut().filter(|e| e["type"] == "user")
+            && !names.is_empty()
+        {
+            question["files"] = names.into();
+        }
+    }
     pub fn record(&mut self, mut event: Value) {
         match event["type"].as_str().unwrap_or_default() {
             "context_usage" => {
@@ -202,10 +220,10 @@ impl Chat {
         self.events.push(event);
     }
     fn summary(&self) -> Value {
-        json!({"id":self.id,"title":self.title,"created":self.created,"updated":self.updated,"pinned":self.pinned,"requests":self.events.iter().filter(|e|e["type"]=="user").count()})
+        json!({"id":self.id,"title":self.title,"temporary":self.temporary,"created":self.created,"updated":self.updated,"pinned":self.pinned,"requests":self.events.iter().filter(|e|e["type"]=="user").count()})
     }
     fn view(&self) -> Value {
-        json!({"ok":true,"id":self.id,"title":self.title,"created":self.created,"model":self.model,"events":self.events,"context_usage":self.context_usage})
+        json!({"ok":true,"id":self.id,"title":self.title,"created":self.created,"model":self.model,"pinned":self.pinned,"temporary":self.temporary,"events":self.events,"context_usage":self.context_usage})
     }
     fn markdown(&self, level: usize) -> String {
         fn turns<'a>(
@@ -315,6 +333,15 @@ impl Drop for Claim {
     }
 }
 impl Index {
+    fn free(&self, id: &str) -> Result<()> {
+        if self.active.contains_key(id) || self.active.len() >= 12 {
+            return Err(Fault::new(
+                "busy",
+                "A request is still running. Stop it or wait for it to finish.",
+            ));
+        }
+        Ok(())
+    }
     fn get(&self, id: &str) -> Result<Chat> {
         if let Some(chat) = self.memory.get(id) {
             return Ok(chat.clone());
@@ -368,11 +395,10 @@ impl Index {
         self.summaries.retain(|k, _| ids.contains(k));
         let mut items: Vec<_> = ids
             .iter()
-            .filter_map(|id| {
-                self.memory
-                    .get(id)
-                    .map(Chat::summary)
-                    .or_else(|| self.stored_summary(id))
+            .filter_map(|id| match self.memory.get(id) {
+                Some(chat) if chat.private_to.is_some() => None,
+                Some(chat) => Some(chat.summary()),
+                None => self.stored_summary(id),
             })
             .collect();
         items.sort_by(|a, b| {
@@ -508,14 +534,13 @@ impl Archive {
     pub fn get(&self, id: &str) -> Result<Chat> {
         self.lock()?.get(id)
     }
+    /// Refuses a request that would have to wait for one that runs.
+    pub fn free(&self, id: &str) -> Result<()> {
+        self.lock()?.free(id)
+    }
     pub fn claim(&self, id: &str, text: &str, ephemeral: bool) -> Result<(Chat, Claim)> {
         let mut index = self.lock()?;
-        if index.active.contains_key(id) || index.active.len() >= 12 {
-            return Err(Fault::new(
-                "busy",
-                "A request is still running. Stop it or wait for it to finish.",
-            ));
-        }
+        index.free(id)?;
         let mut chat = if !id.is_empty() && !ephemeral {
             match index.get(id) {
                 Ok(c) => c,
@@ -606,12 +631,14 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
     let id = r.arg("id");
     let clear = |index: &mut Index| -> Result {
         let mut deleted = index.delete(None)?;
+        s.turns.forget(None);
+        s.phones.withdraw("conversation_id", None);
         let pictures = sessions::delete_all()? as u64;
         deleted["deleted"] = (deleted["deleted"].as_u64().unwrap_or(0) + pictures).into();
         s.monitor.icon.conversation_clear()?;
         Ok(deleted)
     };
-    match r.path.as_str() {
+    let result = match r.path.as_str() {
         "/conversations" => {
             let mut found = index.summaries()?;
             if r.arg("kind") != "chat" {
@@ -634,6 +661,7 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
         "/cancel" => {
             let active = index.active.get(r.arg("conversation_id"));
             if let Some(turn) = active {
+                s.turns.stopped_here(r.arg("conversation_id"));
                 turn.cancel.notify_one();
             }
             Ok(json!({"ok":true,"cancelled":active.is_some()}))
@@ -660,7 +688,11 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
         "/conversations/delete" if r.flag("all") => clear(&mut index),
         "/conversations/delete" => match index.delete(Some(id)) {
             Err(_) if sessions::delete(id)? => Ok(json!({"ok":true,"deleted":1})),
-            result => result,
+            result => {
+                s.turns.forget(Some(id));
+                s.phones.withdraw("conversation_id", Some(id));
+                result
+            }
         },
         "/history/clear" if r.body.as_object().is_some_and(|m| m.len() == 1) => match r.arg("kind")
         {
@@ -682,7 +714,81 @@ pub(super) fn route(s: &Session, r: &Input) -> Result {
             Ok(api::ok())
         }
         _ => Err(Fault::invalid("Choose a conversation action.")),
+    };
+    if result.is_ok()
+        && matches!(
+            r.path.as_str(),
+            "/conversations/pin" | "/conversations/delete" | "/history/clear"
+        )
+    {
+        s.turns.conversations_changed();
     }
+    result
+}
+/// Saved conversations in which every word of `text` was said in one message, newest
+/// first, each with the place where it was. Stops looking after a few seconds.
+pub(super) fn said(s: &Session, text: &str, limit: usize) -> Result {
+    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() || s.settings().value.history_days <= 0 {
+        return Ok(json!({"ok":true,"query":text,"available":!words.is_empty(),"hits":[]}));
+    }
+    let mut chats = s.archive.suggestions()?;
+    chats.sort_by(|a, b| {
+        b["updated"]
+            .as_f64()
+            .partial_cmp(&a["updated"].as_f64())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let started = Instant::now();
+    let (mut hits, mut cut) = (vec![], false);
+    for mut chat in chats {
+        if hits.len() == limit || started.elapsed() > SAID_LIMIT {
+            cut = true;
+            break;
+        }
+        // Read without the lock, so that a search never holds up an answer.
+        let Ok(found) = s.archive.get(chat["id"].as_str().unwrap_or_default()) else {
+            continue;
+        };
+        let place = found.events.iter().find_map(|event| {
+            let who = match event["type"].as_str()? {
+                "user" => "user",
+                "text_delta" => "assistant",
+                _ => return None,
+            };
+            Some((who, excerpt(event["text"].as_str()?, &words)?))
+        });
+        if let Some((who, snippet)) = place {
+            chat["who"] = who.into();
+            chat["snippet"] = snippet.into();
+            hits.push(chat);
+        }
+    }
+    Ok(json!({"ok":true,"query":text,"available":true,"hits":hits,"cut":cut}))
+}
+/// The words around the first match, when `text` has all of them.
+fn excerpt(text: &str, words: &[String]) -> Option<String> {
+    let lower = text.to_lowercase();
+    if !words.iter().all(|word| lower.contains(word)) {
+        return None;
+    }
+    // Lowering can change lengths, so count characters up to the match instead of bytes.
+    let at = lower[..lower.find(&words[0])?].chars().count();
+    let all: Vec<char> = text.chars().collect();
+    let from = at.saturating_sub(60).min(all.len());
+    let to = (at + 120).min(all.len());
+    let part: String = all[from..to].iter().collect();
+    let part = part.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (before, after) = (
+        if from > 0 { "…" } else { "" },
+        if to < all.len() { "…" } else { "" },
+    );
+    Some(format!("{before}{part}{after}"))
+}
+/// The Markdown of one conversation and a file name for it.
+pub(super) fn markdown(s: &Session, id: &str) -> Result {
+    let chat = s.archive.get(id)?;
+    Ok(json!({"ok":true,"title":chat.title,"markdown":chat.markdown(1)}))
 }
 #[cfg(test)]
 mod tests {

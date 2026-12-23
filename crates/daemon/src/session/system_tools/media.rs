@@ -116,6 +116,35 @@ fn describe(name: &str, state: &Value) -> String {
     }
     parts.join(" ")
 }
+/// Every player as values, for a remote: what it plays, where it is and what it can do.
+/// Times are in seconds. `cover` is the address that the player gave.
+pub(in crate::session) async fn players_now() -> Result<Vec<Value>> {
+    let mut all = vec![];
+    for name in players().await? {
+        let Ok(now) = state(&name).await else {
+            continue;
+        };
+        let meta = &now["Metadata"];
+        let seconds = |v: &Value| v.as_f64().filter(|v| *v >= 0.).map(|v| v / 1e6);
+        let artist = match &meta["xesam:artist"] {
+            Value::Array(names) => names
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", "),
+            other => other.as_str().unwrap_or_default().to_owned(),
+        };
+        let can = |key: &str| now[key] != false;
+        all.push(json!({"player":short(&name),"state":now["PlaybackStatus"],
+            "title":meta["xesam:title"].as_str(),"artist":artist,"album":meta["xesam:album"].as_str(),
+            "position":seconds(&now["Position"]),"length":seconds(&meta["mpris:length"]).filter(|s| *s > 0.),
+            "cover":meta["mpris:artUrl"].as_str(),"can_seek":can("CanSeek"),
+            "can_next":can("CanGoNext"),"can_previous":can("CanGoPrevious")}));
+    }
+    // What plays comes first.
+    all.sort_by_key(|p| p["state"] != "Playing");
+    Ok(all)
+}
 async fn now_playing() -> Result<String> {
     let names = players().await?;
     if names.is_empty() {
@@ -454,7 +483,7 @@ pub(super) async fn download(turn: &mut Turn, args: &Value) -> Result<String> {
     ))
 }
 
-pub(super) async fn run(name: &str, args: &Value) -> Result<String> {
+pub(in crate::session) async fn run(name: &str, args: &Value) -> Result<String> {
     match name {
         "now_playing" => now_playing().await,
         "seek_media" => seek(args).await,

@@ -44,6 +44,7 @@ const MCP_SERVER: &str = "home-assistant";
 const MCP_DESCRIPTION: &str = "Home Assistant's own tools (each use asks first)";
 const MANY: usize = 10;
 const MAX_LISTED: usize = 80;
+const MAX_TILES: usize = 500;
 const LISTED: [&str; 11] = [
     "light",
     "switch",
@@ -374,22 +375,47 @@ pub(super) async fn danger(c: &Config, name: &str, a: &Value) -> bool {
         Err(_) => false,
     }
 }
+fn worth_listing(e: &Entity) -> bool {
+    LISTED.contains(&e.domain())
+        && (e.domain() != "sensor"
+            || matches!(
+                e.attributes.get("device_class").and_then(Value::as_str),
+                Some("temperature" | "humidity")
+            ))
+}
+/// The devices worth a tile, as values: name, room, state and what each can do.
+pub(super) async fn tiles(c: &Config) -> Result<Vec<Value>> {
+    let mut all: Vec<Entity> = client(c)
+        .entities()
+        .await?
+        .into_iter()
+        .filter(worth_listing)
+        .collect();
+    all.sort_by_key(|e| (e.area.is_empty(), e.area.clone(), e.name.to_lowercase()));
+    Ok(all
+        .iter()
+        .take(MAX_TILES)
+        .map(|e| {
+            let of = |key: &str| e.attributes.get(key).cloned().unwrap_or_default();
+            let brightness = of("brightness").as_f64().map(|b| (b / 2.55).round());
+            json!({"id":e.id,"name":e.name,"room":e.area,"kind":e.domain(),"state":e.state,
+                "unit":of("unit_of_measurement"),"class":of("device_class"),"brightness":brightness,
+                "temperature":of("temperature"),"now":of("current_temperature"),
+                "min":of("min_temp"),"max":of("max_temp"),"danger":client::is_security(e)})
+        })
+        .collect())
+}
+/// What Home Assistant calls the device with this id.
+pub(super) async fn name(c: &Config, id: &str) -> Result<String> {
+    Ok(named(c, id).await?.swap_remove(0).name)
+}
 pub(super) async fn run(c: &Config, name: &str, a: &Value) -> Result<String> {
     match name {
         "home_devices" => {
             let words = a["words"].as_str().unwrap_or_default().trim();
             let all = client(c).entities().await?;
             let entities: Vec<Entity> = if words.is_empty() {
-                all.into_iter()
-                    .filter(|e| {
-                        LISTED.contains(&e.domain())
-                            && (e.domain() != "sensor"
-                                || matches!(
-                                    e.attributes.get("device_class").and_then(Value::as_str),
-                                    Some("temperature" | "humidity")
-                                ))
-                    })
-                    .collect()
+                all.into_iter().filter(worth_listing).collect()
             } else {
                 client::find(&all, words)
             };

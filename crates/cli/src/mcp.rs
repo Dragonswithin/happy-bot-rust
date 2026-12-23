@@ -271,6 +271,20 @@ pub fn configure(client: &Client, group: &str, args: &[String]) -> Result<Value>
             }
             return client.request("POST", "/tools/import", &body);
         }
+        // The setup wizard's two steps, for a computer without a desktop: what can
+        // search here, and choosing one of them. The daemon tries it before it saves.
+        ("role", "choices", [job]) if matches!(job.as_str(), "file_search" | "web_search") => {
+            return client.request("POST", "/search/choices", &json!({"role":job}));
+        }
+        ("role", "use", [job, choice]) if matches!(job.as_str(), "file_search" | "web_search") => {
+            let chosen = json!({"role":job,"choice":choice});
+            let mut reply = client.request("POST", "/search/use", &chosen)?;
+            // The whole settings come back. A terminal wants the outcome.
+            if let Some(fields) = reply.as_object_mut() {
+                fields.remove("settings");
+            }
+            return Ok(reply);
+        }
         _ => {}
     }
     let mut config = get("/settings")?["settings"].take();
@@ -352,7 +366,11 @@ pub fn configure(client: &Client, group: &str, args: &[String]) -> Result<Value>
             config["roles"][job] =
                 json!({"server":server,"tool":tool,"query_argument":arg,"arguments":fixed});
         }
-        _ => return Err("Use tools list|discover|import|set|remove or role set|clear.".into()),
+        _ => {
+            return Err(
+                "Use tools list|discover|import|set|remove or role choices|use|set|clear.".into(),
+            );
+        }
     }
     client.request("PUT", "/settings", &json!({"settings":config}))
 }

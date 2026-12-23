@@ -13,6 +13,7 @@ mod change;
 #[path = "linux/state.rs"]
 mod state;
 pub(super) use change::apply;
+pub(in crate::session) use state::locked;
 pub(super) use state::{item, schemes};
 
 pub(in crate::session) const NAMES: &[&str] = &[

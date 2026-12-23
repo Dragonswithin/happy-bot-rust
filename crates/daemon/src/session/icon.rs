@@ -14,6 +14,15 @@ use serde_json::{Value, json};
 use std::{sync::Mutex, time::Duration};
 use tokio::sync::watch;
 
+/// The states of the computer that the mascot shows.
+pub(super) const MOODS: [&str; 6] = [
+    "hot",
+    "busy",
+    "low_memory",
+    "downloading",
+    "uploading",
+    "recording",
+];
 const KINDS: [&str; 4] = ["battery", "disk", "restart", "updates"];
 pub(super) fn enabled(ui: &Ui) -> [bool; 4] {
     [
@@ -83,6 +92,10 @@ impl Activity {
             true
         });
     }
+    /// The current cues, without waiting for a change.
+    pub fn now(&self) -> Value {
+        self.state.borrow().clone()
+    }
     async fn wait(&self, seen: &str) -> Result {
         let mut rx = self.state.subscribe();
         if rx.borrow_and_update()["revision"] == seen {
@@ -107,22 +120,30 @@ impl Activity {
         }
         Ok(api::ok())
     }
-    /// Show the nudges whose condition holds. `None` means it is not known.
-    pub fn nudges(&self, ui: &Ui, conditions: [Option<bool>; 4]) {
+    /// Show the nudges whose condition holds. `None` means it is not known. Returns
+    /// the ones that were not shown before.
+    pub fn nudges(&self, ui: &Ui, conditions: [Option<bool>; 4]) -> Vec<&'static str> {
         let available = enabled(ui);
         let Ok(mut hidden) = self.dismissed.lock() else {
-            return;
+            return vec![];
         };
+        let before = self.state.borrow()["nudges"].clone();
         let mut items = Vec::new();
         for (i, kind) in KINDS.iter().enumerate() {
             if conditions[i] == Some(false) {
                 hidden[i] = false
             }
             if conditions[i] == Some(true) && available[i] && !hidden[i] {
-                items.push(kind)
+                items.push(*kind)
             }
         }
-        self.publish(json!({"nudges":items}))
+        self.publish(json!({"nudges":items}));
+        items.retain(|kind| {
+            !before
+                .as_array()
+                .is_some_and(|l| l.iter().any(|k| k == kind))
+        });
+        items
     }
 }
 pub(super) async fn route(s: &Session, r: &Input) -> Result {

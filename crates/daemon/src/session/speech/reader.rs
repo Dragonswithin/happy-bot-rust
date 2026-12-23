@@ -5,7 +5,8 @@
 //! with Piper (`piper --model M [--speaker N] --output_file reply.wav`, then
 //! the audio player) or Speech Dispatcher (`dispatcher::speak`), according to
 //! `voice.speech_engine`. `start_sample` downloads a catalog voice's official
-//! sample (at most `piper::MAX_SAMPLE_BYTES`) and plays it. Each job gets a
+//! sample (at most `piper::MAX_SAMPLE_BYTES`) and plays it. `piper_sound` only makes
+//! the sound of a text, for a phone that plays it (`remote`). Each job gets a
 //! random id; `status` reports `{"playing"}` plus `error` once it ended, only
 //! for the current id, and `stop` ends only the current (or the given) job.
 //!
@@ -112,7 +113,8 @@ fn speaker_option(model: &Path, speaker: i64) -> Vec<String> {
         vec![]
     }
 }
-fn piper_speak(text: &str, voice: &Voice, stop: &AtomicBool) -> Result<()> {
+/// The chosen Piper voice, when its files are there.
+pub(super) fn piper_voice(voice: &Voice) -> Result<PathBuf> {
     let model = PathBuf::from(&voice.piper_model);
     let model = match model.strip_prefix("~") {
         Ok(rest) => platform::home().join(rest),
@@ -122,19 +124,28 @@ fn piper_speak(text: &str, voice: &Voice, stop: &AtomicBool) -> Result<()> {
         || !model.is_file()
         || !PathBuf::from(format!("{}.json", model.display())).is_file()
     {
-        return Err(Fault::invalid(
+        return Err(Fault::new(
+            "not_set_up",
             "No Piper voice is chosen yet. Choose Set up a voice for me.",
         ));
     }
-    let engine = packages::executable(piper::PACKAGE, "piper", false, true)?;
-    let (Some(engine), Some(player)) = (engine, piper::audio_player()) else {
-        return Err(Fault::failed(
+    Ok(model)
+}
+/// The installed Piper program.
+pub(super) fn piper_engine() -> Result<PathBuf> {
+    packages::executable(piper::PACKAGE, "piper", false, true)?.ok_or_else(|| {
+        Fault::new(
+            "not_set_up",
             "Piper is not set up. Choose Set up a voice for me.",
-        ));
-    };
-    let directory = private_folder()?;
-    let audio = directory.path().join("reply.wav");
-    let source = directory.path().join("reply.txt");
+        )
+    })
+}
+/// Writes `text` as sound to `reply.wav` in `directory`.
+fn synthesize(text: &str, voice: &Voice, directory: &Path, stop: &AtomicBool) -> Result<PathBuf> {
+    let model = piper_voice(voice)?;
+    let engine = piper_engine()?;
+    let audio = directory.join("reply.wav");
+    let source = directory.join("reply.txt");
     fs::write(&source, text).map_err(|_| store::storage())?;
     let input = fs::File::open(&source).map_err(|_| store::storage())?;
     let mut args: Vec<String> = vec!["--model".into(), model.to_string_lossy().into_owned()];
@@ -142,10 +153,24 @@ fn piper_speak(text: &str, voice: &Voice, stop: &AtomicBool) -> Result<()> {
     args.extend(["--output_file".into(), audio.to_string_lossy().into_owned()]);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     command(&engine, &args, stop, Some(input))?;
+    Ok(audio)
+}
+fn piper_speak(text: &str, voice: &Voice, stop: &AtomicBool) -> Result<()> {
+    piper_voice(voice)?;
+    let player = piper::audio_player()
+        .ok_or_else(|| Fault::failed("Piper is not set up. Choose Set up a voice for me."))?;
+    let directory = private_folder()?;
+    let audio = synthesize(text, voice, directory.path(), stop)?;
     if !stop.load(Ordering::SeqCst) {
         command(&player, &[&audio.to_string_lossy()], stop, None)?;
     }
     Ok(())
+}
+/// `text` as the bytes of a WAV file, for a phone.
+pub(super) fn piper_sound(text: &str, voice: &Voice, stop: &AtomicBool) -> Result<Vec<u8>> {
+    let directory = private_folder()?;
+    let audio = synthesize(text, voice, directory.path(), stop)?;
+    fs::read(audio).map_err(|_| Fault::failed("The voice did not produce any sound."))
 }
 fn play_sample(url: &str, stop: &AtomicBool) -> Result<()> {
     let player = piper::audio_player().ok_or_else(|| {

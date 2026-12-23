@@ -1,6 +1,7 @@
 //! Each row is optional. One absent device must not hide another.
 use super::{Fault, Result, bus, json, read_command};
 use crate::session::bus::unavailable;
+use std::time::Duration;
 use zbus::Proxy;
 
 pub(super) const SINK: &str = "@DEFAULT_AUDIO_SINK@";
@@ -45,6 +46,21 @@ pub(super) async fn brightness() -> Result<(Option<Proxy<'static>>, i32, i32)> {
         .parse()
         .map_err(|_| missing())?;
     Ok((None, now, max))
+}
+/// Whether the desktop's lock screen is up. None when no desktop can say.
+pub(in crate::session) async fn locked() -> Option<bool> {
+    let service = "org.freedesktop.ScreenSaver";
+    let ask = async {
+        bus::running(service, "/ScreenSaver", service)
+            .await
+            .ok()?
+            .call::<_, _, bool>("GetActive", &())
+            .await
+            .ok()
+    };
+    tokio::time::timeout(Duration::from_secs(2), ask)
+        .await
+        .ok()?
 }
 fn missing() -> Fault {
     Fault::new("unavailable", "This device or setting is unavailable.")

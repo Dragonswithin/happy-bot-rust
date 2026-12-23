@@ -138,6 +138,11 @@ fn line(e: &Value, now: f64) -> String {
         }
     )
 }
+/// When the time that `recent_notifications` covers begins.
+pub(super) fn since(a: &Value) -> f64 {
+    let now = notices::now();
+    period(&a["hours"], now).map_or(now, |p| p.0)
+}
 fn recent(a: &Value) -> Result<String> {
     let now = notices::now();
     let (since, head) = period(&a["hours"], now)?;

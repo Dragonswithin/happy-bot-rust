@@ -56,6 +56,10 @@ pub(super) fn offered(c: &Config, name: &str) -> bool {
 pub(super) fn danger(name: &str, a: &Value) -> bool {
     mailtools::danger(name, a)
 }
+/// The unread messages: sender, subject, date and reference, the newest first.
+pub(super) async fn unread(c: &Config) -> Result<Vec<Value>> {
+    mail::messages(&c.pim.mail, "", true, 25).await
+}
 pub(super) async fn mail_tool(c: &Config, name: &str, a: &Value) -> Result<String> {
     mailtools::run(c, name, a).await
 }

@@ -69,6 +69,71 @@ pub(super) mod app_actions {
         later()
     }
 }
+/// Paired phones. Nothing listens for them on Windows.
+pub(super) mod phone {
+    use super::{
+        super::{
+            Session,
+            attachments::Files,
+            turns::{Client, Running},
+        },
+        *,
+    };
+    use std::sync::Arc;
+    #[derive(Default)]
+    pub(in crate::session) struct Hub;
+    impl Hub {
+        pub fn check(&self) -> Option<(bool, String, String)> {
+            None
+        }
+        pub fn check_relay(&self) -> Option<(bool, String, String)> {
+            None
+        }
+        pub fn may(&self, _: &str, _: &str) -> bool {
+            false
+        }
+        pub fn withdraw(&self, _: &str, _: Option<&str>) {}
+    }
+    pub(in crate::session) fn ask_here(
+        _: &Arc<Session>,
+        _: &Value,
+        _: &Client,
+        _: bool,
+    ) -> Option<()> {
+        None
+    }
+    /// Only a paired phone sends files along with a question.
+    pub(in crate::session) async fn attached(_: &Session, _: &Client, _: &Value) -> Result<Files> {
+        Ok(Files::default())
+    }
+    /// Only a paired phone writes such an entry.
+    pub(in crate::session) async fn undo_saves(_: &Value) -> Result<String> {
+        later()
+    }
+    pub(in crate::session) fn tell_approval(_: &Session, _: &Value, _: &Running) {}
+    pub(in crate::session) fn tell_reminder(_: &Session, _: &str, _: &str, _: &str) {}
+    pub(in crate::session) fn tell_result(_: &Session, _: &Running, _: &str, _: &str, _: &Value) {}
+    /// What a phone lends to the assistant.
+    pub(in crate::session) mod provider {
+        use super::*;
+        pub(in crate::session) fn stands_in(_: &str) -> bool {
+            false
+        }
+        pub(in crate::session) async fn stand_in(
+            _: &Session,
+            _: &str,
+            _: &Value,
+        ) -> Option<Result<Value>> {
+            None
+        }
+    }
+    pub(in crate::session) mod desk {
+        use super::*;
+        pub(in crate::session) async fn route(_: &Session, _: &Input) -> Result {
+            later()
+        }
+    }
+}
 /// Bookmarks and visited pages of the browsers.
 pub(super) mod browsers {
     use super::{super::Session, *};

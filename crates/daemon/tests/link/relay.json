@@ -1,0 +1,14 @@
+{
+  "code": "https://relay.example.org:8443/bot/#v=1&k=_UAYiv__onV6SWoy7bGY83I4yYrjUCURqxVYQeABq3c&p=FW5EhyxqTUF9KJF4j2izh7GzzoUGjQ_Qm5B8RNjNi6o",
+  "key": "_UAYiv__onV6SWoy7bGY83I4yYrjUCURqxVYQeABq3c",
+  "phone_pin": "8lP1SZ0y5WuE6Co4vlKr45aWB2vK0nkDfCSarGKSwuI",
+  "hash": "raYRLwFUgIxa1sTTq2k5XUa75ClGpouuHOWCeYJnBTU",
+  "status": {
+    "address": "",
+    "relay": {
+      "address": "https://relay.example.org:8443/bot",
+      "pin": "FW5EhyxqTUF9KJF4j2izh7GzzoUGjQ_Qm5B8RNjNi6o",
+      "ticket": "c6XYXjjXn6kyNATsto2vmmjoTge2vClz8QwpSgfgZZs"
+    }
+  }
+}

@@ -26,13 +26,13 @@
 mod appearance;
 mod audio;
 mod bluetooth;
-mod clipboard;
+pub(super) mod clipboard;
 mod dbus;
 mod displays;
 mod drives;
 mod input;
 pub(super) mod kde;
-mod media;
+pub(super) mod media;
 mod network;
 mod printers;
 mod schemas;

@@ -65,7 +65,7 @@ pub(super) fn ledger_name(p: &Pictures) -> String {
     };
     format!("pictures:{}:{model}", p.service)
 }
-pub(super) fn month_cost(p: &Pictures) -> Option<f64> {
+pub(in crate::session) fn month_cost(p: &Pictures) -> Option<f64> {
     platform::monthly_costs().cost(&ledger_name(p))
 }
 /// Why the family-safe word check refuses `prompt`, or "" when it may be drawn.
@@ -301,11 +301,11 @@ fn set(value: Value) {
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = value;
 }
 /// The start screen's picture job as last published.
-pub(super) fn status() -> Value {
+pub(in crate::session) fn status() -> Value {
     JOB.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 /// Start the start screen's picture in the background.
-pub(super) fn start(
+pub(in crate::session) fn start(
     s: Arc<Session>,
     prompt: String,
     size: String,

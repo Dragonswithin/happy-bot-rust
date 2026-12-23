@@ -166,7 +166,7 @@ impl Programs {
         Ok(json!({"ok":true,"sort":sort,"programs":&self.rows[..self.rows.len().min(25)]}))
     }
 }
-pub(super) fn stop(r: &Input) -> Result {
+pub(super) fn stop(r: &Input, client: &crate::session::turns::Client) -> Result {
     let pid = r.body["pid"]
         .as_i64()
         .and_then(|n| i32::try_from(n).ok())
@@ -196,10 +196,12 @@ pub(super) fn stop(r: &Input) -> Result {
             "That program keeps the desktop or Happy Bot running.",
         ));
     }
-    permissions::audit(
-        &json!({"name":"stop_program","arguments":{"pid":program.pid}}),
+    permissions::audit_for(
+        &json!({"name":"stop_program","arguments":{"name":program.name,"pid":program.pid}}),
         "change",
         "chosen in System info",
+        client,
+        None,
     )?;
     pidfd_send_signal(fd, Signal::TERM).map_err(|_| gone())?;
     Ok(json!({"ok":true,"message":format!("Asked {} to quit.",program.name)}))

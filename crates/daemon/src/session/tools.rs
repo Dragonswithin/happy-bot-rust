@@ -7,6 +7,7 @@
 //! This module owns the catalog, the per-request registry and argument
 //! validation; `operations` routes a call to its owner and `approval` runs
 //! calls through the permission gate for chat turns and lent tools.
+//! A Happy Bot without a desktop offers no tool that needs one (`desktop_only`).
 #[cfg(windows)]
 mod absent;
 mod all_windows;
@@ -27,6 +28,7 @@ mod desktop;
 #[cfg(windows)]
 #[path = "tools/desktop/windows.rs"]
 mod desktop;
+mod desktop_only;
 mod developer;
 #[cfg(any(windows, test))]
 mod differences;
@@ -128,9 +130,14 @@ use super::{
 };
 #[cfg(windows)]
 use absent::*;
+#[cfg(target_os = "linux")]
+pub(super) use approval::summary;
 pub(super) use approval::{Repeats, dispatch, serve};
+#[cfg(target_os = "linux")]
+pub(super) use apps::expand;
 pub(super) use connected::{Connected, alias as bridged_name};
 pub(super) use desktop::undo as undo_desktop;
+pub(super) use desktop_only::needs_desktop;
 pub(super) use gui::window_controls;
 use happy_bot_core::{
     schema::{Config, Model},
@@ -174,8 +181,12 @@ pub(super) fn registry(
     candidates: &[String],
 ) -> Vec<Value> {
     let mut items = vec![];
+    let no_desktop = super::always_on::on();
     for (name, info) in CATALOG.as_object().unwrap() {
         if !enabled(c, name) || dry && info["risk"] != "read" {
+            continue;
+        }
+        if no_desktop && needs_desktop(name) {
             continue;
         }
         let mut args = info["parameters"].clone();
@@ -186,6 +197,8 @@ pub(super) fn registry(
                 if !c.semantic_search.folders.is_empty()
                     && !c.agent.disabled_tool_groups.iter().any(|g| g == "files") => {}
             n if super::pim::offered(c, n) => (),
+            // A computer without its own calendar or contacts can ask a phone for them.
+            n if super::phone::provider::stands_in(n) => (),
             n if super::home::offered(c, n) => (),
             n if super::office::NAMES.contains(&n) => (),
             n if super::photos::offered(c, m, n) => {
@@ -230,7 +243,7 @@ pub(super) fn registry(
                 || visibility::NAMES.contains(&n)
                 || software::NAMES.contains(&n)
                 || updates::NAMES.contains(&n)
-                || phone::NAMES.contains(&n)
+                || phone::offered(n)
                 || n == "browser_bookmarks" && cfg!(target_os = "linux") => {}
             // Public services stay out of the request while Local Only is on.
             n if (places::NAMES.contains(&n) || n == "read_web_page") && !c.agent.local_only => {}

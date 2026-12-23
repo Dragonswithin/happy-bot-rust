@@ -61,7 +61,8 @@ fn samples(frames: &[u8]) -> impl Iterator<Item = i16> + '_ {
         .iter()
         .map(|b| i16::from_le_bytes(*b))
 }
-fn loudness(chunk: &[u8]) -> f64 {
+/// The root mean square of 16-bit samples.
+pub(super) fn loudness(chunk: &[u8]) -> f64 {
     let n = chunk.len() / 2;
     if n == 0 {
         return 0.;

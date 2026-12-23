@@ -180,7 +180,9 @@ DAV fixture. Test captures and logs stay outside this checkout.
   Selecting a source probes it before saving. Invalid SearXNG choices leave the
   prior settings untouched. Use `happy-bot tools discover`, `tools list`, `tools
   import`, `tools set` and `tools remove` to manage connections. `role set` and
-  `role clear` change assignments. Configurations with credentials in argv need
+  `role clear` change assignments. `role choices` lists what the setup offers for
+  file or web search, and `role use` chooses one of them, as the wizard does.
+  Configurations with credentials in argv need
   attention before import. Only use trusted tools. A read-only declaration comes
   from the person configuring the server.
 - Direct and on-demand tools are available to explicit assistant requests.

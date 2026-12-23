@@ -224,7 +224,7 @@ impl Portal {
 }
 
 /// A private bus with mock KWin and portal services, alive while held.
-pub(super) struct Desktop {
+pub(crate) struct Desktop {
     bus: Child,
     _runtime: tokio::runtime::Runtime,
     pub(super) record: Shared,
@@ -235,7 +235,7 @@ impl Drop for Desktop {
         let _ = self.bus.wait();
     }
 }
-pub(super) fn desktop(root: &Path) -> Desktop {
+pub(crate) fn desktop(root: &Path) -> Desktop {
     let socket = root.join("fixture-bus");
     let config = root.join("bus.conf");
     fs::write(&config, format!(
@@ -293,7 +293,7 @@ pub(super) fn script(root: &Path, name: &str, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
 /// Fake desktop programs that log to `<root>/log/<name>`.
-pub(super) fn programs(root: &Path) {
+pub(crate) fn programs(root: &Path) {
     let log = root.join("log");
     fs::create_dir_all(&log).unwrap();
     let log = log.display();
@@ -353,7 +353,7 @@ for last; do :; done
     )
     .unwrap();
 }
-pub(super) fn read_log(root: &Path, name: &str) -> String {
+pub(crate) fn read_log(root: &Path, name: &str) -> String {
     fs::read_to_string(root.join("log").join(name)).unwrap_or_default()
 }
 pub(super) fn start(root: TempDir, config: Value, wayland: bool) -> Daemon {
@@ -368,7 +368,7 @@ pub(super) fn start(root: TempDir, config: Value, wayland: bool) -> Daemon {
     }
     Daemon::start_command(root, cmd)
 }
-pub(super) fn change_settings(d: &Daemon, edit: impl FnOnce(&mut Value)) {
+pub(crate) fn change_settings(d: &Daemon, edit: impl FnOnce(&mut Value)) {
     let mut settings = d.get("/settings")["settings"].clone();
     edit(&mut settings);
     d.raw_put_settings(settings);

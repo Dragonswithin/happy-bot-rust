@@ -2,7 +2,8 @@
 //!
 //! Linux uses the `notify-send` program, Windows `happy_bot_platform::notice`.
 //! Sounds are not part of it: `sounds` plays the chosen cue. The record of
-//! what other programs show is in `notices`.
+//! what other programs show is in `notices`. Without a desktop (`always_on`)
+//! nothing is shown and nothing fails: the callers tell paired phones themselves.
 #[cfg(windows)]
 use super::api::Fault;
 use super::api::Result;
@@ -11,6 +12,9 @@ use super::api::Result;
 /// promised which will not arrive.
 #[cfg(target_os = "linux")]
 pub(super) fn ready() -> Result<()> {
+    if super::always_on::on() {
+        return Ok(());
+    }
     super::process::command("notify-send").map(drop)
 }
 #[cfg(windows)]
@@ -26,6 +30,9 @@ pub(super) fn ready() -> Result<()> {
 /// One that `stays` is shown until the user closes it, as a reminder needs.
 #[cfg(target_os = "linux")]
 pub(super) async fn show(title: &str, text: &str, stays: bool) -> Result<()> {
+    if super::always_on::on() {
+        return Ok(());
+    }
     let mut args = vec!["--app-name=Happy Bot"];
     if stays {
         args.extend(["--hint=boolean:suppress-sound:true", "--urgency=critical"]);

@@ -3,6 +3,7 @@
 //! optional card, a receipt or a hand-over). Called only by `approval`,
 //! after the allowlist, argument validation and the permission gate.
 use super::*;
+use crate::session::phone::provider;
 
 pub(super) async fn invoke(
     turn: &mut Turn,
@@ -88,6 +89,10 @@ pub(super) async fn invoke(
             )
         }
         n if super::super::pim::NAMES.contains(&n) => {
+            let ready = super::super::pim::offered(&turn.session.settings().value, n);
+            if !ready && let Some(found) = provider::stand_in(&turn.session, n, args).await {
+                return Ok(found?.to_string().into());
+            }
             Ok(
                 super::super::pim::run(&turn.session.settings().value, n, args)
                     .await?
@@ -154,7 +159,25 @@ pub(super) async fn invoke(
         n if defaults::NAMES.contains(&n) => Ok(defaults::run(n, args).await?.into()),
         n if visibility::NAMES.contains(&n) => Ok(visibility::run(n, args).await?.into()),
         n if updates::NAMES.contains(&n) => Ok(updates::run(n, args).await?.into()),
-        n if phone::NAMES.contains(&n) => Ok(phone::run(n, args).await?.into()),
+        n if phone::owns(n) => {
+            let asker = turn.running().client.clone();
+            Ok(phone::run(&turn.session, asker.key(), n, args)
+                .await?
+                .into())
+        }
+        #[cfg(target_os = "linux")]
+        "recent_notifications" => {
+            let since = notifications::since(args);
+            let (here, there) = tokio::join!(
+                desktop::run(&turn.session, name, args),
+                provider::missed(&turn.session, since, args)
+            );
+            Ok(match there {
+                Some(there) => format!("{}\n\n{there}", here?),
+                None => here?,
+            }
+            .into())
+        }
         "search_software" => {
             let reply = software::search(args).await?;
             Ok(Answer {

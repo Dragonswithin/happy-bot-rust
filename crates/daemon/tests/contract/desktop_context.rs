@@ -7,7 +7,7 @@
 //! screen or keyboard.
 use super::*;
 #[path = "desktop_session.rs"]
-mod session;
+pub(super) mod session;
 use session::*;
 
 #[test]

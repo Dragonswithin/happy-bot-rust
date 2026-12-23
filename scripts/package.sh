@@ -8,7 +8,7 @@
 # and writes happy-bot-rust-VERSION-OS-ARCH.tar.gz with this layout:
 #   happy-bot-rust-VERSION-OS-ARCH/
 #     app/            the same release tree scripts/install.sh assembles from a build
-#     scripts/        install.sh, uninstall.sh and plasma-panel.sh
+#     scripts/        install.sh, uninstall.sh, plasma-panel.sh and always-on.service
 #     release.txt     version, commit, os, os_like, os_version, arch and qt (key=value)
 #     README.md       how to install, update, roll back and uninstall
 # Running scripts/install.sh inside the unpacked folder installs that app tree.
@@ -47,6 +47,7 @@ mkdir -p "$top/app/bin" "$top/scripts"
 cp -R "$build/desktop/." "$top/app/"
 install -m 0755 "$build/happy-bot" "$build/happy-bot-daemon" "$top/app/bin/"
 install -m 0755 "$root/scripts/"{install,uninstall,plasma-panel}.sh "$top/scripts/"
+install -m 0644 "$root/scripts/always-on.service" "$top/scripts/"
 printf '%s\n' "version=$version" "commit=$commit" "os=$os_id" "os_like=$os_like" \
     "os_version=$os_version" "arch=$arch" "qt=$qt" > "$top/release.txt"
 cat > "$top/README.md" <<EOF
@@ -58,6 +59,9 @@ desktop user, in a Wayland session:
     scripts/install.sh                       # install or update
     scripts/install.sh --rollback            # return to the previous build
     scripts/install.sh --uninstall [--purge] # remove; --purge also removes settings
+
+On a computer without a desktop, add --always-on to the first two commands. That
+installs only the two programs and a service of your own that starts with the computer.
 
 See docs/INSTALL.md in https://github.com/Dragonswithin/happy-bot-rust for details.
 EOF

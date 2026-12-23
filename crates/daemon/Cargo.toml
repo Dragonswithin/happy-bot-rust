@@ -15,7 +15,7 @@ happy-bot-core.workspace = true
 happy-bot-platform.workspace = true
 serde_json.workspace = true
 serde = "1"
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "signal", "macros", "net", "sync", "time", "process", "io-util", "fs"] }
 base64 = "0.22"
 getrandom = "0.3"
@@ -48,6 +48,13 @@ zstd = { version = "0.13", default-features = false }
 rustls-platform-verifier = "0.7"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Phone access: docs/PHONE.md#dependencies.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+hyper-util = { version = "0.1", features = ["server-auto", "service", "tokio", "http1", "http2"] }
+qrcodegen = "1.8"
+aws-lc-rs = { version = "1", default-features = false }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 nix = { version = "0.31", features = ["signal", "fs", "user", "poll"] }
 rustix = { version = "1", features = ["param","process","fs"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }

@@ -1,4 +1,5 @@
-//! Play only the installed cue named by the active mascot settings.
+//! Play only the installed cue named by the active mascot settings. A Happy Bot
+//! without a desktop plays none (`always_on`).
 //!
 //! A suspended output (PipeWire sleeps idle sinks after a few seconds) drops
 //! the start of the first stream while it wakes, which swallows a 0.25 s cue
@@ -144,7 +145,11 @@ pub(super) async fn cue_held(ui: &Ui, event: &str) {
         play(theme, event).await;
     }
 }
+/// Plays the chosen cue. A computer without a desktop stays silent (`always_on`).
 pub(super) async fn cue(ui: &Ui, event: &str) {
+    if super::always_on::on() {
+        return;
+    }
     if let Some(theme) = choice(ui, event) {
         let _lock = AUDIO.lock().await;
         play(theme, event).await;

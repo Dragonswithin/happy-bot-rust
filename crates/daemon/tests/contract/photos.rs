@@ -14,10 +14,10 @@
 use super::{fakes::*, photo_samples as samples, *};
 use std::{os::unix::fs::MetadataExt, path::PathBuf};
 
-const KEY: &str = "Secret-Immich-Key";
+pub(super) const KEY: &str = "Secret-Immich-Key";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfake";
 
-fn fake_immich(permissions: Value) -> Server {
+pub(super) fn fake_immich(permissions: Value) -> Server {
     Server::start(move |r| {
         let keyed = r.headers.get("x-api-key").map(String::as_str) == Some(KEY);
         let path = r.path.as_str();

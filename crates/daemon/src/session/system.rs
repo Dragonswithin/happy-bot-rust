@@ -1,5 +1,8 @@
 //! Read-only system observations for the System info page and mascot.
 //! Reads are bounded and incomplete sources leave an unavailable field.
+//! `sample` also raises the hardware alerts: as a notification on the desktop
+//! and as news for paired phones, which are the only ones to tell on a
+//! computer without a desktop (`always_on`).
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -91,9 +94,13 @@ pub(super) async fn route(s: Arc<Session>, r: Input) -> Result {
             .await
         }
         "/system/smart-access" => drives::change(&s, &r).await,
-        "/system/stop" => api::blocking(move || programs::stop(&r)).await,
+        "/system/stop" => api::blocking(move || stop(&r, &super::turns::Client::Computer)).await,
         _ => Err(Fault::invalid("Unknown system request.")),
     }
+}
+/// Asks a program from the list to quit, for the computer or a phone.
+pub(super) fn stop(r: &Input, client: &super::turns::Client) -> Result {
+    programs::stop(r, client)
 }
 pub(super) async fn notify(title: &str, message: &str, urgency: &str) -> bool {
     let Ok(mut cmd) = process::command("notify-send") else {
@@ -153,7 +160,14 @@ pub(super) async fn sample(s: Arc<Session>) {
                 .publish(cues.update(history.current(), boot.elapsed().as_secs_f64()))
         }
         for n in pending {
-            if notify(n.title, &n.message, n.urgency).await {
+            s.phones.tell(super::phone::News {
+                kind: "alert",
+                title: n.title.into(),
+                text: n.message.clone(),
+                ..Default::default()
+            });
+            // Without a desktop the phones were the only ones to tell.
+            if super::always_on::on() || notify(n.title, &n.message, n.urgency).await {
                 alerts.sent(&n)
             }
         }
