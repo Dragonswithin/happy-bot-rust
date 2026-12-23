@@ -1,4 +1,11 @@
-"""Request KWin's stacking information over the fixture bus without a journal."""
+"""Check the floating button in a virtual KWin with two screens.
+
+It rests above ordinary windows, steps back while Settings is open, and stays
+when its screen disconnects: KWin closes the button's surface then, and the app
+has to show it again on the other screen instead of quitting. KWin's window list
+arrives over the fixture bus, because a script's output needs a journal otherwise.
+floating-layer.sh starts this on a private bus with a private home.
+"""
 from contextlib import ExitStack, contextmanager
 import fcntl
 import json
@@ -77,7 +84,8 @@ def snapshot(close=False):
         const rows = [];
         for (const w of workspace.windowList()) {{
             if (w.pid != {ui.pid} && w.resourceClass != 'happy-bot-ui') continue;
-            rows.push({{caption: String(w.caption), layer: w.layer, width: w.width}});
+            rows.push({{caption: String(w.caption), layer: w.layer, width: w.width,
+                        screen: w.output ? String(w.output.name) : ""}});
             if ({json.dumps(close)} && String(w.caption).includes("Settings")) w.closeWindow();
         }}
         callDBus("{NAME}", "/", "{NAME}", "Report", JSON.stringify(rows));
@@ -96,6 +104,29 @@ def check(label, expected, settings):
             return
         time.sleep(.2)
     raise AssertionError(f"{label} expected layer {expected}, saw {rows}")
+
+
+def check_lost_screen():
+    """Take away the button's screen, wherever it is, then bring it back."""
+    def button():
+        rows = [w for w in snapshot() if w["width"] < 300]
+        return rows[0]["screen"] if len(rows) == 1 else ""
+
+    def switch(state):
+        subprocess.run(["kscreen-doctor", f"output.{lost}.{state}"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    lost = button()
+    assert lost, "the button is on no screen"
+    switch("disable")
+    try:
+        wait_for(lambda: ui.poll() is not None or button() not in ("", lost))
+        assert ui.poll() is None, "the app quit with its screen"
+    finally:
+        switch("enable")
+    time.sleep(1)
+    assert ui.poll() is None and button(), "the button is gone"
+    print("lost-screen button moved and stayed", flush=True)
 
 
 def update_possible():
@@ -118,7 +149,7 @@ with ExitStack() as stack:
     observer = Observer(dbus.service.BusName(NAME, bus), "/")
     os.environ["WAYLAND_DISPLAY"] = "hb-layer"
     stack.enter_context(start("kwin.log", "kwin_wayland", "--virtual", "--width", "1280",
-                              "--height", "720", "--socket", "hb-layer", "--no-lockscreen"))
+                              "--height", "720", "--output-count", "2", "--socket", "hb-layer", "--no-lockscreen"))
     wait_for(lambda: bus.name_has_owner("org.kde.KWin"))
     check_compositor()
     stack.enter_context(start("daemon.log", build / "happy-bot-daemon", "--foreground", "--port", "0"))
@@ -134,5 +165,7 @@ with ExitStack() as stack:
     snapshot(close=True)
     check("settings-closed", 3, False)
     wait_for(update_possible)
+    check_lost_screen()
+    check("screen-lost", 3, False)
     check_compositor()
-    print("PASS floating Happy Bot changes layer on a resting surface")
+    print("PASS floating Happy Bot changes layer on a resting surface and survives a lost screen")
