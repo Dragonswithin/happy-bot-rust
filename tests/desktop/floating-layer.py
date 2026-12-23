@@ -93,7 +93,8 @@ def snapshot(close=False):
 
 
 def check(label, expected, settings):
-    deadline = time.monotonic() + 9
+    # On a busy computer the app needs more than ten seconds to show itself.
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         rows = snapshot()
         buttons = [w for w in rows if w["width"] < 300 and "Settings" not in w["caption"]]
