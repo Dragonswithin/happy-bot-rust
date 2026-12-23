@@ -224,15 +224,26 @@ fn a_command_ends_with_its_time_and_leaves_nothing() {
     );
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(beat(), before, "a program outlived the command");
+    // Windows gives every isolated program a `TEMP` of its own.
     let temporary = used
         .text
         .lines()
-        .find(|l| l.contains("happy-bot-command-"))
+        .find(|l| l.contains(":\\"))
         .unwrap_or_else(|| panic!("{used:?}"));
-    assert!(
-        !std::path::Path::new(temporary.trim()).exists(),
-        "{temporary}"
-    );
+    let temporary = std::path::Path::new(temporary.trim());
+    println!("left behind: {:?}", leftovers());
+    assert!(!temporary.exists(), "{}", temporary.display());
+}
+/// The folders that Windows made for isolated programs and that are still there.
+fn leftovers() -> Vec<String> {
+    let local = std::env::var("LOCALAPPDATA").unwrap();
+    fs::read_dir(std::path::Path::new(&local).join("Packages"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("sandbox."))
+        .collect()
 }
 
 #[test]

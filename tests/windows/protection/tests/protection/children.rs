@@ -75,6 +75,35 @@ fn output_arrives_while_a_command_runs() {
     assert!(early.iter().all(|e| *e), "said nothing: {early:?}");
 }
 
+/// Windows makes a folder for every isolated program, with a `TEMP` in it.
+#[test]
+fn nothing_stays_of_a_command() {
+    let folders = || {
+        let local = std::env::var("LOCALAPPDATA").expect("folder");
+        let all = fs::read_dir(std::path::Path::new(&local).join("Packages"));
+        all.into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("sandbox."))
+            .collect::<Vec<_>>()
+    };
+    let place = Place::new();
+    println!("before: {:?}", folders());
+    let script = "$env:TEMP; $env:LOCALAPPDATA; Set-Content \"$env:TEMP\\left.txt\" secret; \
+        (Get-ChildItem $env:TEMP).FullName";
+    let done = place.run(script, Network::None);
+    println!("{}", done.text);
+    assert!(done.ok() && done.text.contains("left.txt"), "{}", done.text);
+    let temporary = done.text.lines().next().expect("path").trim();
+    let gone = (0..50).any(|_| {
+        sleep(Duration::from_millis(100));
+        !std::path::Path::new(temporary).exists()
+    });
+    println!("after: {:?}", folders());
+    assert!(gone, "{temporary} is still there");
+}
+
 #[test]
 fn stop_ends_every_child() {
     let place = Place::new();
