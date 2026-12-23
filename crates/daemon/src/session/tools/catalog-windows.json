@@ -26,6 +26,11 @@
   "select_workspace": {
     "description": "Set the existing project folder for this chat when the user chooses one. New documents, spreadsheets and presentations are saved here by default. File reads, edits and project searches can use relative paths."
   },
+  "text_from_image": {
+    "parameters": {
+      "language": "Has no effect. Windows reads the languages the user has set."
+    }
+  },
   "trash_path": {
     "description": "Move a file or folder to the Recycle Bin. This is how to delete something; it can be restored."
   },

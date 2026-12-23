@@ -143,9 +143,9 @@ fn a_calendar_is_connected_read_and_changed() {
     assert!(events.lock().unwrap().is_empty());
 }
 
+const MESSAGE: &str = "From: Ana <ana@example.org>\r\nTo: me@example.org\r\nSubject: =?utf-8?q?Trip_to_N=C3=AEmes?=\r\nDate: Thu, 17 Dec 2026 10:00:00 +0000\r\nMessage-ID: <m1@example.org>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe train leaves at 9.\r\n--b\r\nContent-Type: text/plain; name=notes.txt\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nPlatform 4\r\n--b--\r\n";
 /// A mailbox with one message. Keeps every command and every saved draft.
-fn mailbox(seen: Arc<Mutex<Vec<String>>>) -> u16 {
-    const MESSAGE: &str = "From: Ana <ana@example.org>\r\nTo: me@example.org\r\nSubject: =?utf-8?q?Trip_to_N=C3=AEmes?=\r\nDate: Thu, 17 Dec 2026 10:00:00 +0000\r\nMessage-ID: <m1@example.org>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe train leaves at 9.\r\n--b\r\nContent-Type: text/plain; name=notes.txt\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nPlatform 4\r\n--b--\r\n";
+pub(super) fn mailbox(seen: Arc<Mutex<Vec<String>>>, message: String) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let size = |line: &str| -> Option<usize> {
@@ -180,15 +180,15 @@ fn mailbox(seen: Arc<Mutex<Vec<String>>>) -> u16 {
                 } else if command.starts_with("UID SEARCH") {
                     "* SEARCH 7\r\n".into()
                 } else if command.contains("(FLAGS BODY.PEEK[HEADER") {
-                    let head = MESSAGE.split_inclusive("\r\n\r\n").next().unwrap();
+                    let head = message.split_inclusive("\r\n\r\n").next().unwrap();
                     format!(
                         "* 1 FETCH (UID 7 FLAGS () BODY[HEADER.FIELDS (FROM TO SUBJECT DATE)] {{{}}}\r\n{head})\r\n",
                         head.len()
                     )
                 } else if command.contains("(BODY.PEEK[])") {
                     format!(
-                        "* 1 FETCH (UID 7 BODY[] {{{}}}\r\n{MESSAGE})\r\n",
-                        MESSAGE.len()
+                        "* 1 FETCH (UID 7 BODY[] {{{}}}\r\n{message})\r\n",
+                        message.len()
                     )
                 } else {
                     String::new()
@@ -200,14 +200,18 @@ fn mailbox(seen: Arc<Mutex<Vec<String>>>) -> u16 {
     port
 }
 
+/// The settings of the mailbox on this port.
+pub(super) fn account(port: u16) -> Value {
+    json!({"address":"me@example.org","user":"me@example.org","password":PASSWORD,
+        "imap_host":"127.0.0.1","imap_port":port,"imap_security":"ssl",
+        "smtp_host":"127.0.0.1","smtp_port":port,"smtp_security":"ssl"})
+}
+
 #[test]
 fn mail_is_read_and_a_draft_is_saved() {
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let port = mailbox(seen.clone());
-    let account = json!({"address":"me@example.org","user":"me@example.org","password":PASSWORD,
-        "imap_host":"127.0.0.1","imap_port":port,"imap_security":"ssl",
-        "smtp_host":"127.0.0.1","smtp_port":port,"smtp_security":"ssl"});
-    let d = Desk::with(|config, _| config["pim"] = json!({"mail":account}));
+    let port = mailbox(seen.clone(), MESSAGE.into());
+    let d = Desk::with(|config, _| config["pim"] = json!({"mail":account(port)}));
     let list = d.quiet("list_mail", json!({}));
     assert!(list.contains("Subject: Trip to Nîmes"), "{list}");
     let mail = d.quiet("read_mail", json!({"id":"7"}));
@@ -259,13 +263,6 @@ fn documents_are_made_and_attached() {
         status == 200 && notes.to_string().contains("Gleis 4"),
         "{notes}"
     );
-    // PDF pages are read by a program, which Windows does not have yet.
-    fs::write(d.at("ticket.pdf"), "%PDF-1.4\n").unwrap();
-    let (status, ticket) = preview("ticket.pdf");
-    assert_ne!(status, 200);
-    if cfg!(windows) {
-        assert!(ticket["error"].to_string().contains("Windows"), "{ticket}");
-    }
     let settings = super::folder(d.daemon.root.path(), "Settings").join("config.json");
     let private = json!({"paths":[settings]});
     assert_ne!(

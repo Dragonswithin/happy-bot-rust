@@ -209,7 +209,10 @@ jobs:
       # may lack what reads documents.
       - name: Read documents with the parts of Windows
         if: ${{ !cancelled() }}
-        run: cargo test -p happy-bot-platform --locked --lib documents -- --nocapture
+        run: |
+          cargo test -p happy-bot-platform --locked --lib documents -- --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test -p happy-bot-daemon --locked --test session -- papers --nocapture
       - name: How long a start takes
         if: steps.protection.outputs.offered == 'true'
         run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml what_a_start_waits_for -- --ignored --nocapture

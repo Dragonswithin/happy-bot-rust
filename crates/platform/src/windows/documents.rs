@@ -21,9 +21,8 @@ use windows::{
     Storage::Streams::{IRandomAccessStream, InMemoryRandomAccessStream},
     Win32::{
         Storage::IndexServer::{
-            CHUNK_BREAKTYPE, CHUNK_EOC, CHUNK_EOP, CHUNK_NO_BREAK, CHUNK_TEXT,
-            FILTER_E_END_OF_CHUNKS, FILTER_E_NO_MORE_TEXT, FILTER_E_NO_TEXT, FILTER_S_LAST_TEXT,
-            IFILTER_INIT_CANON_PARAGRAPHS, IFILTER_INIT_CANON_SPACES,
+            CHUNK_TEXT, FILTER_E_END_OF_CHUNKS, FILTER_E_NO_MORE_TEXT, FILTER_E_NO_TEXT,
+            FILTER_S_LAST_TEXT, IFILTER_INIT_CANON_PARAGRAPHS, IFILTER_INIT_CANON_SPACES,
             IFILTER_INIT_HARD_LINE_BREAKS, IFilter, STAT_CHUNK,
         },
         System::{
@@ -44,9 +43,13 @@ use windows::{
 };
 
 const START: &str = "--read-document";
+/// The exit code when Windows has no text recognition for the user's languages.
+pub const NO_RECOGNITION: i32 = 3;
 /// Windows' own PDF filter. Asking for the filter registered for PDF files could
 /// load the one of another program.
 const PDF_FILTER: GUID = GUID::from_u128(0x6c337b26_3e38_4f98_813b_fba18bab64f5);
+const FORM: i32 =
+    IFILTER_INIT_CANON_PARAGRAPHS.0 | IFILTER_INIT_HARD_LINE_BREAKS.0 | IFILTER_INIT_CANON_SPACES.0;
 /// Far more than an ordinary document needs, and too little to stop the computer.
 const MEMORY: usize = 1024 * 1024 * 1024;
 /// Text beyond this is left out.
@@ -102,7 +105,11 @@ pub fn serve() -> Option<i32> {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{e}");
-            1
+            if e.kind() == io::ErrorKind::Unsupported {
+                NO_RECOGNITION
+            } else {
+                1
+            }
         }
     })
 }
@@ -134,7 +141,7 @@ fn read(part: Part, file: &[u8]) -> io::Result<String> {
     Ok(match part {
         Part::Text => text(file)?,
         Part::Page(number) => writing(&page(file, number)?)?,
-        Part::Picture => writing(&stream(file)?.cast()?)?,
+        Part::Picture => writing(&random_access(file)?)?,
     })
 }
 fn stream(file: &[u8]) -> io::Result<IStream> {
@@ -145,25 +152,19 @@ fn stream(file: &[u8]) -> io::Result<IStream> {
     unsafe { SHCreateMemStream(Some(file)) }.ok_or_else(|| io::Error::other("no memory"))
 }
 
-/// A piece of a document's text, and how it is set apart from the one before.
-struct Piece {
-    apart: CHUNK_BREAKTYPE,
-    text: String,
-}
+/// The text of each page, with a form feed after it.
 fn text(file: &[u8]) -> io::Result<String> {
-    let mut whole = String::new();
-    for piece in pieces(file)? {
-        whole.push_str(match piece.apart {
-            CHUNK_NO_BREAK => "",
-            CHUNK_EOP => "\n",
-            CHUNK_EOC => "\n\n",
-            _ => " ",
-        });
-        whole.push_str(&piece.text);
-    }
+    let pieces = pieces(file, FORM)?;
+    // The filter gives one piece for each page, also for an empty one. Should
+    // that ever differ, the whole text counts as one page.
+    let paged = document(file)
+        .and_then(|d| Ok(d.PageCount()?))
+        .is_ok_and(|pages| pages as usize == pieces.len());
+    let mut whole = pieces.join(if paged { "\x0c" } else { "\n" });
+    whole.push('\x0c');
     Ok(whole)
 }
-fn pieces(file: &[u8]) -> io::Result<Vec<Piece>> {
+fn pieces(file: &[u8], form: i32) -> io::Result<Vec<String>> {
     let failed = |code: i32| io::Error::from(windows::core::Error::from(HRESULT(code)));
     let mut found = Vec::new();
     let mut length = 0;
@@ -175,9 +176,6 @@ fn pieces(file: &[u8]) -> io::Result<Vec<Piece>> {
         filter
             .cast::<IInitializeWithStream>()?
             .Initialize(&stream(file)?, STGM_READ.0)?;
-        let form = IFILTER_INIT_CANON_PARAGRAPHS.0
-            | IFILTER_INIT_HARD_LINE_BREAKS.0
-            | IFILTER_INIT_CANON_SPACES.0;
         let mut flags = 0;
         let code = filter.Init(form as u32, &[], &mut flags);
         if code < 0 {
@@ -212,23 +210,24 @@ fn pieces(file: &[u8]) -> io::Result<Vec<Piece>> {
                     break;
                 }
             }
-            found.push(Piece {
-                apart: about.breakType,
-                text: String::from_utf16_lossy(&words).replace('\0', ""),
-            });
+            found.push(String::from_utf16_lossy(&words).replace('\0', ""));
         }
     }
     Ok(found)
 }
 
+fn random_access(file: &[u8]) -> io::Result<IRandomAccessStream> {
+    // SAFETY: the stream is valid and the interface is checked.
+    Ok(unsafe { CreateRandomAccessStreamOverStream(&stream(file)?, BSOS_DEFAULT)? })
+}
+fn document(file: &[u8]) -> io::Result<PdfDocument> {
+    Ok(PdfDocument::LoadFromStreamAsync(&random_access(file)?)?.join()?)
+}
 /// Draw page `number`, large enough to recognize ordinary print.
 fn page(file: &[u8], number: u32) -> io::Result<IRandomAccessStream> {
     const DOTS_PER_INCH: f32 = 200.0;
     const LONGEST_SIDE: f32 = 3200.0;
-    // SAFETY: the stream is valid and the interface is checked.
-    let source: IRandomAccessStream =
-        unsafe { CreateRandomAccessStreamOverStream(&stream(file)?, BSOS_DEFAULT)? };
-    let document = PdfDocument::LoadFromStreamAsync(&source)?.join()?;
+    let document = document(file)?;
     let number = number
         .checked_sub(1)
         .ok_or_else(|| io::Error::other("pages count from 1"))?;
@@ -271,9 +270,8 @@ fn writing(picture: &IRandomAccessStream) -> io::Result<String> {
             ColorManagementMode::DoNotColorManage,
         )?
         .join()?;
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| {
-        io::Error::other("Windows has no text recognition for your languages installed.")
-    })?;
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages()
+        .map_err(|_| io::Error::new(io::ErrorKind::Unsupported, "no text recognition"))?;
     let mut text = String::new();
     for line in engine.RecognizeAsync(&bitmap)?.join()?.Lines()? {
         text.push_str(&line.Text()?.to_string_lossy());
@@ -285,9 +283,10 @@ fn writing(picture: &IRandomAccessStream) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Storage::Streams::DataReader;
 
-    /// A PDF file with these lines on its pages.
-    fn pdf(pages: &[&[&str]]) -> Vec<u8> {
+    /// A PDF file with these lines on its pages, in letters of this size.
+    fn pdf(size: usize, pages: &[&[&str]]) -> Vec<u8> {
         let kids: Vec<_> = (0..pages.len())
             .map(|i| format!("{} 0 R", 4 + 2 * i))
             .collect();
@@ -307,7 +306,8 @@ mod tests {
                 )
                 .into(),
             );
-            let mut drawn = b"BT /F1 24 Tf 60 760 Td 30 TL\n".to_vec();
+            let mut drawn =
+                format!("BT /F1 {size} Tf 60 760 Td {} TL\n", size * 5 / 4).into_bytes();
             for line in *lines {
                 drawn.push(b'(');
                 // The characters used here have the same number in this encoding.
@@ -338,44 +338,65 @@ mod tests {
         file
     }
 
+    /// The picture of a page as a file.
+    fn picture(file: &[u8], number: u32) -> Vec<u8> {
+        let drawn = page(file, number).unwrap();
+        let size = drawn.Size().unwrap() as u32;
+        let reader = DataReader::CreateDataReader(&drawn.GetInputStreamAt(0).unwrap()).unwrap();
+        reader.LoadAsync(size).unwrap().join().unwrap();
+        let mut bytes = vec![0; size as usize];
+        reader.ReadBytes(&mut bytes).unwrap();
+        bytes
+    }
+
     #[test]
     fn the_text_and_the_writing_on_a_page_are_read() {
-        let file = pdf(&[
-            &["The invoice number is 48213.", "Grüße aus Köln"],
-            &[],
-            &["Second letter about the garden"],
-        ]);
-        // SAFETY: a plain call, as in `read`.
-        unsafe { CoIncrementMTAUsage().unwrap() };
-        let pieces = pieces(&file);
-        match &pieces {
-            Ok(pieces) => {
-                for piece in pieces {
-                    println!("piece after {}: {:?}", piece.apart.0, piece.text);
-                }
-            }
-            Err(e) => println!("filter: {e}"),
-        }
-        let seen: Vec<_> = (1..=4).map(|n| read(Part::Page(n), &file)).collect();
-        println!("seen: {seen:?}");
+        let file = pdf(
+            24,
+            &[
+                &["The invoice number is 48213.", "Grüße aus Köln"],
+                &[],
+                &["Second letter about the garden"],
+            ],
+        );
         let whole = read(Part::Text, &file).unwrap();
-        println!("text: {whole:?}");
-        for expected in [
-            "invoice number is 48213",
-            "Grüße aus Köln",
-            "about the garden",
-        ] {
-            assert!(whole.contains(expected), "{expected}");
+        let pages: Vec<_> = whole.split('\x0c').map(str::trim).collect();
+        for form in [0, 1, 2, 4, 8, 16, 1024, 4096] {
+            println!("form {form}: {:?}", pieces(&file, form));
         }
-        assert!(seen[0].as_ref().unwrap().contains("48213"));
-        assert_eq!(seen[1].as_ref().unwrap().trim(), "");
-        assert!(seen[2].as_ref().unwrap().contains("garden"));
-        assert!(seen[3].is_err());
+        assert_eq!(pages.len(), 4, "{whole:?}");
+        assert!(
+            pages[0].contains("invoice number is 48213") && pages[0].contains("Grüße aus Köln")
+        );
+        assert_eq!((pages[1], pages[3]), ("", ""));
+        assert!(pages[2].contains("about the garden"));
+
+        let seen = |number| read(Part::Page(number), &file);
+        assert!(seen(1).unwrap().contains("48213"));
+        assert_eq!(seen(2).unwrap().trim(), "");
+        assert!(seen(3).unwrap().contains("garden"));
+        assert!(seen(4).is_err() && seen(0).is_err());
+        let picture = read(Part::Picture, &picture(&file, 1)).unwrap();
+        println!("picture: {picture:?}");
+        assert!(picture.contains("invoice number is 48213"));
+    }
+
+    #[test]
+    fn a_long_page_is_read_to_its_end() {
+        let lines: Vec<_> = (0..150)
+            .map(|n| format!("Line {n} {}", "of a page with very small print ".repeat(5)))
+            .collect();
+        let lines: Vec<_> = lines.iter().map(String::as_str).collect();
+        let whole = read(Part::Text, &pdf(4, &[&lines, &["The end"]])).unwrap();
+        println!("{} characters", whole.len());
+        assert_eq!(whole.matches("very small print").count(), 150 * 5);
+        assert!(whole.contains("Line 149"));
+        assert_eq!(whole.matches('\x0c').count(), 2);
     }
 
     #[test]
     fn a_damaged_file_is_an_error() {
-        let file = pdf(&[&["Words"]]);
+        let file = pdf(24, &[&["Words"]]);
         for part in [Part::Text, Part::Page(1), Part::Picture] {
             for damaged in [&b"nothing"[..], &file[..40], b""] {
                 let read = read(part, damaged);
