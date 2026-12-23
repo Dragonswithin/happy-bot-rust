@@ -4,13 +4,14 @@
 //! switch, the listener, the paired phones and an open pairing. Its `revision` feeds
 //! `GET /phones/wait`, a long poll, so that a page shows a phone's request at once. The
 //! daemon never changes a firewall; `firewall` holds commands for the person to run.
+//! `POST /phones/relay` and `/phones/address` answer with `test`, the steps they tried.
 use super::{
     super::{
         Session,
         api::{self, Fault, Input, Result},
         store as files,
     },
-    Hub, Stage, Status, addresses, computer_name, lock,
+    Hub, Stage, Status, addresses, away, computer_name, lock,
     pairing::Pairing,
     store,
 };
@@ -122,7 +123,7 @@ async fn view(s: &Session) -> Result {
     Ok(
         json!({"ok":true,"revision":revision.to_string(),"enabled":book.enabled,"state":state,
         "problem":problem,"paused_until":book.paused_until,"port":port,"addresses":hosts,
-        "computer":computer_name(),"firewall":firewall(port),"phones":phones,
+        "computer":computer_name(),"away":away::view(hub),"firewall":firewall(port),"phones":phones,
         "pairing":pairing_view(hub, port, &hosts)?}),
     )
 }
@@ -202,6 +203,19 @@ pub(in crate::session) async fn route(s: &Session, r: &Input) -> Result {
         ("GET", "/phones") => return view(s).await,
         ("GET", "/phones/wait") => return wait(s, r.arg("seen")).await,
         ("POST", "/phones") => switch(hub, r)?,
+        ("POST", "/phones/relay" | "/phones/address") => {
+            // The page shows the steps beside the view, whether or not it was kept.
+            let test = if r.path == "/phones/relay" {
+                away::set_relay(hub, r.body["code"].as_str()).await?
+            } else {
+                let anyway = r.body["anyway"] == true;
+                away::set_address(hub, r.arg("address"), anyway).await?
+            };
+            let mut now = view(s).await?;
+            now["test"] = test;
+            return Ok(now);
+        }
+        ("POST", "/phones/relay/remove") => away::remove_relay(hub)?,
         ("POST", "/phones/pair") => {
             if !matches!(*lock(&hub.status), Status::Listening(_)) {
                 return Err(Fault::new(

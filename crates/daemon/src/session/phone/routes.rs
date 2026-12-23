@@ -257,7 +257,7 @@ async fn kept(
             None
         };
     let value = match (call.method.as_str(), parts.as_slice()) {
-        ("GET", ["status"]) => status(&session, &phone.name, may.names()).await?,
+        ("GET", ["status"]) => own_status(&session, &phone).await?,
         ("GET", ["search"]) => {
             // A phone hears of a command only when it may run it.
             let command = if may.approve {
@@ -418,9 +418,15 @@ fn bytes_reply(bytes: Vec<u8>, kind: &str) -> Response<Body> {
 }
 
 fn link() -> Value {
-    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct","lists","quick"]})
+    json!({"version":LINK_VERSION,"min":LINK_VERSION,"features":["search","chat","notify","uploads","voice","direct","lists","quick","away"]})
 }
 
+/// The status of a paired phone, with its ways to come back from outside the home network.
+pub(super) async fn own_status(session: &Session, phone: &store::Phone) -> Result {
+    let mut now = status(session, &phone.name, phone.permissions.names()).await?;
+    now["away"] = super::away::for_phone(&session.phones, &phone.pin);
+    Ok(now)
+}
 /// What the phone's status line shows. No path, address, key or user name.
 pub(super) async fn status(session: &Session, phone: &str, permissions: Vec<&str>) -> Result {
     let (state, ui, setup, models) = match &session.settings {

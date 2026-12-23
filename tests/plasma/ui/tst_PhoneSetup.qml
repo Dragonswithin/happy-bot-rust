@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // PhoneSetup.qml, the "Phone access" settings page: the switch, the pairing from the code to the
-// confirmed words, permissions that rest on each other, the folders a phone may save into, and removal in two presses. Runs in a mascot
+// confirmed words, permissions that rest on each other, the folders a phone may save into, removal
+// in two presses, and the two ways in from outside (PhoneAway.qml). Runs in a mascot
 // look and in Native. The daemon is a fake `client` whose long poll answers when the test says so.
 import QtQuick
 import QtTest
@@ -25,9 +26,12 @@ Item {
             if (method === "GET") { store.waiting = ok; return {abort: function() { store.waiting = null; }}; }
             store.sent = store.sent.concat([{path, body}]);
             if (body.port === 5000) { fail({error: "Another program uses port 5000."}); return null; }
-            if (ok) ok(store.view);
+            // A test of a way in answers with its steps beside the view.
+            const steps = store.steps;
+            if (ok) ok(steps ? Object.assign({test: {ok: steps.every(s => s.ok), steps}}, store.view) : store.view);
             return null;
         }})
+        property var steps: null
         function change(fields) {
             view = Object.assign({}, view, fields, {revision: String(Number(view.revision) + 1)});
             const answer = waiting;
@@ -103,6 +107,59 @@ Item {
             waitForRendering(setup);
             mouseClick(part("phoneRemove"));
             compare(last(), {path: "/phones/remove", body: {id: "ab"}});
+        }
+        function press(name) { waitForRendering(setup); mouseClick(part(name)); }
+        function test_ways_in_from_outside_data() { return test_whole_way_in_both_looks_data(); }
+        function test_ways_in_from_outside(data) {
+            root.controlAppearance = {robot_mascot: data.mascot, robot_style: "sprig"};
+            store.change({enabled: true, state: "on", phones: [], pairing: null, away: {address: "", relay: null}});
+            tryVerify(() => part("phonesAway").visible);
+            verify(!part("awayAddress").visible && !part("awayCode").visible);
+
+            // A relay that fails a step is not kept, and its code stays for another try.
+            press("awayRelay");
+            tryVerify(() => part("awayCode").visible);
+            verify(!part("awayRelayKeep").enabled);
+            part("awayCode").text = "https://relay.example.org/#v=1&k=secret";
+            store.steps = [{name: "Reach the relay", ok: false, detail: "The relay cannot be reached."}];
+            press("awayRelayKeep");
+            compare(last(), {path: "/phones/relay", body: {code: "https://relay.example.org/#v=1&k=secret"}});
+            verify(part("awayOutcome").text.startsWith("Not every step"));
+            compare(part("awayStep").Accessible.name, "Did not work: Reach the relay. The relay cannot be reached.");
+            verify(part("awayCode").text.length > 0);
+
+            // One that works is shown, and the secret leaves the page.
+            store.steps = [{name: "Reach the relay", ok: true, detail: "Version 1 answers."}];
+            press("awayRelayKeep");
+            store.change({away: {address: "", relay: {address: "https://relay.example.org", state: "connected", problem: ""}}});
+            tryVerify(() => part("awayRelayNow").visible);
+            compare(part("awayRelayNow").text, "Your relay: relay.example.org\nConnected");
+            compare(part("awayCode").text, "");
+            verify(!part("awayCode").visible);
+            store.change({away: {address: "", relay: {address: "https://relay.example.org", state: "failed", problem: "The relay no longer answers."}}});
+            tryVerify(() => part("awayRelayNow").text.endsWith("The relay no longer answers."));
+            press("awayRelayTest");
+            compare(last(), {path: "/phones/relay", body: {}});
+            store.steps = null;
+            press("awayRelayRemove");
+            compare(last().path, "/phones/relay/remove");
+
+            // An address that this computer cannot check itself may be kept anyway.
+            press("awayOwn");
+            tryVerify(() => part("awayAddress").visible);
+            verify(!part("awayAnyway").visible);
+            part("awayAddress").text = "home.example.org";
+            store.steps = [{name: "Reach the address", ok: false, detail: "Nothing answers there."}];
+            press("awayAddressKeep");
+            compare(last(), {path: "/phones/address", body: {address: "home.example.org"}});
+            tryVerify(() => part("awayAnyway").visible);
+            store.steps = null;
+            press("awayAnyway");
+            compare(last(), {path: "/phones/address", body: {address: "home.example.org", anyway: true}});
+            store.change({away: {address: "home.example.org", relay: null}});
+            tryVerify(() => part("awayAddressNow").visible);
+            press("awayAddressRemove");
+            compare(last(), {path: "/phones/address", body: {address: ""}});
         }
         function test_a_refused_port_shows_why() {
             store.change({enabled: true, state: "on"});

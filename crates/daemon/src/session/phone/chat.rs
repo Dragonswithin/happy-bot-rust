@@ -312,7 +312,7 @@ pub(super) fn feed(session: Arc<Session>, phone: &Phone, call: &Call) -> Respons
 }
 async fn snapshot(session: &Session, phone: &Phone) -> Value {
     let mut state = json!({"type":"state",
-        "status":super::routes::status(session, &phone.name, phone.permissions.names()).await.unwrap_or_default()});
+        "status":super::routes::own_status(session, phone).await.unwrap_or_default()});
     if phone.permissions.chat {
         let list = turns(session, phone);
         state["turns"] = list["turns"].clone();

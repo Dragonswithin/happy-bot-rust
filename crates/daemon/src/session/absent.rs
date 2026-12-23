@@ -110,6 +110,9 @@ pub(super) mod phone {
         pub fn check(&self) -> Option<(bool, String, String)> {
             None
         }
+        pub fn check_relay(&self) -> Option<(bool, String, String)> {
+            None
+        }
         pub fn may(&self, _: &str, _: &str) -> bool {
             false
         }

@@ -4,13 +4,15 @@
 //! and who is connected. `run` keeps the listener and the announcement in step with
 //! the switch for the life of the session. `routes` is everything a phone may call and
 //! `desk` everything the computer's own clients may call. The rules are in
-//! docs/PHONE.md, the wire format in the phone app's link contract.
+//! docs/PHONE.md, the wire format in the phone app's link contract. `away` and `relay`
+//! are the ways in from outside the home network.
 //!
 //! Locks are held for memory and one small file write only, never across an await.
 //! Every change bumps `changes`, which wakes the listener, open connections (so that a
 //! removed phone is cut off at once) and the Settings page.
 mod announce;
 mod ask_here;
+mod away;
 mod chat;
 mod confirm;
 pub(super) mod desk;
@@ -23,6 +25,7 @@ mod outbox;
 mod pairing;
 mod pictures;
 mod push;
+mod relay;
 mod routes;
 mod saves;
 mod store;
@@ -94,9 +97,13 @@ pub(super) struct Hub {
     /// The last phone that unpaired itself, which still gets its answer.
     leaving: Mutex<Option<Pin>>,
     outbox: Mutex<outbox::Outbox>,
+    relay: Mutex<Option<Arc<away::Relay>>>,
+    relay_state: Mutex<relay::State>,
 }
 impl Default for Hub {
     fn default() -> Self {
+        // An unreadable setup code counts as none: phones keep every other path.
+        let relay = away::Relay::load().ok().flatten().map(Arc::new);
         Self {
             book: Mutex::new(Book::load()),
             identity: OnceLock::new(),
@@ -107,6 +114,8 @@ impl Default for Hub {
             asking: Default::default(),
             leaving: Mutex::default(),
             outbox: Default::default(),
+            relay: Mutex::new(relay),
+            relay_state: Mutex::new(relay::State::Off),
         }
     }
 }
@@ -282,6 +291,10 @@ impl Hub {
             ),
         })
     }
+    /// The self-check's row for the relay, while one is in use.
+    pub fn check_relay(&self) -> Option<(bool, String, String)> {
+        away::check(self)
+    }
     fn set_status(&self, status: Status) {
         let mut held = lock(&self.status);
         if *held != status {
@@ -362,6 +375,7 @@ async fn addresses() -> Vec<String> {
 pub(super) async fn run(session: Arc<Session>) {
     tokio::spawn(push::run(session.clone()));
     tokio::spawn(uploads::run());
+    tokio::spawn(relay::run(session.clone()));
     let hub = session.phones.clone();
     let mut changes = hub.changes();
     let mut open: Option<(u16, listener::Listener, Option<announce::Announcement>)> = None;

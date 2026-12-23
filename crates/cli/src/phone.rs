@@ -3,7 +3,8 @@
 //! Every action is an authenticated call to the session's `/phones` routes, the same
 //! ones the Settings page uses. `pair` draws the picture code with half blocks, waits
 //! for a phone, shows its check words and asks for the one confirmation. Ctrl+C or a
-//! "no" closes the pairing. `status` prints the daemon's view as JSON.
+//! "no" closes the pairing. `relay` reads the setup code from standard input, because a
+//! command line is visible to other programs. `status` prints the daemon's view as JSON.
 use crate::client::{Client, Result};
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
@@ -121,6 +122,41 @@ fn pair(c: &Client) -> Result<()> {
         view = checked(c.request("GET", &format!("/phones/wait?seen={seen}"), &Value::Null)?)?;
     }
 }
+fn setup_code() -> Result<String> {
+    if io::stdin().is_terminal() {
+        print!("Paste the setup code of your relay: ");
+        io::stdout().flush()?;
+    }
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    Ok(line.trim().to_owned())
+}
+/// Shows the steps of a test. The daemon keeps only what passed, or an address with
+/// `anyway`.
+fn tested(c: &Client, path: &str, body: Value) -> Result<()> {
+    let anyway = body["anyway"] == true;
+    let view = call(c, path, body)?;
+    for step in view["test"]["steps"].as_array().into_iter().flatten() {
+        println!(
+            "{} {}: {}",
+            if step["ok"] == true {
+                "ok    "
+            } else {
+                "failed"
+            },
+            step["name"].as_str().unwrap_or_default(),
+            step["detail"].as_str().unwrap_or_default()
+        );
+    }
+    if view["test"]["ok"] == true {
+        println!("Everything worked. Paired phones learn about it when they next connect.");
+    } else if anyway {
+        println!("Kept anyway. Paired phones learn about it when they next connect.");
+    } else {
+        return Err("Not every step worked, so nothing was changed.".into());
+    }
+    Ok(())
+}
 pub fn run(c: &Client, args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let view = match args.as_slice() {
@@ -152,6 +188,26 @@ pub fn run(c: &Client, args: &[String]) -> Result<()> {
             )?;
             println!("Saved.");
             return Ok(());
+        }
+        ["relay", "off"] => {
+            call(c, "/phones/relay/remove", json!({}))?;
+            println!("Removed. Phones no longer use the relay.");
+            return Ok(());
+        }
+        ["address", "off"] => {
+            call(c, "/phones/address", json!({"address":""}))?;
+            println!("Removed. Phones no longer use that address.");
+            return Ok(());
+        }
+        // A setup code is a secret, so it is asked for and never part of the command.
+        ["relay"] => return tested(c, "/phones/relay", json!({"code":setup_code()?})),
+        ["relay", "test"] => return tested(c, "/phones/relay", json!({})),
+        ["address", address] => {
+            return tested(c, "/phones/address", json!({"address":address}));
+        }
+        ["address", address, "anyway"] => {
+            let body = json!({"address":address,"anyway":true});
+            return tested(c, "/phones/address", body);
         }
         ["remove", id] => {
             call(c, "/phones/remove", json!({"id":id}))?;

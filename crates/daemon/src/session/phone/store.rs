@@ -142,6 +142,9 @@ pub(in crate::session) struct Book {
     pub paused_until: f64,
     #[serde(default = "default_port")]
     pub port: u16,
+    /// The person's own address for this computer from outside, with an optional port.
+    #[serde(default)]
+    pub address: String,
     #[serde(default)]
     pub phones: Vec<Phone>,
     #[serde(flatten)]
@@ -157,6 +160,7 @@ impl Default for Book {
             enabled: false,
             paused_until: 0.,
             port: DEFAULT_PORT,
+            address: String::new(),
             phones: vec![],
             other: BTreeMap::new(),
         }

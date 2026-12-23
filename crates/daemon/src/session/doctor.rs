@@ -237,6 +237,9 @@ pub(super) async fn run(s: &Session) -> Result {
     if let Some((ok, detail, fix)) = s.phones.check() {
         rows.push(check("Phone access", ok, &detail, &fix));
     }
+    if let Some((ok, detail, fix)) = s.phones.check_relay() {
+        rows.push(check("Relay for phones", ok, &detail, &fix));
+    }
     let mut status = s.state.clone();
     s.runtime_status(&mut status);
     let error = &status.last_error;

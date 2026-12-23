@@ -16,6 +16,8 @@ import org.kde.kirigami as Kirigami
  * When a phone has proved the code, both screens show four words, and only "Yes, the
  * same words" here lets it in. Leaving the page closes an open pairing.
  *
+ * The ways in from outside the home network are PhoneAway.qml.
+ *
  * The daemon never changes a firewall: the page shows the command to run instead.
  * `page` is the DaemonSettings.qml store and only its `client` is used.
  */
@@ -47,12 +49,14 @@ ColumnLayout {
             retry.restart();
         });
     }
-    function send(path, body) {
+    // `done` gets the answer, for what is not part of `info`.
+    function send(path, body, done) {
         busy = true;
         problem = "";
         page.client.request("POST", path, body, data => {
             phones.busy = false;
             if (data.phones) phones.info = data;
+            if (done) done(data);
         }, data => {
             phones.busy = false;
             phones.problem = data?.error || Messages.i18n("That did not work.");
@@ -309,6 +313,13 @@ ColumnLayout {
         }
     }
 
+    PhoneAway {
+        objectName: "phonesAway"
+        visible: phones.info?.enabled ?? false
+        Layout.fillWidth: true
+        phones: phones
+    }
+
     // --- Reaching this computer ----------------------------------------------------------------------
     ColumnLayout {
         objectName: "phonesNetwork"
@@ -319,7 +330,7 @@ ColumnLayout {
         QQC2.Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: Messages.i18n("At home, the phone finds this computer by itself. Away from home, connect the phone to your own VPN first. This computer's addresses: %1", (phones.info?.addresses ?? []).join(", "))
+            text: Messages.i18n("The phone and this computer talk directly while both are in the same network. This computer's addresses: %1", (phones.info?.addresses ?? []).join(", "))
         }
         RowLayout {
             QQC2.Label { text: Messages.i18n("Port:") }

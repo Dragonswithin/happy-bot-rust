@@ -56,12 +56,16 @@ async fn bind(port: u16) -> std::io::Result<TcpListener> {
     }
 }
 
+/// The handshake of every path. It asks the hub about each key.
+pub(super) fn acceptor(hub: &Arc<Hub>) -> Result<TlsAcceptor> {
+    let asked = hub.clone();
+    hub.identity()?
+        .acceptor(Arc::new(move |pin| asked.admission(pin)))
+}
+
 pub(super) async fn start(session: Arc<Session>, port: u16) -> Result<Listener> {
     let hub = session.phones.clone();
-    let asked = hub.clone();
-    let acceptor = hub
-        .identity()?
-        .acceptor(Arc::new(move |pin| asked.admission(pin)))?;
+    let acceptor = acceptor(&hub)?;
     let socket = bind(port).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
             Fault::new(
@@ -101,7 +105,7 @@ pub(super) async fn start(session: Arc<Session>, port: u16) -> Result<Listener> 
     Ok(Listener { task, port })
 }
 
-/// One phone's connection over any stream: a socket here, a relay's pipe later.
+/// One phone's connection over any stream: a socket here, a pipe in `relay.rs`.
 pub(super) async fn serve<S>(session: Arc<Session>, acceptor: TlsAcceptor, stream: S)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,

@@ -309,6 +309,9 @@ pub(super) async fn route(s: Arc<Session>, req: Request<Body>) -> Response<Body>
             | "/phones/pair"
             | "/phones/pair/answer"
             | "/phones/pair/cancel"
+            | "/phones/relay"
+            | "/phones/relay/remove"
+            | "/phones/address"
             | "/phones/remove"
             | "/phones/update",
         ) => super::phone::desk::route(&s, &r).await,

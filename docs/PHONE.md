@@ -63,6 +63,8 @@ that can do nearly the same. The boundary is in the code:
 | `phone/routes.rs` | What a phone may call |
 | `phone/desk.rs` | What the app, Settings and the CLI may call (`/phones…`) |
 | `phone/announce.rs` | The announcement on the home network |
+| `phone/away.rs` | The ways in from outside: the person's own address or relay, their tests, and what phones are told |
+| `phone/relay.rs` | The outgoing connection to the relay, and a pipe for each phone that comes through it |
 | `phone/chat.rs` | Asking, following, stopping, approvals, saved chats and the state feed |
 | `phone/ledger.rs` | `requests.json`: the requests already sent, so that none runs twice |
 | `phone/confirm.rs` | The text of a dangerous action and the check of its signature |
@@ -83,6 +85,33 @@ phone can come back after a lost connection and carry on where it was. The state
 feed says "still here" every 15 seconds, or as seldom as every five minutes for an
 app that only stays connected, because each line wakes the phone. A desktop
 turn still ends when its reader hangs up. A phone's turn runs to its end.
+
+## Away from home
+
+At home a phone finds this computer by itself. For everywhere else the person sets
+up one of two things in Settings, or with `happy-bot phone address` and
+`happy-bot phone relay`. Each is tested step by step and kept only when it worked.
+
+- **An own address**, for a VPN or a forwarded port. The phone connects to the same
+  listener. The test goes to the address and looks for this computer's own key. A
+  router may not pass a call back to itself, so an address may be kept anyway.
+- **An own relay**, a small program from the phone app's project that the person runs.
+  This computer holds one outgoing connection to it, so nothing at home is opened.
+  Each phone that comes in becomes a pipe of bytes, which goes into the same TLS
+  handshake and the same router as a socket on the home network. The relay sees
+  addresses, times and sizes, and never the content. The contract is `docs/RELAY.md`
+  in that project.
+
+`GET /v1/status` tells a paired phone about both. For a relay it holds a ticket that
+is derived from the setup code and this phone's key: it opens the relay for that phone
+only, and stops working when the phone is removed. The setup code itself stays here.
+
+The connection to the relay exists only while phone access is on and not paused. When
+it breaks, Happy Bot tries again after one second and then ever more slowly, up to a
+minute. Settings and the self-check show its state.
+
+`crates/daemon/tests/contract/phone_relay.rs` tests this against a stand-in. Set
+`HAPPY_BOT_RELAY` to the built relay program to run the same tests against the real one.
 
 ## Rules
 
@@ -108,6 +137,7 @@ turn still ends when its reader hangs up. A phone's turn runs to its end.
   (RFC 8291). The service sees an address, a size and a time.
   `phones/push.key` identifies the sender to it and opens nothing.
 - A phone's name is written to the action history with everything it changes.
+- `phones/relay.json` holds the relay's setup code. No answer, export or log repeats it.
 - Logs hold no phone name, address, key, code, question or answer.
 
 ## Dependencies
@@ -123,6 +153,8 @@ turn still ends when its reader hangs up. A phone's turn runs to its end.
   WebP and GIF decoders are built.
 - Wake-ups use what was already there: AWS-LC for the encryption and `reqwest` to
   send. The two RFCs are about a hundred lines, so no push library was added.
+- `tokio-tungstenite` speaks WebSocket to the relay, on a connection that `reqwest`
+  opens. Only its framing is built, without a TLS or network feature.
 - All of these are Linux dependencies. On Windows nothing listens for phones.
 - Avahi announces the computer when it is running. Without it, pairing by code
   still works, because the code holds the addresses.

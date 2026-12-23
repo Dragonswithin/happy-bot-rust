@@ -20,11 +20,11 @@ use std::sync::Arc;
 use tokio_rustls::{
     TlsAcceptor,
     rustls::{
-        CertificateError, DigitallySignedStruct, DistinguishedName, Error, ServerConfig,
-        SignatureScheme,
-        client::danger::HandshakeSignatureValid,
+        CertificateError, ClientConfig, DigitallySignedStruct, DistinguishedName, Error,
+        ServerConfig, SignatureScheme,
+        client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
         crypto::{CryptoProvider, aws_lc_rs, verify_tls13_signature},
-        pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, UnixTime},
+        pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime},
         server::{
             NoServerSessionStorage, ParsedCertificate,
             danger::{ClientCertVerified, ClientCertVerifier},
@@ -105,6 +105,73 @@ impl Identity {
         build()
             .map(|config| TlsAcceptor::from(Arc::new(config)))
             .map_err(|_| unusable())
+    }
+}
+
+/// What a handshake with another key than the expected one says.
+pub(super) const OTHER_KEY: &str = "the key is another one";
+/// A client that accepts one key and no other. Names and dates mean nothing.
+pub(super) fn only(pin: &Pin) -> Result<ClientConfig> {
+    let provider = Arc::new(aws_lc_rs::default_provider());
+    Ok(ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&TLS13])
+        .map_err(|_| unusable())?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(OnlyKey {
+            pin: *pin,
+            provider,
+        }))
+        .with_no_client_auth())
+}
+struct OnlyKey {
+    pin: Pin,
+    provider: Arc<CryptoProvider>,
+}
+impl std::fmt::Debug for OnlyKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OnlyKey")
+    }
+}
+impl ServerCertVerifier for OnlyKey {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _name: &ServerName<'_>,
+        _ocsp: &[u8],
+        _now: UnixTime,
+    ) -> std::result::Result<ServerCertVerified, Error> {
+        if pin_of(end_entity)? == self.pin {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            Err(Error::General(OTHER_KEY.into()))
+        }
+    }
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, Error> {
+        Err(Error::General("TLS 1.2 is not offered".into()))
+    }
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, Error> {
+        verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }
 

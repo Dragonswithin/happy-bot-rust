@@ -1248,6 +1248,8 @@ mod phone_everyday;
 mod phone_files;
 #[path = "contract/phone_fixture.rs"]
 mod phone_fixture;
+#[path = "contract/phone_relay.rs"]
+mod phone_relay;
 #[path = "contract/phone_tools.rs"]
 mod phone_tools;
 #[path = "../src/session/photos/samples.rs"]

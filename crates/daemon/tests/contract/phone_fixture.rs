@@ -86,6 +86,20 @@ pub fn b64(bytes: &[u8]) -> String {
 pub fn unb64(text: &str) -> [u8; 32] {
     URL_SAFE_NO_PAD.decode(text).unwrap().try_into().unwrap()
 }
+/// A client that accepts one server key, whatever its certificate says.
+pub fn pinned(pin: [u8; 32]) -> tokio_rustls::TlsConnector {
+    let check = Arc::new(Pinned {
+        wanted: Some(pin),
+        seen: Mutex::default(),
+    });
+    let config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(check)
+        .with_no_client_auth();
+    Arc::new(config).into()
+}
 fn key() -> KeyPair {
     KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap()
 }
@@ -135,6 +149,10 @@ impl FakePhone {
         }
         let seen = check.seen.lock().unwrap().unwrap();
         Ok((StreamOwned::new(tls, socket), seen))
+    }
+    /// Whether this phone's key is turned away.
+    pub fn get_refused(&self) -> bool {
+        self.call("GET", "/v1/status", &Value::Null).is_err()
     }
     /// One request on its own connection.
     pub fn call(&self, method: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
@@ -369,10 +387,17 @@ pub fn phones_until(d: &Daemon, ready: impl Fn(&Value) -> bool) -> Value {
 }
 /// Switches phone access on and returns its port.
 pub fn switch_on(d: &Daemon) -> u16 {
-    let port = free_port();
-    d.post("/phones", json!({"enabled":true,"port":port}), 200);
-    phones_until(d, |v| v["state"] == "on");
-    port
+    // A test beside this one may take a free port before the daemon does.
+    for _ in 0..5 {
+        let port = free_port();
+        d.post("/phones", json!({"enabled":true,"port":port}), 200);
+        let settled =
+            |v: &Value| v["port"] == port && (v["state"] == "on" || v["state"] == "failed");
+        if phones_until(d, settled)["state"] == "on" {
+            return port;
+        }
+    }
+    panic!("no free port for phone access");
 }
 /// Pairs a new phone with the given permissions, through every step.
 pub fn paired(d: &Daemon, permissions: Value) -> FakePhone {
