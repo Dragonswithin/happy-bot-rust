@@ -12,6 +12,7 @@
 #include <QWinEventNotifier>
 #include <objbase.h>
 #include <shobjidl.h>
+#include <algorithm>
 
 namespace winhost {
 void startSession() {
@@ -68,6 +69,31 @@ QIcon onTaskbar(const QIcon &icon) {
     return painted;
 }
 
+namespace {
+// QImage::fromHBITMAP would leave out how transparent each point is.
+QImage read(HBITMAP picture) {
+    BITMAP about{};
+    if (!GetObjectW(picture, sizeof(about), &about) || about.bmWidth <= 0 || about.bmHeight <= 0) return {};
+    QImage image(about.bmWidth, about.bmHeight, QImage::Format_ARGB32_Premultiplied);
+    BITMAPINFO wanted{};
+    wanted.bmiHeader.biSize = sizeof(wanted.bmiHeader);
+    wanted.bmiHeader.biWidth = about.bmWidth;
+    wanted.bmiHeader.biHeight = -about.bmHeight;  // from the top down, as in QImage
+    wanted.bmiHeader.biPlanes = 1;
+    wanted.bmiHeader.biBitCount = 32;
+    wanted.bmiHeader.biCompression = BI_RGB;
+    const HDC screen = GetDC(nullptr);
+    const int rows = GetDIBits(screen, picture, 0, UINT(about.bmHeight), image.bits(), &wanted, DIB_RGB_COLORS);
+    ReleaseDC(nullptr, screen);
+    if (rows != about.bmHeight) return {};
+    // Pictures of fewer colors come without transparency, which reads as invisible.
+    const auto *points = reinterpret_cast<const QRgb *>(image.constBits());
+    const bool visible = std::any_of(points, points + qsizetype(about.bmWidth) * about.bmHeight,
+                                     [](QRgb point) { return qAlpha(point) != 0; });
+    return visible ? image : image.convertToFormat(QImage::Format_RGB32);
+}
+}
+
 QImage ShellIcons::requestImage(const QString &escaped, QSize *size, const QSize &wanted) {
     // Qt leaves the backslashes and braces as the page had to write them, such as %5C.
     const auto address = QUrl::fromPercentEncoding(escaped.toUtf8());
@@ -80,7 +106,7 @@ QImage ShellIcons::requestImage(const QString &escaped, QSize *size, const QSize
                                                   IID_PPV_ARGS(&item)))) {
             HBITMAP picture = nullptr;
             if (SUCCEEDED(item->GetImage({side, side}, SIIGBF_ICONONLY, &picture))) {
-                image = QImage::fromHBITMAP(picture);
+                image = read(picture);
                 DeleteObject(picture);
             }
             item->Release();

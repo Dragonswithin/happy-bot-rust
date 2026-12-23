@@ -198,5 +198,11 @@ void GlobalShortcut::askAgain() {
         asking.stop();
         return;
     }
+    // Only the program that got the last input may come forward. After Escape that can be
+    // the taskbar, and then Windows refuses about every seventh time, however often it is
+    // asked. An event that moves nothing makes it this program.
+    INPUT nothing{};
+    nothing.type = INPUT_MOUSE;
+    SendInput(1, &nothing, sizeof(nothing));
     SetForegroundWindow(window);
 }
