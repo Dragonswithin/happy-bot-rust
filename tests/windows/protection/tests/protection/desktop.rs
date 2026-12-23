@@ -6,7 +6,7 @@
 //! on the user's desktop, and protected on a desktop of its own. The last one is
 //! how Happy Bot would run commands, so that is the one that must see nothing.
 //! The middle one is printed to show what the library's rules do alone.
-use crate::place::{Network, Place, SECRET, powershell, started};
+use crate::place::{Network, Place, SECRET, powershell, proven, started};
 use std::{
     env,
     io::{BufRead, BufReader, Read},
@@ -98,10 +98,7 @@ fn the_users_desktop_is_out_of_reach() {
         "hooked the keyboard",
         "a key arrived",
     ] {
-        assert!(
-            control.lines().any(|l| l == ability),
-            "the control lacks \"{ability}\", so this proves nothing"
-        );
+        proven(ability, control.lines().any(|l| l == ability));
         if own.lines().any(|l| l == ability) {
             open.push(ability);
         }

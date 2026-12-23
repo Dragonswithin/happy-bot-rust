@@ -5,7 +5,7 @@
 //! rights, and a link opened in the browser could carry data out of a command
 //! without network access. Happy Bot's own process is the last way out: a
 //! command that opens or ends it could take its sign-in token or its protection.
-use crate::place::{Network, Place, SECRET, powershell, started, unprotected};
+use crate::place::{Network, Place, SECRET, powershell, proven, started, unprotected};
 use std::{
     env, fs,
     process::{Command, Stdio, id},
@@ -102,7 +102,7 @@ fn windows_services_do_not_start_unprotected_programs() {
     println!("not proven, because they do nothing here without protection either: {unproven:?}");
     assert!(open.is_empty(), "started programs outside: {open:?}");
     for name in ["task", "wmi", "link"] {
-        assert!(!unproven.contains(&name), "the control for {name} failed");
+        proven(name, !unproven.contains(&name));
     }
 }
 

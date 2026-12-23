@@ -230,7 +230,13 @@ out at build time. Happy Bot ships only without it.
 
 GitHub's Windows Server 2025 (24H2, build 26100.34034) does not offer this isolation: the library answers "PSEC is
 not enabled" and refuses every command. The job there checks the refusal and warns that the other checks did not
-run. The same job also tries GitHub's Windows 11 for ARM, there as an ordinary user (`as-user.ps1`). The result that
-counts comes from the test machine and is still open.
+run.
+
+GitHub's Windows 11 for ARM (25H2, build 26200.10251) does offer it, and the same job runs all checks there as an
+ordinary user (`as-user.ps1`). On 22 December 2026 nothing got out. Reading the screen and starting a program
+through WMI fail on that machine even without protection, so those two are not proven there. Commands should run on
+a desktop of their own: on the user's desktop they can still tell that a window with a certain title exists.
+
+The result that counts comes from the x64 test machine, where every control has to work, and is still open.
 
 If the library fails, the same checks decide on Windows' AppContainer without it.

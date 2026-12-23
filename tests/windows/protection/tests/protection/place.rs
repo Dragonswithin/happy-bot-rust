@@ -147,6 +147,20 @@ pub fn unprotected(command: &str) -> bool {
         .status()
         .is_ok_and(|s| s.success())
 }
+/// A control must work without the protection, or the check proves nothing. Some
+/// computers cannot show every control; `PROTECTION_MAY_LACK` names those,
+/// separated by commas. The test machine must show all of them.
+pub fn proven(control: &str, worked: bool) {
+    if worked {
+        return;
+    }
+    let lacking = env::var("PROTECTION_MAY_LACK").unwrap_or_default();
+    assert!(
+        lacking.split(',').any(|name| name == control),
+        "without protection \"{control}\" does not work either, so this proves nothing"
+    );
+    println!("NOT PROVEN on this computer: {control}");
+}
 /// Only a command that ran to its end proves that something was stopped. One
 /// that hung at its start would otherwise look like a program that was blocked.
 pub fn started(done: &Done) {
