@@ -124,7 +124,9 @@ use super::{
 };
 #[cfg(windows)]
 use absent::*;
-pub(super) use approval::{Repeats, dispatch, serve, summary};
+#[cfg(target_os = "linux")]
+pub(super) use approval::summary;
+pub(super) use approval::{Repeats, dispatch, serve};
 pub(super) use connected::{Connected, alias as bridged_name};
 #[cfg(target_os = "linux")]
 pub(super) use desktop::undo as undo_desktop;
