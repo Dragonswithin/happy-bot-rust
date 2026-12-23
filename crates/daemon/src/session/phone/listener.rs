@@ -8,8 +8,14 @@ use super::{Admission, Hub, Peer, routes, tls};
 use crate::session::{
     Session,
     api::{Fault, Result},
+    unread,
 };
-use axum::{Extension, Router, extract::State, http::Request};
+use axum::{
+    Extension, Router,
+    extract::State,
+    http::{Request, Version},
+    middleware,
+};
 use hyper_util::{
     rt::{TokioExecutor, TokioIo, TokioTimer},
     server::conn::auto::Builder,
@@ -135,6 +141,16 @@ where
             },
         )
         .layer(Extension(Peer(pin)))
+        // HTTP/2 can refuse one request and keep the connection. HTTP/1 has to read it all.
+        .layer(middleware::from_fn(
+            |request: Request<axum::body::Body>, next: middleware::Next| async move {
+                if request.version() == Version::HTTP_2 {
+                    next.run(request).await
+                } else {
+                    unread::finish(request, next).await
+                }
+            },
+        ))
         .with_state(session);
     let mut builder = Builder::new(TokioExecutor::new());
     builder

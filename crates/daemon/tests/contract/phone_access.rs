@@ -282,3 +282,16 @@ fn permissions_and_folders_are_set_at_the_computer() {
         d.post("/phones/update", bad, 400);
     }
 }
+
+#[test]
+fn a_question_that_is_too_long_still_gets_its_answer() {
+    let d = phone_daemon(json!({}));
+    switch_on(&d);
+    let phone = paired(&d, json!({}));
+    let body = json!({"request_id":"long-0001","message":"x".repeat(6_000_000)});
+    // Closing the connection on what is still being sent would destroy the answer.
+    for _ in 0..3 {
+        let (status, reply) = phone.call("POST", "/v1/ask", &body).unwrap();
+        assert_eq!((status, &reply["code"]), (400, &json!("invalid")));
+    }
+}
