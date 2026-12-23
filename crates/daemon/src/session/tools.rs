@@ -18,16 +18,11 @@ mod basics;
 #[cfg(target_os = "linux")]
 mod browser;
 mod connected;
-#[cfg(target_os = "linux")]
-mod conversions;
-#[cfg(windows)]
-#[path = "tools/conversions/windows.rs"]
 mod conversions;
 #[cfg(target_os = "linux")]
 mod defaults;
 #[cfg(target_os = "linux")]
 mod desktop;
-#[cfg(target_os = "linux")]
 mod developer;
 #[cfg(any(windows, test))]
 mod differences;

@@ -78,7 +78,7 @@ Item {
             verify(findChild(overview, "openSetupStep-chat"));
             compare(ids(welcome.catalog),
                     ["field", "files", "web", "calculate", "help", "calendar", "tasks", "pictures", "mascot"]);
-            for (const id of ["shell", "gui", "system"]) verify(!ids(behaviour.groups).includes(id));
+            for (const id of ["gui", "system"]) verify(!ids(behaviour.groups).includes(id));
             verify(ids(behaviour.groups).includes("files"));
             verify(!behaviour.typingOffered);
             verify(!findChild(notifications, "mascot_nudges").visible);
@@ -112,6 +112,10 @@ Item {
             compare(label(), "Run commands and open a terminal");
             leaveOut(["terminal", "plugins"]);
             compare(label(), "Run commands");
+            // The other tools of the group need no protection.
+            leaveOut(["shell", "terminal"]);
+            compare(label(), "See and stop running programs, check the network and open files in the editor");
+            leaveOut(["terminal", "plugins"]);
             tryVerify(() => !findChild(behaviour, "terminalChoice").visible);
             tryVerify(() => !findChild(behaviour, "loadPlugins").visible);
             verify(findChild(behaviour, "commandTimePresets").visible);

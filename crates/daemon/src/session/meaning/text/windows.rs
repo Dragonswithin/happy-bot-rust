@@ -19,7 +19,7 @@ async fn read(part: Part, bytes: &[u8], max: usize, seconds: u64) -> Result<Opti
     let mut command = Command::new(own);
     command.args(documents::arguments(part));
     let out = process::run(&mut command, bytes, max, seconds).await?;
-    if out.code == Some(documents::NO_RECOGNITION) {
+    if out.code == Some(documents::MISSING) {
         return Err(Fault::new(
             "unavailable",
             "Windows cannot read text in pictures in any of your languages. Add a language with text recognition in Settings, under Language & region.",

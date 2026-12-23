@@ -43,8 +43,10 @@ pub mod origin;
 pub mod process;
 #[cfg(feature = "commands")]
 pub mod protection;
+pub mod reach;
 pub mod recent;
 pub mod recycle;
+pub mod running;
 mod session;
 pub mod sound;
 pub mod surroundings;
@@ -57,11 +59,17 @@ pub(crate) fn user_sid() -> io::Result<&'static [u8]> {
     if let Some(sid) = SID.get() {
         return Ok(sid);
     }
+    // SAFETY: this names the running process and needs no closing.
+    let sid = owner(unsafe { GetCurrentProcess() })?;
+    Ok(SID.get_or_init(|| sid))
+}
+/// The SID of the user for whom this process runs.
+fn owner(process: HANDLE) -> io::Result<Vec<u8>> {
     // SAFETY: the buffer is aligned for TOKEN_USER and as large as Windows was
     // told. The SID lies inside it and is copied before it goes away.
-    let sid = unsafe {
+    unsafe {
         let mut token = HANDLE::default();
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
+        OpenProcessToken(process, TOKEN_QUERY, &mut token)?;
         let mut buffer = [0u64; 32];
         let mut length = 0;
         let result = GetTokenInformation(
@@ -74,9 +82,9 @@ pub(crate) fn user_sid() -> io::Result<&'static [u8]> {
         let _ = CloseHandle(token);
         result?;
         let sid = (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid;
-        std::slice::from_raw_parts(sid.0.cast::<u8>(), GetLengthSid(sid) as usize).to_vec()
-    };
-    Ok(SID.get_or_init(|| sid))
+        let length = GetLengthSid(sid) as usize;
+        Ok(std::slice::from_raw_parts(sid.0.cast::<u8>(), length).to_vec())
+    }
 }
 /// The last part of the SID. It is unique among the accounts of one computer
 /// and starts at 1000 for people. Zero when Windows does not say.

@@ -6,8 +6,9 @@
 //! server in the test itself; nothing leaves this computer. `session/harness.rs`
 //! starts both. `session/tools.rs` holds the scenarios of the file tools,
 //! `session/services.rs` those of mail, calendars, documents, lists and tool servers,
-//! `session/papers.rs` those of PDF files and pictures on Windows, and
-//! `session/commands.rs` those of protected commands there.
+//! and three hold what only Windows does in its own way: `session/papers.rs` reads and
+//! makes documents, pictures and sound, `session/computer.rs` looks after running
+//! programs and the network, and `session/commands.rs` runs protected commands.
 use happy_bot_platform::{SessionDir, disk};
 use serde_json::{Value, json};
 use std::{
@@ -21,6 +22,9 @@ use std::{
 #[cfg(all(windows, feature = "commands"))]
 #[path = "session/commands.rs"]
 mod commands;
+#[cfg(windows)]
+#[path = "session/computer.rs"]
+mod computer;
 #[path = "session/harness.rs"]
 mod harness;
 #[cfg(windows)]

@@ -4,7 +4,7 @@
 //! `NAMES` list is empty, so `registry` never offers these tools to a model and
 //! the dispatcher never reaches `run`. When a tool is ported, its stand-in goes
 //! away. See `session::absent` for the features around the assistant.
-use super::{Result, Turn, Value};
+use super::{Result, Value};
 use crate::session::{Session, absent::later};
 
 /// Tools that work on files, from the chat's project folder.
@@ -109,24 +109,13 @@ pub(super) mod desktop {
     }
 }
 
-/// Commands and programs. They come only together with their protection.
-macro_rules! programs {
-    ($($name:ident)*) => {$(
-        pub(super) mod $name {
-            use super::*;
-            pub(in crate::session) const NAMES: &[&str] = &[];
-            pub(in crate::session) async fn run(_: &Turn, _: &str, _: &Value) -> Result<String> {
-                later()
-            }
-        }
-    )*};
-}
-programs! { developer }
-
 /// Until the protection has passed on the test machine (docs/WINDOWS.md).
 #[cfg(not(feature = "commands"))]
 pub(super) mod shell {
-    use super::{super::gate::Assessment, *};
+    use super::{
+        super::{Turn, gate::Assessment},
+        *,
+    };
     pub(in crate::session) const NAMES: &[&str] = &[];
     pub(in crate::session) fn assess(_: &str, _: &str, _: &Value) -> Result<Assessment> {
         later()

@@ -64,13 +64,15 @@ ColumnLayout {
         { name: "gui", label: Messages.i18n("Press buttons and type in other applications") },
         { name: "system", label: Messages.i18n("Change sound, network, Bluetooth, displays, appearance and power") },
         { name: "files", label: Messages.i18n("Create, move, write and trash files") },
-        { name: "shell", label: section.terminalOffered ? Messages.i18n("Run commands and open a terminal") : Messages.i18n("Run commands") },
+        { name: "shell", label: section.terminalOffered ? Messages.i18n("Run commands and open a terminal")
+            : section.commandsOffered ? Messages.i18n("Run commands")
+            : Messages.i18n("See and stop running programs, check the network and open files in the editor") },
         { name: "phone", label: Messages.i18n("Use your phone: ring it, send to it, and what its app or KDE Connect allows") },
         { name: "schedule", label: Messages.i18n("Manage reminders, notes, to-dos, routines, and your calendar, contacts and mail") },
         { name: "notifications", label: Messages.i18n("Read your notifications, open them and press their buttons") },
         { name: "browser", label: Messages.i18n("Use your web browser's tabs, read its page and fill in forms after you approve") },
         { name: "home", label: Messages.i18n("Control your Home Assistant (locks and alarms always ask first)") },
-    ].filter(group => !SharedUiPreferences.missing.includes(group.name))
+    ].filter(group => group.name === "shell" || !SharedUiPreferences.missing.includes(group.name))
     readonly property bool typingOffered: !SharedUiPreferences.missing.includes("gui")
     readonly property bool commandsOffered: !SharedUiPreferences.missing.includes("shell")
     readonly property bool terminalOffered: section.commandsOffered && !SharedUiPreferences.missing.includes("terminal")

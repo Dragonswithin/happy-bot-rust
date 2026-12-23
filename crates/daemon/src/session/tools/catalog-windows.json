@@ -1,4 +1,9 @@
 {
+  "convert_file": {
+    "parameters": {
+      "to": "png, jpg, tiff, bmp, gif, ico, pdf, mp3, m4a, flac, wav, mp4"
+    }
+  },
   "disk_usage": {
     "description": "Read the free space and capacity of the drive behind a path with scope='filesystem'. Use scope='folder' for sizes of a folder's immediate children."
   },
@@ -17,6 +22,9 @@
       "path": "Use the absolute path exactly as provided, such as C:\\Users\\Ada\\Documents. Use ~ for the user's home."
     }
   },
+  "open_in_editor": {
+    "description": "Open a text file in the editor, at a line if the installed editor can do that. Other documents open in their usual application."
+  },
   "restore_from_trash": {
     "description": "Put an item from the Recycle Bin back where it came from."
   },
@@ -25,6 +33,9 @@
   },
   "select_workspace": {
     "description": "Set the existing project folder for this chat when the user chooses one. New documents, spreadsheets and presentations are saved here by default. File reads, edits and project searches can use relative paths."
+  },
+  "stop_process": {
+    "description": "Stop a program of the user's by pid or name. One with windows is asked to close them and can offer to save. Others end at once."
   },
   "text_from_image": {
     "parameters": {

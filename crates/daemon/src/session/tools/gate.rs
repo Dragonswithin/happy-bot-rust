@@ -427,9 +427,6 @@ mod tests {
         );
         assert!(assess("", "current_time", &json!({}), 0).is_none());
         let stop = assess("", "stop_process", &json!({"process":"1"}), 0);
-        assert_eq!(
-            stop.map(|a| a.risk),
-            cfg!(target_os = "linux").then_some("danger")
-        );
+        assert_eq!(stop.map(|a| a.risk), Some("danger"));
     }
 }

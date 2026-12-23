@@ -197,6 +197,9 @@ After `cargo build --workspace --locked` and `desktop/build.sh`, run `tests/plas
   through COM, shows notifications, plays sounds, and reads monitors, drives, Bluetooth devices and the battery.
   windows-core belongs to it and is named directly because the `implement` macro, which writes the object that
   watches every deletion, needs it.
+- lopdf (MIT, approved 22 December 2026, Windows builds only, without its default features) joins PDF files and saves
+  single pages, which Windows cannot do. It runs in the short-lived program that makes documents, never in the daemon.
+  Linux uses Poppler's programs for the same tools.
 - mxc-sdk (MIT, approved 22 December 2026, Windows builds with the feature `commands` only) is Microsoft's library for
   Windows' process isolation, which protects commands as bubblewrap does on Linux. The version is exact, because the
   hostile checks in `tests/windows/protection` prove that one. `.cargo/config.toml` keeps its reporting component out.

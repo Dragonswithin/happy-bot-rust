@@ -4,7 +4,8 @@
 icons are kept in this repository (`licenses`). What Qt itself is made of comes
 from the records Qt ships (`sbom`), and the Rust libraries bring their own files,
 which cargo has unpacked for the build. A library without a licence file stops
-the build, so nothing is left out silently. Needs cargo on the PATH.
+the build, so nothing is left out silently, unless `SIBLINGS` names another library
+of the same project that has it. Needs cargo on the PATH.
 """
 
 import json
@@ -15,6 +16,8 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 TARGET = "x86_64-pc-windows-msvc"
 FILES = ("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "UNLICENSE")
+# Libraries published without their licence file, and the one of the same project that has it.
+SIBLINGS = {"alloc-stdlib": "alloc-no-stdlib"}
 ABOUT = """Happy Bot is free software under the MIT licence (Happy Bot.txt). It contains:
 
 - Qt {qt}, https://www.qt.io, under the GNU Lesser General Public License 3 (LGPL-3.0.txt, which builds on
@@ -35,12 +38,20 @@ def rust(root):
                              cwd=root, check=True, capture_output=True, encoding="utf-8")
     metadata = json.loads(listing.stdout)
     used = {node["id"] for node in metadata["resolve"]["nodes"]}
+    libraries = {p["name"]: p for p in metadata["packages"] if p["id"] in used and p["source"]}
+
+    def files(library):
+        folder = Path(library["manifest_path"]).parent
+        return sorted(file for file in folder.iterdir() if file.is_file() and file.name.upper().startswith(FILES))
+
     parts = []
     for library in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):
         if library["id"] not in used or library["source"] is None:
             continue
-        folder = Path(library["manifest_path"]).parent
-        texts = sorted(file for file in folder.iterdir() if file.is_file() and file.name.upper().startswith(FILES))
+        texts = files(library)
+        sibling = libraries.get(SIBLINGS.get(library["name"]))
+        if not texts and sibling and all(library[k] == sibling[k] for k in ("repository", "license", "authors")):
+            texts = files(sibling)
         if not texts:
             raise SystemExit(f"{library['name']} {library['version']} has no licence file")
         title = f"{library['name']} {library['version']} ({library['license']})"

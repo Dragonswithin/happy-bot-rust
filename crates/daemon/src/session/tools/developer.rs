@@ -1,155 +1,51 @@
 //! Power-user tools: processes, containers, network checks and the editor.
 //!
 //! Port of Happy Bot KDE `tools/developer.py` (Git is in `git`, the journal
-//! and user services in `services`). Each is a bounded wrapper so a small
-//! model gets a short, readable answer: `processes` (`ps`), `stop_process`
-//! (SIGTERM to the user's own matching processes, never the daemon itself;
-//! always `danger`), `containers` (Docker or Podman), `network_check` (DNS,
-//! `ping` and a TCP connect; Local Only allows loopback hosts only) and
-//! `open_in_editor` (Okular for PDF, EPUB and DjVu at a page, else Kate at a
-//! line, else `xdg-open`, whose failure is reported instead of "Opened").
-//! Container names and hosts are validated before any program runs. A missing
-//! program is unavailable; a program's own error is the failure.
+//! and user services in `services`). Each gives a short, readable answer to a
+//! small model: `processes`, `stop_process` (the user's own matching programs,
+//! never the daemon itself; always `danger`), `containers`, `network_check` (DNS,
+//! ping and a TCP connect; Local Only allows loopback hosts only) and
+//! `open_in_editor`. This file holds the rules, which are the same everywhere,
+//! and checks every argument first. `system` does the work: `linux` with the
+//! programs of Linux, `windows` with Windows itself, which has no `containers`.
 use super::{Fault, Result, Turn, Value, gate, limit, paths, required};
-use crate::session::platform;
-use happy_bot_platform::process::detach;
 use regex::Regex;
 use std::{
     net::{TcpStream, ToSocketAddrs},
-    process::Stdio,
     sync::LazyLock,
     time::{Duration, Instant},
 };
 
-pub(super) const NAMES: &[&str] = &[
-    "processes",
-    "stop_process",
-    "containers",
-    "network_check",
-    "open_in_editor",
-];
+#[cfg(target_os = "linux")]
+#[path = "developer/linux.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "developer/windows.rs"]
+mod system;
+pub(super) use system::NAMES;
 
-fn text(out: &crate::session::process::Output) -> String {
-    let body = if out.stdout.is_empty() {
-        &out.stderr
-    } else {
-        &out.stdout
-    };
-    String::from_utf8_lossy(body).trim().to_owned()
-}
-async fn matching(target: &str) -> Result<Vec<(i32, String)>> {
-    let numeric = !target.is_empty() && target.bytes().all(|b| b.is_ascii_digit());
-    let uid = platform::uid().to_string();
-    let args: Vec<&str> = if numeric {
-        vec!["-o", "pid=,comm=", "-p", target]
-    } else {
-        vec!["-u", &uid, "-o", "pid=,comm="]
-    };
-    let out = gate::outcome("ps", &args, 5).await?;
-    let wanted = target.to_lowercase();
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| {
-            let (pid, name) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
-            let pid: i32 = pid.parse().ok()?;
-            (numeric || name.to_lowercase().contains(&wanted))
-                .then(|| (pid, name.trim().to_owned()))
-        })
-        .collect())
-}
 async fn stop(args: &Value) -> Result<String> {
-    let target = args["process"].as_str().unwrap_or("").trim().to_owned();
+    let target = args["process"].as_str().unwrap_or("").trim();
     if target.is_empty() {
         return Err(Fault::invalid(
             "'process' is required: a pid or program name",
         ));
     }
-    let me = std::process::id() as i32;
-    let found: Vec<_> = matching(&target)
-        .await?
-        .into_iter()
-        .filter(|(pid, _)| *pid != me)
-        .collect();
-    if found.is_empty() {
+    system::stop(target).await
+}
+/// Whether `count` programs that match `target` are what was meant.
+fn few(target: &str, count: usize) -> Result<()> {
+    if count == 0 {
         return Err(Fault::missing(format!(
             "no process of yours matches '{target}'"
         )));
     }
-    let numeric = target.bytes().all(|b| b.is_ascii_digit());
-    if found.len() > 5 && !numeric {
+    if count > 5 && !target.bytes().all(|b| b.is_ascii_digit()) {
         return Err(Fault::invalid(format!(
-            "{} processes match '{target}'; give a pid",
-            found.len()
+            "{count} processes match '{target}'; give a pid"
         )));
     }
-    for (pid, _) in &found {
-        match nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(*pid),
-            nix::sys::signal::Signal::SIGTERM,
-        ) {
-            Ok(()) | Err(nix::errno::Errno::ESRCH) => {}
-            Err(_) => {
-                return Err(Fault::denied(format!(
-                    "process {pid} belongs to another user"
-                )));
-            }
-        }
-    }
-    let list: Vec<_> = found
-        .iter()
-        .map(|(pid, name)| format!("{name} ({pid})"))
-        .collect();
-    Ok(format!("Asked to stop: {}", list.join(", ")))
-}
-async fn containers(args: &Value) -> Result<String> {
-    let engine = ["docker", "podman"]
-        .into_iter()
-        .find(|e| platform::files::program(e).is_some())
-        .ok_or_else(|| Fault::new("unavailable", "neither Docker nor Podman is installed"))?;
-    let name = args["logs_of"].as_str().unwrap_or("").trim().to_owned();
-    if name.is_empty() {
-        let listed = gate::checked(
-            engine,
-            &[
-                "ps",
-                "-a",
-                "--format",
-                "{{.Names}}\t{{.Status}}\t{{.Image}}",
-            ],
-            20,
-        )
-        .await?;
-        return Ok(if listed.is_empty() {
-            "No containers.".into()
-        } else {
-            listed
-        });
-    }
-    static NAME: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_.-]{1,100}$").expect("container pattern"));
-    if !NAME.is_match(&name) {
-        return Err(Fault::invalid("'logs_of' must be a container name"));
-    }
-    let out = gate::outcome(engine, &["logs", "--tail", "60", &name], 20).await?;
-    let all = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let all = all.trim();
-    let tail: String = all
-        .chars()
-        .rev()
-        .take(8000)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    Ok(if tail.is_empty() {
-        "No log output.".into()
-    } else {
-        tail
-    })
+    Ok(())
 }
 fn loopback(host: &str) -> bool {
     host == "localhost"
@@ -203,23 +99,10 @@ async fn network(turn: &Turn, args: &Value) -> Result<String> {
         "DNS: {host} is {}",
         shown.iter().take(4).cloned().collect::<Vec<_>>().join(", ")
     )];
-    let ping = gate::outcome("ping", &["-c", "3", "-W", "2", &host], 15).await;
-    let summary: Vec<String> = ping
-        .map(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .filter(|l| l.contains("packet loss") || l.contains("rtt"))
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
+    let ping = system::ping(&host, addresses[0].ip()).await;
     lines.push(format!(
         "Ping: {}",
-        if summary.is_empty() {
-            "no reply".into()
-        } else {
-            summary.join(" / ")
-        }
+        ping.unwrap_or_else(|| "no reply".into())
     ));
     if let Some(port) = port {
         let target = addresses[0].ip();
@@ -250,83 +133,16 @@ async fn editor(ws: &str, args: &Value) -> Result<String> {
                 .ok_or_else(|| Fault::invalid("'line' must be a line number"))?,
         ),
     };
-    let shown = path.display().to_string();
-    let lower = shown.to_lowercase();
-    let document = [".pdf", ".epub", ".djvu"]
-        .iter()
-        .any(|e| lower.ends_with(e));
-    let (program, flag) = match (
-        document,
-        platform::files::program("okular"),
-        platform::files::program("kate"),
-    ) {
-        (true, Some(okular), _) => (okular, "--page"),
-        (_, _, Some(kate)) => (kate, "--line"),
-        _ => {
-            let opener = platform::files::program("xdg-open").ok_or_else(|| {
-                Fault::new(
-                    "unavailable",
-                    "no editor is installed (neither Kate nor xdg-open was found)",
-                )
-            })?;
-            let mut open = tokio::process::Command::new(opener);
-            open.arg(&path);
-            let out = match crate::session::process::run(&mut open, &[], 64 * 1024, 15).await {
-                Err(e) if e.code == "timeout" => None,
-                other => Some(other?),
-            };
-            if let Some(out) = out.filter(|o| !o.success) {
-                let detail = text(&out).chars().take(200).collect::<String>();
-                let detail = if detail.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({detail})")
-                };
-                return Err(Fault::failed(format!(
-                    "no application could open {shown}{detail}"
-                )));
-            }
-            return Ok(format!(
-                "Opened {shown}{}",
-                if line.is_some() {
-                    " (the opener cannot go to a line)."
-                } else {
-                    "."
-                }
-            ));
-        }
-    };
-    let mut command = std::process::Command::new(program);
-    if let Some(line) = line {
-        command.args([flag, &line.to_string()]);
-    }
-    detach(&mut command)
-        .arg(&path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| Fault::failed(format!("could not open {shown}: {e}")))?;
-    Ok(match line {
-        Some(line) => format!("Opened {shown} at line {line}."),
-        None => format!("Opened {shown}."),
-    })
+    system::edit(&path, line).await
 }
 pub(super) async fn run(turn: &Turn, name: &str, args: &Value) -> Result<String> {
     let text = match name {
         "processes" => {
-            let sort = if args["sort"] == "memory" {
-                "--sort=-%mem"
-            } else {
-                "--sort=-%cpu"
-            };
-            let listing =
-                gate::checked("ps", &["-eo", "pid,user,%cpu,%mem,rss,comm", sort], 20).await?;
-            let count = 1 + limit(args, "limit", 15, 40);
-            listing.lines().take(count).collect::<Vec<_>>().join("\n")
+            system::processes(args["sort"] == "memory", limit(args, "limit", 15, 40)).await?
         }
         "stop_process" => stop(args).await?,
-        "containers" => containers(args).await?,
+        #[cfg(target_os = "linux")]
+        "containers" => system::containers(args).await?,
         "network_check" => network(turn, args).await?,
         _ => editor(&turn.chat.workspace, args).await?,
     };
@@ -339,6 +155,7 @@ mod tests {
 
     #[test]
     fn names_and_times_are_validated() {
+        assert!(few("mail", 5).is_ok() && few("mail", 6).is_err() && few("mail", 0).is_err());
         assert!(loopback("::1") && loopback("localhost") && !loopback("example.org"));
     }
 }
