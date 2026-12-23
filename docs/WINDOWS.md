@@ -277,21 +277,26 @@ Setup is not signed yet, so Windows warns about it.
 
 ## Steps
 
-1. [ ] Test machine and a native build on GitHub's Windows runner.
-2. [ ] [Protection checks](#protection-checks). They hold on GitHub's Windows 11 for ARM. The run in the test machine is
-   open, and commands stay out of the package until it passes.
+The parts marked as done passed in the [test machine](#test-machine) on 23 December 2026, with the package that GitHub
+builds and as a standard user. The native GitHub jobs repeat the checks for every change.
+
+1. [x] Test machine and a native build on GitHub's Windows runner.
+2. [x] [Protection checks](#protection-checks).
 3. [x] Shared foundation, on Linux, with unchanged behavior.
-4. [ ] Daemon and command line on Windows. They build, and their scenarios run in the native GitHub job. The run in the
-   test machine is open.
-5. [ ] App window, tray, shortcut with search bar, floating button. They work, and the native GitHub job uses them. The
-   run in the test machine is open.
-6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
-7. [ ] Chat and everyday tools. Written, and tested by the native GitHub job. The run in the test machine is open.
-8. [ ] Protected commands and tool programs. [Commands](#commands) and [tool programs](#tool-programs) are written and
-   switched off, and so is reading a Git repository. Conversions, developer tools and the control of windows,
-   displays and sound are written, and tested by the native GitHub job as far as its machines have the hardware. The run in the test machine is open.
-9. [ ] Installer: per user, without administrator rights, with update, rollback and removal. Written, and used by the
-   native GitHub job. The run in the test machine is open.
+4. [x] Daemon and command line on Windows.
+5. [x] App window, tray, shortcut with search bar, floating button.
+6. [x] Search and open.
+7. [x] Chat and everyday tools, against a model in the test.
+8. [x] Protected [commands](#commands) and [tool programs](#tool-programs), conversions, developer tools and the control of
+   windows, displays and sound. Tried by hand: lock, sign out, restart and shut down.
+9. [x] Installer: per user, without administrator rights, with update, rollback and removal.
+
+Still open:
+
+- Real hardware. The test machine cannot sleep and has one resolution, no battery and no Bluetooth.
+- A conversation with a real model. The test machine reaches models on the internet, but none on its own computer.
+- A complete `vm.sh create` with the present `prepare.ps1`. Its last changes were made in the running machine as well.
+- A person who uses it for a while.
 
 ## Test machine
 
