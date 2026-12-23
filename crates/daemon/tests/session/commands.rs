@@ -234,6 +234,48 @@ fn a_command_ends_with_its_time_and_leaves_nothing() {
     println!("left behind: {:?}", leftovers());
     assert!(!temporary.exists(), "{}", temporary.display());
 }
+
+#[test]
+fn nothing_stays_when_the_daemon_ends_suddenly() {
+    let Some(mut d) = desk() else { return };
+    let script = "Set-Content \"$env:TEMP\\left.txt\" x; Set-Content place.txt $env:TEMP; while(1){[IO.File]::AppendAllText('beat.txt','x');[Threading.Thread]::Sleep(200)}";
+    let events = d.daemon.ask("Please do it.");
+    let args = json!({"command":script,"working_directory":d.docs,"timeout_seconds":90});
+    d.model.call("run_command", &args);
+    let question = loop {
+        let event = events.recv_timeout(Duration::from_secs(20)).unwrap();
+        if event["type"] == "approval_required" {
+            break json!({"id":event["id"],"decision":"allow"});
+        }
+    };
+    assert_eq!(d.daemon.send("POST", "/approve", &question).0, 200);
+    let beat = || fs::metadata(d.docs.join("beat.txt")).map_or(0, |m| m.len());
+    let began = Instant::now();
+    while beat() < 3 {
+        assert!(began.elapsed() < Duration::from_secs(30), "it never ran");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let place = d.read("place.txt");
+    let place = std::path::Path::new(place.trim());
+    assert!(place.join("left.txt").is_file(), "{}", place.display());
+    d.daemon.child.kill().unwrap();
+    d.daemon.child.wait().unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    let before = beat();
+    let ended = Instant::now();
+    while place.exists() && ended.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    println!(
+        "{} gone: {} after {:?}",
+        place.display(),
+        !place.exists(),
+        ended.elapsed()
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(beat(), before, "the command outlived the daemon");
+    assert!(!place.exists(), "its files stay in {}", place.display());
+}
 /// The folders that Windows made for isolated programs and that are still there.
 fn leftovers() -> Vec<String> {
     let local = std::env::var("LOCALAPPDATA").unwrap();
