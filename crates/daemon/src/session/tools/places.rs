@@ -29,7 +29,7 @@ const ROUTER: &str = "https://routing.openstreetmap.de";
 const OSM_DIRECTIONS: &str = "https://www.openstreetmap.org/directions";
 const GEOCODING: &str = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST: &str = "https://api.open-meteo.com/v1/forecast";
-const USER_AGENT: &str = "HappyBot/1.0 (KDE Plasma desktop assistant)";
+const USER_AGENT: &str = "HappyBot/1.0 (desktop assistant)";
 const SPACING: Duration = Duration::from_millis(1100);
 static LAST: Mutex<Option<Instant>> = Mutex::const_new(None);
 
