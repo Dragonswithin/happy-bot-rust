@@ -101,14 +101,34 @@ the few tool descriptions that name something of Linux. Nothing else in the cata
 - **Without other programs.** `differences.rs` compares texts and `scan.rs` searches a project, where Linux runs `diff`
   and `rg`. `scan.rs` does not read `.gitignore`; it leaves out hidden folders and the usual build folders.
 
-PDF files and pictures are read by parts that Windows brings along (`documents.rs` in the platform crate): the filter
+PDF files and pictures are read by parts that Windows brings along (`documents/read.rs` in the platform crate): the filter
 with which Windows Search reads PDF files, and Windows' text recognition for pictures and scanned pages. It knows the
 languages the user has set. These parts are native code and the files come from anywhere, so the daemon starts its own
 program for each file, with at most 1 GB of memory and a time limit. Attachments, mail, web pages, the document index and
 `text_from_image` use it. `crates/daemon/tests/session/papers.rs` checks them through the daemon.
 The filter does not tell where a line ends, so the text of a page arrives as one line.
 
-Converting files, editing pictures and joining PDF files are not available yet.
+New files are made the same way, with up to 4 GB of memory. The daemon tells the program which files to read and where to
+write, checks the names before and publishes the result afterwards, as on Linux.
+
+- **Pictures** (`documents/pictures.rs`). Windows reads what its codecs know, including WebP and, with the free
+  extensions of its store, HEIC and AVIF. It writes PNG, JPEG, BMP, TIFF, GIF, ICO and PDF. A photo that lies on its
+  side is turned upright, transparent parts become white where the format has none, and a file with several pictures is
+  refused instead of losing all but one. An edited copy keeps its metadata unless they are to be removed.
+- **Sound and video** (`documents/media.rs`). Windows writes MP3, M4A, FLAC, WAV and MP4. The tags of a song are not taken
+  along. The N editions of Windows need Microsoft's Media Feature Pack, and the tool says so if it is missing.
+- **PDF pages** (`documents/pages.rs`). Windows writes no PDF files, so the library `lopdf` joins and saves pages. Links
+  stay if their page is taken along. Contents, title and form scripts of the whole document are left behind. A file with a
+  password is refused.
+
+OGG, Opus, plain AAC, MKV, WebM, MOV, AVI, WebP, AVIF and HEIC are not offered as targets.
+
+The assistant can also look after the computer (`tools/developer/windows.rs`). `processes` reads the table that Task
+Manager uses, so it also shows programs of Windows. `stop_process` always asks first and only ends programs of the user:
+those with windows are asked to close them and can offer to save, others end at once. The desktop itself cannot be stopped.
+`network_check` needs no other program. `open_in_editor` opens text in Visual Studio Code, Notepad++ or Notepad, by name,
+because opening a script the usual way would run it. There is no `containers`, since Docker's program would run without
+the protection. `crates/daemon/tests/session/computer.rs` checks these through the daemon.
 
 `crates/daemon/tests/session/tools.rs` lets a scripted model use the tools through the running daemon and then looks at
 the disk. Both systems run it. The Recycle Bin has a scenario of its own on Windows.
@@ -238,7 +258,8 @@ Setup is not signed yet, so Windows warns about it.
 6. [ ] Search and open. Written, and used by the native GitHub job. The run in the test machine is open.
 7. [ ] Chat and everyday tools. Written, and tested by the native GitHub job. The run in the test machine is open.
 8. [ ] Protected commands and tool programs. [Commands](#commands) and [tool programs](#tool-programs) are written and
-   switched off, and so is reading a Git repository. Conversions and developer tools are open.
+   switched off, and so is reading a Git repository. Conversions and developer tools are written, and tested by the
+   native GitHub job. The run in the test machine is open.
 9. [ ] Installer: per user, without administrator rights, with update, rollback and removal. Written, and used by the
    native GitHub job. The run in the test machine is open.
 

@@ -206,13 +206,14 @@ jobs:
         if: ${{ !cancelled() && steps.protection.outputs.offered != 'true' }}
         run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml a_rule_that_cannot_be_enforced_is_refused -- --nocapture
       # Not about protection, but this is the only Windows 11 here, and a server
-      # may lack what reads documents.
-      - name: Read documents with the parts of Windows
+      # may lack what reads documents or converts sound.
+      - name: Read and make documents, pictures and sound with the parts of Windows
         if: ${{ !cancelled() }}
         run: |
-          cargo test -p happy-bot-platform --locked --lib documents -- --nocapture
+          if ('${{ matrix.expected }}' -eq 'true') { $env:HAPPY_BOT_MEDIA_REQUIRED = '1' }
+          cargo test -p happy-bot-platform --locked --lib -- documents running reach --nocapture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test -p happy-bot-daemon --locked --test session -- papers --nocapture
+          cargo test -p happy-bot-daemon --locked --test session -- papers computer --nocapture
       - name: How long a start takes
         if: ${{ !cancelled() && steps.protection.outputs.offered == 'true' }}
         run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml what_a_start_waits_for -- --ignored --nocapture
