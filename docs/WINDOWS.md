@@ -153,6 +153,10 @@ it. The starter keeps the hidden folders
 open while the command runs: Windows denies them by path, and a folder with something open inside cannot be renamed.
 All processes are in the daemon's job, so Stop, a time limit and a crash of the daemon end everything.
 
+PowerShell needs up to half a minute to find a command that is not loaded, unless it has an index of all modules, and
+it cannot save one from the isolation. The daemon makes that index a minute after it starts, in the isolation, and
+renews it every month (`protection/index.rs`). Every command gets a copy.
+
 `git_summary` and `git_diff` run Git for Windows in the same isolation, without network and without a folder it could
 change: a repository from somebody else can name programs that Git would start.
 

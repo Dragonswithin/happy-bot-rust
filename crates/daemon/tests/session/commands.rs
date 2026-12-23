@@ -207,7 +207,7 @@ fn a_repository_is_read_without_running_its_programs() {
 #[test]
 fn a_command_ends_with_its_time_and_leaves_nothing() {
     let Some(d) = desk() else { return };
-    let script = "$env:TEMP; Set-Content \"$env:TEMP\\left.txt\" x; Start-Process powershell '-NoProfile -Command while(1){Add-Content beat.txt x; Start-Sleep -Milliseconds 300}' -WindowStyle Hidden; Start-Sleep 90";
+    let script = "$env:TEMP; Set-Content \"$env:TEMP\\left.txt\" x; Start-Process powershell '-NoProfile -Command while(1){[IO.File]::AppendAllText(''beat.txt'',''x'');[Threading.Thread]::Sleep(300)}' -WindowStyle Hidden; Start-Sleep 90";
     let args: Value = json!({"command":script,"working_directory":d.docs,"timeout_seconds":20});
     let began = Instant::now();
     let used = d.daemon.tool(&d.model, "run_command", &args, "allow");
@@ -249,9 +249,10 @@ fn local_only_takes_the_internet_away() {
     let closed = allowed(&d, &outside);
     assert!(closed.text.contains("stayed closed"), "{closed:?}");
 }
-/// A script that says whether a connection opened.
+/// A script that says whether a connection opened. Windows answers for a closed
+/// way after twenty seconds only.
 fn connect(host: &str, port: &str) -> String {
     format!(
-        "try {{ (New-Object Net.Sockets.TcpClient).Connect('{host}', {port}); 'got through' }} catch {{ 'stayed closed' }}"
+        "try {{ if ([Net.Sockets.TcpClient]::new().ConnectAsync('{host}', {port}).Wait(8000)) {{ 'got through' }} else {{ 'stayed closed' }} }} catch {{ 'stayed closed' }}"
     )
 }

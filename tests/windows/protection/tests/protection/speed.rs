@@ -1,11 +1,12 @@
 //! How long a protected program takes to start, and what makes it slow.
 //!
-//! A person waits for every command, so `a_start_is_quick` sets a limit. The
-//! measurements of `what_a_start_waits_for` change one thing at a time and only
+//! A person waits for every command, so `a_start_is_quick` sets a limit, and
+//! `an_index_makes_every_search_quick` one for commands that PowerShell has to
+//! look for. The measurements of `what_a_start_waits_for` change one thing at a time and only
 //! print. They are for a computer on which a start turns out to be slow:
 //! `cargo test -- --ignored --nocapture what_a_start_waits_for`.
-use crate::place::{Network, Place, run};
-use happy_bot_platform::protection::{Program, Rules};
+use crate::place::{Network, Place, run, run_within};
+use happy_bot_platform::protection::{Program, Rules, index};
 use std::{
     path::PathBuf,
     process::Command,
@@ -47,6 +48,45 @@ fn a_start_is_quick() {
         took < Duration::from_secs(10),
         "a command starts too slowly"
     );
+}
+
+#[test]
+fn an_index_makes_every_search_quick() {
+    let place = Place::new();
+    let saved = place.private.join("index");
+    let rules = || {
+        let mut rules = place.rules(Network::None);
+        index::lend(&saved, &mut rules).expect("copy");
+        rules
+    };
+    let began = Instant::now();
+    let limit = Duration::from_secs(300);
+    let made = run_within(limit, Program::Script(index::MAKE.into()), &rules());
+    println!(
+        "made in {:?}: {:?} {}",
+        began.elapsed(),
+        made.code,
+        made.text
+    );
+    let made = index::made(&rules().temporary).expect("index");
+    println!("{} bytes", made.len());
+    std::fs::write(&saved, made).expect("saved");
+    for script in [
+        "Get-ChildItem",
+        "happy-bot-no-such-command",
+        // Not on the PATH, so PowerShell looks in the modules as well.
+        "Start-Process helper.exe 'arguments x'",
+        "powershell -NoProfile -Command Get-ChildItem",
+    ] {
+        let began = Instant::now();
+        let done = run(Program::Script(script.into()), &rules());
+        let took = began.elapsed();
+        println!("{script}: {took:?} {:?}", done.code);
+        assert!(
+            done.code.is_some() && took < Duration::from_secs(10),
+            "{script}"
+        );
+    }
 }
 
 #[test]
@@ -117,23 +157,6 @@ fn what_a_start_waits_for() {
         "all module folders",
         script("happy-bot-no-such-command"),
         &with("PSModulePath", modules),
-    );
-    // PowerShell saves its index of all modules ten seconds after it made it.
-    let index = place.project.join("index");
-    let kept = with(
-        "PSModuleAnalysisCachePath",
-        index.to_str().expect("Unicode path").to_owned(),
-    );
-    timed(
-        "making an index",
-        script("Get-Command | Out-Null; Start-Sleep 14"),
-        &kept,
-    );
-    println!("{:?}", std::fs::metadata(&index).map(|about| about.len()));
-    timed(
-        "an unknown command with it",
-        script("happy-bot-no-such-command"),
-        &kept,
     );
     let mut open = place.rules(Network::None);
     open.hidden.clear();

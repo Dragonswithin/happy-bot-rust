@@ -20,11 +20,14 @@ fn a_command_starts_others_in_every_usual_way() {
             "window",
             "cmd /c 'start \"\" /min cmd /c helper.exe beat window'",
         ),
-        ("same", "Start-Process helper.exe 'beat same' -NoNewWindow"),
-        ("process", "Start-Process helper.exe 'beat process'"),
+        (
+            "same",
+            "Start-Process .\\helper.exe 'beat same' -NoNewWindow",
+        ),
+        ("process", "Start-Process .\\helper.exe 'beat process'"),
         (
             "hidden",
-            "Start-Process helper.exe 'beat hidden' -WindowStyle Hidden",
+            "Start-Process .\\helper.exe 'beat hidden' -WindowStyle Hidden",
         ),
         (
             "job",
@@ -55,7 +58,7 @@ fn a_command_starts_others_in_every_usual_way() {
 #[test]
 fn stop_ends_every_child() {
     let place = Place::new();
-    let script = "Start-Process helper.exe 'beat one' -WindowStyle Hidden; \
+    let script = "Start-Process .\\helper.exe 'beat one' -WindowStyle Hidden; \
         cmd /c 'start /b helper.exe beat two'; \
         cmd /c 'start \"\" /min cmd /c helper.exe beat three'; Start-Sleep 60";
     let script = Program::Script(script.into());

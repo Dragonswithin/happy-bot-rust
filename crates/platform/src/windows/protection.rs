@@ -15,10 +15,12 @@
 //! desktop, clipboard and other programs stay out of reach.
 //!
 //! `starter` holds the two steps of the starter, `environment` the variables an
-//! isolated program gets, and `programs` finds the file a command line means. Only the cargo feature `commands` compiles this module,
+//! isolated program gets, `programs` finds the file a command line means, and
+//! `index` spares PowerShell a long search for its commands. Only the cargo feature `commands` compiles this module,
 //! see docs/WINDOWS.md. `tests/windows/protection` attacks it with hostile
 //! commands.
 mod environment;
+pub mod index;
 mod programs;
 mod starter;
 use mxc_sdk::v1::{self, ContainerRequest};
@@ -167,10 +169,8 @@ pub fn offered() -> bool {
 /// command: PowerShell itself would turn every code of a program into 1.
 ///
 /// The execution policy is `Bypass`, because the isolation is what protects.
-/// The modules of the everyday commands are loaded by their path. PowerShell
-/// would otherwise read every module of the computer to find the first command,
-/// which takes up to half a minute where it has no index of them yet. It cannot
-/// save one from the isolation.
+/// The modules of the everyday commands are loaded by their path, because without
+/// an index (`index`) PowerShell would read every module to find the first one.
 fn powershell(script: &str) -> io::Result<String> {
     const BEFORE: &str = "$ProgressPreference='SilentlyContinue'\n\
         try{[Console]::OutputEncoding=$OutputEncoding=[Text.UTF8Encoding]::new($false)}catch{}\n\
