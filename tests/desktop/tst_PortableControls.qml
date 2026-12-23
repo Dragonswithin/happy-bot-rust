@@ -28,9 +28,29 @@ Column {
     Happy.ThemedControls.SearchField { id: search; width: parent.width }
     Native.LinkButton { id: link; text: "Reference"; normalColor: page.accent }
     Happy.ClosableMessage { id: notice; width: parent.width; message: "Saved" }
+    Native.Icon { id: picture; width: 64; height: 64; color: "#808080"; source: Happy.Look.robotImage("rivet") }
     TestCase {
         name: "PortableControls"
         when: windowShown
+
+        // The transcript gives its icons a color that only those of one color may take.
+        function test_aPictureKeepsItsColors() {
+            tryVerify(() => picture.valid)
+            const colored = () => {
+                const seen = grabImage(picture)
+                for (let x = 0; x < 64; x += 2) {
+                    for (let y = 0; y < 64; y += 2) {
+                        const spread = [seen.red(x, y), seen.green(x, y), seen.blue(x, y)]
+                        if (seen.alpha(x, y) > 200 && Math.max(...spread) - Math.min(...spread) > 60) return true
+                    }
+                }
+                return false
+            }
+            verify(colored())
+            picture.isMask = true
+            tryVerify(() => !colored())
+            picture.isMask = false
+        }
 
         function test_liveAppearanceAndKeyboard() {
             const field = findChild(connection, "modelServerKey")

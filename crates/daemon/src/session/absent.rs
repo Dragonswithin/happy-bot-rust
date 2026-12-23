@@ -17,8 +17,8 @@ pub(super) use services::*;
 /// What the app leaves out, by id: setup steps (FirstRunSetup.qml), start tiles
 /// (AssistantWelcome.qml) and groups of tools (SetupBehavior.qml). `network` is the
 /// part of the group `system` that has radios, the appearance and the like. The last
-/// five are parts of pages: the terminal, tool programs, plugins, and servers that
-/// Happy Bot runs itself. `/health` reports `missing`.
+/// six are parts of pages: the terminal, tool programs, plugins, servers that Happy
+/// Bot runs itself, and results from the browsers. `/health` reports `missing`.
 const MISSING: &[&str] = &[
     "storage",
     "voice",
@@ -41,6 +41,7 @@ const MISSING: &[&str] = &[
     "plugins",
     "own_home",
     "own_calendar",
+    "bookmarks",
 ];
 
 /// `MISSING` without what this build and this Windows do offer.
@@ -134,9 +135,8 @@ pub(super) mod screenshots {
 /// The chat engine on this computer and its tuning.
 pub(super) mod engine {
     use super::{super::Session, *};
-    /// No local model fits, because none can be installed here yet.
     pub(in crate::session) fn available() -> f64 {
-        0.
+        happy_bot_platform::usage::memory().map_or(0., |memory| memory.free as f64)
     }
     pub(in crate::session) async fn route(_: &Session, _: &Input) -> Result {
         later()

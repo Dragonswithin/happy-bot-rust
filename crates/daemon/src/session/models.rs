@@ -83,6 +83,15 @@ async fn extra(m: &Model, path: &str, body: Option<Value>) -> Option<Value> {
         .ok()?;
     serde_json::from_slice(&bytes).ok()
 }
+/// How many tokens Ollama gives a model that it has loaded. Others do not say.
+async fn room(m: &Model) -> Option<u64> {
+    let loaded = extra(m, "/api/ps", None).await?;
+    loaded["models"]
+        .as_array()?
+        .iter()
+        .find(|v| v["model"] == m.model || v["name"] == m.model)?["context_length"]
+        .as_u64()
+}
 async fn info(m: &Model) -> Value {
     extra(m, "/api/show", Some(json!({"model":m.model})))
         .await
@@ -403,6 +412,12 @@ async fn add(s: &Session, r: &Input, runtime_window: Option<u64>) -> Result {
             "Choose a router that can call tools and use their results.",
         ));
     }
+    if let Some(room) = room(&m).await {
+        checks::judge_room(&mut output, room);
+        if m.context_window == 0 && room >= checks::ROOM {
+            doc["context_window"] = room.into();
+        }
+    }
     doc["routing_profile"] = profile;
     let before = json!(old);
     let updated = s.profile().change(|v| {
@@ -464,12 +479,19 @@ pub(super) async fn route(s: &std::sync::Arc<Session>, r: &Input) -> Result {
             if r.path == "/models/test" {
                 return checks::ready(name, &m).await;
             }
-            let (result, profile) = checks::run(name, &m).await;
+            let (mut result, profile) = checks::run(name, &m).await;
+            let room = room(&m).await;
+            if let Some(room) = room {
+                checks::judge_room(&mut result, room);
+            }
             s.profile().change(|v| {
                 if v["models"][name] != json!(m) {
                     return Err(changed());
                 }
                 v["models"][name]["routing_profile"] = profile;
+                if let Some(room) = room.filter(|v| m.context_window == 0 && *v >= checks::ROOM) {
+                    v["models"][name]["context_window"] = room.into();
+                }
                 Ok(())
             })?;
             Ok(result)

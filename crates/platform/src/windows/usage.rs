@@ -1,4 +1,4 @@
-//! What a drive holds, and how large the folders in a folder are.
+//! What a drive and the memory hold, and how large the folders in a folder are.
 //!
 //! On Linux the assistant asks `df` and `du`. Windows has neither, so this
 //! module answers the same two questions. Folders are measured by the sizes
@@ -8,13 +8,36 @@ use super::disk::{self, wide};
 use std::{
     fs::Metadata,
     io,
+    mem::size_of,
     path::{Path, PathBuf},
     time::Instant,
 };
 use windows::{
-    Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW},
+    Win32::{
+        Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW},
+        System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+    },
     core::PCWSTR,
 };
+
+/// The memory of this computer in bytes, and what programs can still have of it.
+#[derive(Clone, Copy, Debug)]
+pub struct Memory {
+    pub total: u64,
+    pub free: u64,
+}
+pub fn memory() -> Option<Memory> {
+    let mut status = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the structure carries its size and is valid for writing.
+    unsafe { GlobalMemoryStatusEx(&mut status) }.ok()?;
+    Some(Memory {
+        total: status.ullTotalPhys,
+        free: status.ullAvailPhys,
+    })
+}
 
 /// The drive that a path is on.
 #[derive(Clone, Debug)]
@@ -101,6 +124,13 @@ fn stored(file: &Metadata) -> u64 {
 mod tests {
     use super::*;
     use std::{fs, time::Duration};
+
+    #[test]
+    fn the_memory_is_measured() {
+        let memory = memory().unwrap();
+        println!("{memory:?}");
+        assert!(memory.total > 1 << 30 && memory.free > 0 && memory.free < memory.total);
+    }
 
     #[test]
     fn a_drive_and_its_folders_are_measured() {

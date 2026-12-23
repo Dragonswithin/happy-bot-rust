@@ -385,6 +385,13 @@ fn recommendations(
         .collect::<Vec<_>>();
     json!({"chat":main,"quick":quick,"picture":picture,"lighter":lighter,"fitting_models":fitting,"everyday":daily,"ssd_models":ssds})
 }
+/// The page's line about this computer. No package manager is known here.
+#[cfg(windows)]
+fn platform_info() -> Value {
+    let total = platform::usage::memory().map(|memory| gib(memory.total as f64));
+    json!({"os":"Windows","arch":env::consts::ARCH,"package_hint":"upstream","total_gib":total})
+}
+#[cfg(target_os = "linux")]
 fn platform_info() -> Value {
     let data = fs::read_to_string("/etc/os-release").unwrap_or_default();
     let release: BTreeMap<_, _> = data

@@ -15,6 +15,7 @@ QQC2.AbstractButton {
     Layout.minimumWidth: 0
     hoverEnabled: true
     padding: Kirigami.Units.largeSpacing * 1.5
+    Accessible.name: text  // without this a "&" is lost
     Accessible.description: hint
     background: PopupControlBackground {
         nativeLook: choice.nativeLook

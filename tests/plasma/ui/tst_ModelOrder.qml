@@ -45,6 +45,10 @@ Item {
         HappyBot.SetupModels { page: store; guided: true; width: 440 }
     }
     Component {
+        id: simpleChat  // the same step before any model is set up
+        HappyBot.SetupModels { page: store; guided: true; simpleSetup: true; width: 440 }
+    }
+    Component {
         id: advancedPage
         HappyBot.AdvancedModels { page: store; width: 700 }
     }
@@ -158,6 +162,38 @@ Item {
             verify(router.visible && !handoff.visible);
             router.activated(0);
             verify(handoff.visible);
+        }
+
+        function test_a_model_server_can_be_used_where_no_download_fits_data() {
+            return [{tag:"mascot", mascot:true}, {tag:"native", mascot:false}];
+        }
+        function test_a_model_server_can_be_used_where_no_download_fits(theme) {
+            const original = store.settings;
+            try {
+                store.settings = Object.assign({}, original, {models:{}, model_order:[], active_model:"", ui:{robot_mascot:theme.mascot, robot_style:"orbit"}});
+                const chat = createTemporaryObject(simpleChat, parent);
+                const running = findChild(chat, "simpleRunningModel");
+                const server = findChild(chat, "simpleOwnServer");
+                const fits = {model:"one", download_gb:2};
+                chat.options = {chat:fits, fitting_models:[fits], ollama_supported:true};
+                verify(!running.visible && !server.visible);
+                chat.options = {fitting_models:[], ollama_supported:false};
+                verify(running.visible && server.visible);
+                compare(running.nativeLook, !theme.mascot);
+                verify(!findChild(chat, "chatDownloadLocation").visible);  // nothing can be downloaded
+                running.forceActiveFocus();
+                keyClick(Qt.Key_Space);
+                compare(chat.adding, "local");
+                tryVerify(() => findChild(chat, "rescanModels").visible);
+                verify(!running.visible);
+                verify(chat.goBack());
+                verify(server.visible);
+                server.clicked();
+                verify(findChild(chat, "ownServerLoader").item.visible);
+                verify(chat.goBack() && !chat.goBack());
+            } finally {
+                store.settings = original;
+            }
         }
 
         function test_recommend_a_router_for_this_computer() {

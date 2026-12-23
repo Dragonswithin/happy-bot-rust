@@ -1,8 +1,9 @@
 // Kirigami's icon item for Qt controls: `source` is a name of the icon theme, a
 // local file or, on Windows, the address of an application, whose own icon the
 // host draws (`ShellIcons` in desktop/bridge/winhost.h). `fallback` is a name for
-// when there is none; an application has the general one for programs without it. An icon of one color takes `color`, or the text color
-// without one. A colored icon keeps its own colors (Bridge.Icons).
+// when there is none; an application has the general one for programs without it. An
+// icon of one color takes `color`, or the text color without one. A colored icon keeps
+// its own colors (Bridge.Icons), and a file does so unless `isMask` is set.
 import QtQuick
 import QtQuick.Controls.impl as Impl
 import "../HappyBot/Bridge" as Bridge
@@ -29,7 +30,7 @@ Item {
         name: icon.local ? "" : icon.path
         source: icon.local ? icon.path : ""
         sourceSize: Qt.size(width, height)
-        color: icon.local ? icon.color : Bridge.Icons.plain(name, width) ? icon.ink : "transparent"
+        color: icon.local ? (icon.isMask ? icon.color : "transparent") : Bridge.Icons.plain(name, width) ? icon.ink : "transparent"
     }
     Impl.IconImage {
         id: backup

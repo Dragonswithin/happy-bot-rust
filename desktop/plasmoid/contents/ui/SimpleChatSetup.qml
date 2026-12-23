@@ -105,6 +105,30 @@ ColumnLayout {
         nativeLook: form.nativeLook
         onClicked: form.setup.adding = "online"
     }
+    // Without a download that fits, a model server is the only way to chat on the user's own hardware.
+    readonly property bool needsServer: !ready && !!setup.options && !canInstall && !setup.setupBusy
+    SetupChoice {
+        objectName: "simpleRunningModel"
+        visible: form.needsServer
+        enabled: !form.folderOpen
+        text: Messages.i18n("Find a running local model")
+        hint: Messages.i18n("Use an existing model server on this computer, such as Ollama or LM Studio.")
+        symbol: "edit-find"
+        accent: form.accent
+        nativeLook: form.nativeLook
+        onClicked: { form.setup.adding = "local"; form.setup.scan(); }
+    }
+    SetupChoice {
+        objectName: "simpleOwnServer"
+        visible: form.needsServer
+        enabled: !form.folderOpen
+        text: Messages.i18n("Use my own server")
+        hint: Messages.i18n("A model on another computer you own: a home lab, NAS or rented server")
+        symbol: "network-server"
+        accent: form.accent
+        nativeLook: form.nativeLook
+        onClicked: form.setup.adding = "server"
+    }
     ThemedControls.Button {
         objectName: "restoreRecommendedModel"
         visible: !form.setup.installingStarter && !!form.selectedModel && form.choice?.model !== form.recommended?.model
@@ -141,7 +165,7 @@ ColumnLayout {
     ThemedControls.Button {
         id: folderButton
         objectName: "chatDownloadLocation"
-        visible: !form.setup.installingStarter
+        visible: !form.setup.installingStarter && form.setup.options?.ollama_supported !== false
         enabled: !form.folderBusy && !form.setup.deletingModel
         icon.name: "folder"
         text: form.folderOpen ? Messages.i18n("Close download location") : Messages.i18n("Chat download location")
@@ -164,8 +188,10 @@ ColumnLayout {
         visible: !form.ready && !!form.setup.options && !form.canInstall && !form.setup.installingStarter
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: form.setup.localOnly ? Messages.i18n("Downloads are turned off. In Settings → Chat Models you can connect an existing local service.")
-                                   : Messages.i18n("A local download won’t fit this computer right now. Open Settings → Chat Models to connect another service.")
+        text: form.setup.localOnly ? Messages.i18n("Downloads are turned off. You can use a model that is already on this computer.")
+                                   : (form.setup.options?.ollama_supported === false
+                ? Messages.i18n("Happy Bot can’t install a model on this computer itself. Connect one you run, or an online service.")
+                : Messages.i18n("A local download won’t fit this computer right now. Connect a model you run, or an online service."))
     }
     QQC2.Label {
         objectName: "simpleSetupProgress"

@@ -3,6 +3,9 @@ use super::super::provider;
 use super::{Fault, Model, Result, Value, json};
 use std::time::Instant;
 
+/// A chat with the usual tools begins with about 14,000 tokens.
+pub(super) const ROOM: u64 = 16 * 1024;
+
 struct Timing {
     start: Instant,
     first: u64,
@@ -225,4 +228,44 @@ pub(super) async fn run(name: &str, model: &Model) -> (Value, Value) {
         json!({"ok":true,"name":name,"tools":status("tool_call")=="pass","results":rows,"message":message,"passed":passed}),
         profile,
     )
+}
+
+/// Add to the result of `run` whether the context that the server gives the model
+/// holds a chat. The small requests of the other checks fit into any.
+pub(super) fn judge_room(output: &mut Value, room: u64) {
+    if room >= ROOM {
+        return;
+    }
+    let detail = format!(
+        "It answers, but the model server gives it only {room} tokens of context, too few for a chat with tools. Raise the context length to 32k (in Ollama's app under Settings), then test it again."
+    );
+    let name = output["name"].as_str().unwrap_or_default();
+    output["message"] = format!("{name}. {detail}").into();
+    output["passed"] = false.into();
+    if let Some(rows) = output["results"].as_array_mut() {
+        rows.push(result("context", "fail", &detail));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_context_fails_the_check() {
+        let passed =
+            json!({"name":"m","passed":true,"message":"m passed every check.","results":[]});
+        let mut output = passed.clone();
+        judge_room(&mut output, 32768);
+        assert_eq!(output, passed);
+        judge_room(&mut output, 4096);
+        assert_eq!(output["passed"], false);
+        assert!(
+            output["message"]
+                .as_str()
+                .unwrap()
+                .contains("only 4096 tokens")
+        );
+        assert_eq!(output["results"][0]["check"], "context");
+    }
 }

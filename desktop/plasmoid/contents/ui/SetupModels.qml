@@ -551,7 +551,7 @@ ColumnLayout {
     Loader {
         id: simpleForm
         active: section.simpleSetup
-        visible: active && section.adding !== "online"
+        visible: active && section.adding === ""
         Layout.fillWidth: true
         sourceComponent: SimpleChatSetup {
             setup: section
@@ -590,7 +590,7 @@ ColumnLayout {
         appearance: section.page.settings?.ui
         Layout.fillWidth: true
         embedded: section.guided
-        visible: !section.simpleSetup || section.adding === "online"
+        visible: !section.simpleSetup || section.adding !== ""
         title: Messages.i18n("Add a model")
         iconName: "list-add"
         description: section.order.length === 0
@@ -1026,8 +1026,10 @@ ColumnLayout {
                     id: service
 
                     required property var modelData
-                    property bool showAll: false
                     readonly property var others: modelData.models.filter(item => !item.loaded)
+                    // An idle service has none loaded. Then the list would be empty.
+                    readonly property bool idle: others.length === modelData.models.length
+                    property bool showAll: idle
 
                     Layout.fillWidth: true
                     spacing: 0
@@ -1102,7 +1104,7 @@ ColumnLayout {
                     }
 
                     SetupCheckBox {
-                        visible: service.others.length > 0
+                        visible: service.others.length > 0 && !service.idle
                         text: Messages.i18np("Show %1 more model this service can load", "Show %1 more models this service can load",
                                     service.others.length)
                         checked: service.showAll

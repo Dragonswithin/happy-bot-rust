@@ -174,6 +174,30 @@ pub(super) async fn complete(
     }
     Ok(reply)
 }
+/// The beginning of what a service says about a request that it refused.
+async fn refusal(mut res: reqwest::Response) -> String {
+    let mut out = Vec::new();
+    while let Ok(Some(chunk)) = res.chunk().await {
+        out.extend_from_slice(&chunk);
+        if out.len() > 16 * 1024 {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&out).to_lowercase()
+}
+/// Whether the words mean that the request does not fit the model's context, as
+/// Ollama, llama.cpp, LM Studio and the hosted services put it.
+fn no_room(refusal: &str) -> bool {
+    [
+        "longer than the context length",
+        "exceeds the available context",
+        "maximum context length",
+        "context_length_exceeded",
+        "greater than the context length",
+    ]
+    .iter()
+    .any(|words| refusal.contains(words))
+}
 /// One chat request: an empty reply and calls with unreadable arguments
 /// (`arguments_error`) are returned for the agent loop to handle.
 pub(super) async fn converse(
@@ -223,9 +247,17 @@ pub(super) async fn converse(
         if res.status().is_success() {
             break res;
         }
-        if res.status().as_u16() != 400 || !simplify(&mut body) {
+        let code = res.status();
+        if code.as_u16() == 400 && no_room(&refusal(res).await) {
             charge.rejected().await?;
-            return Err(network::status(res.status()));
+            return Err(Fault::new(
+                "provider",
+                "The model has too little room for this chat. Raise the context length of the model server to 32k (in Ollama's app under Settings), or start a new chat.",
+            ));
+        }
+        if code.as_u16() != 400 || !simplify(&mut body) {
+            charge.rejected().await?;
+            return Err(network::status(code));
         }
     };
     let mut reply = stream::consume(response, model, emit).await?;
@@ -243,4 +275,21 @@ pub(super) async fn converse(
         Err(_) => reply.warning = Some("Could not save token usage."),
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_context_is_recognized() {
+        for said in [
+            "the prompt is longer than the context length currently available to the model",
+            "the request exceeds the available context size, try increasing it",
+            "this model's maximum context length is 8192 tokens",
+        ] {
+            assert!(no_room(said), "{said}");
+        }
+        assert!(!no_room("unknown field 'reasoning_effort'"));
+    }
 }

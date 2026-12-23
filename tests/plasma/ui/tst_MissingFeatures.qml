@@ -108,6 +108,12 @@ Item {
             verify(findChild(pim, "davChange").visible);
         }
 
+        // The forms inside a step ask the shared preferences, which the wizard has to fill.
+        function test_the_wizard_tells_its_steps_what_is_missing() {
+            daemon.missing = ["own_home", "bookmarks"];
+            compare(HappyBot.SharedUiPreferences.missing, daemon.missing);
+        }
+
         function test_a_group_names_only_what_it_has() {
             const label = () => behaviour.groups.find(group => group.name === "system").label;
             compare(label(), "Change sound, network, Bluetooth, displays, appearance and power");

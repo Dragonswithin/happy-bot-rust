@@ -10,13 +10,17 @@ import "HappyBot/Bridge" as Bridge
  * Same functions, other means: Plasma anchors a layer-shell surface, here the
  * window moves itself. It stays above ordinary windows, is left out of the
  * taskbar and Alt+Tab, and while `takesKeyboard` is false a click leaves the
- * user's application active. Positions are relative to the window's screen.
+ * user's application active. Positions are relative to the primary screen, where the
+ * window stays. `screen` is no guide: it changes as soon as a window that grows
+ * near an edge lies mostly on the next display.
  */
 Window {
     id: window
 
-    readonly property int screenWidth: screen?.width ?? 1280
-    readonly property int screenHeight: screen?.height ?? 720
+    readonly property var home: Application.screens[0]  // Qt lists the primary one first
+    readonly property int screenWidth: home?.width ?? 1280
+    readonly property int screenHeight: home?.height ?? 720
+    onHomeChanged: place(screenPosition.x, screenPosition.y)
     property point screenPosition
     property point popupPosition: Qt.point(-1, -1)
     property point resizeOrigin
@@ -62,7 +66,7 @@ Window {
         screenPosition = Qt.point(
             Math.round(Math.max(0, Math.min(left, screenWidth - targetWidth))),
             Math.round(Math.max(0, Math.min(top, screenHeight - height))));
-        x = (screen?.virtualX ?? 0) + screenPosition.x;
-        y = (screen?.virtualY ?? 0) + screenPosition.y;
+        x = (home?.virtualX ?? 0) + screenPosition.x;
+        y = (home?.virtualY ?? 0) + screenPosition.y;
     }
 }

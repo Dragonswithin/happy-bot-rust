@@ -43,6 +43,8 @@ QQC2.Control {
     id: wizard
     objectName: "firstRunStepCard"
     readonly property color accent: wizardAccent
+    // The forms inside a step ask the shared preferences, which only Settings reads by itself.
+    Binding { target: SharedUiPreferences; property: "missing"; value: wizard.session.missing; restoreMode: Binding.RestoreNone }
     required property color wizardAccent
     required property bool nativeLook
     required property var session
@@ -494,6 +496,7 @@ QQC2.Control {
             }
             BrowserResults {
                 objectName: "wizardBrowserResults"
+                visible: !wizard.session.missing.includes("bookmarks")
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.largeSpacing
                 page: store

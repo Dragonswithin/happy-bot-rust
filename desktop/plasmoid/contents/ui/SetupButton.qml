@@ -11,6 +11,7 @@ PlasmaComponents3.Button {
     property color accent: inheritedTheme.accent
     property bool nativeLook: inheritedTheme.nativeLook
     property bool primary: false
+    Accessible.name: text  // without this a "&" is lost
 
     leftPadding: Kirigami.Units.largeSpacing * 1.5
     rightPadding: leftPadding
