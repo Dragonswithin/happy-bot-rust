@@ -151,8 +151,8 @@ scripts/install.sh --always-on
 ```
 
 From a checkout this builds the two programs and nothing of the window or the panel,
-so it needs Rust and a C toolchain but no Qt. From an archive it uses the two programs
-in it and does not look for Qt. It installs:
+so it needs Rust, a C toolchain, CMake and Perl but no Qt. From an archive it uses the
+two programs in it and does not look for Qt. It installs:
 
 - `~/.local/bin/happy-bot` and `~/.local/bin/happy-bot-daemon`, as links into
   `~/.local/lib/happy-bot-rust`, where the build before it is kept for `--rollback`;
