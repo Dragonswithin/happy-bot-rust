@@ -2,7 +2,7 @@
 //!
 //! A command may start others in every way people use, and Stop must reach all of
 //! them. The helper's `beat` grows a file for as long as it runs.
-use crate::place::{Network, Place, start};
+use crate::place::{Network, Place, run_within, start};
 use happy_bot_platform::protection::{Errors, Program};
 use std::{
     fs,
@@ -53,6 +53,26 @@ fn a_command_starts_others_in_every_usual_way() {
         }
     }
     assert!(failed.is_empty(), "started nothing: {failed:?}");
+}
+
+#[test]
+fn output_arrives_while_a_command_runs() {
+    let place = Place::new();
+    let rules = place.rules(Network::None);
+    let mut early = Vec::new();
+    for script in [
+        "'now'; Start-Sleep 30",
+        "$env:TEMP; Set-Content \"$env:TEMP\\x\" now; Start-Sleep 30",
+        "'now'; Start-Process .\\helper.exe 'beat more' -WindowStyle Hidden; Start-Sleep 30",
+        "cmd /c echo now; Start-Sleep 30",
+    ] {
+        let limit = Duration::from_secs(8);
+        let done = run_within(limit, Program::Script(script.into()), &rules);
+        println!("{script}: {:?} {}", done.code, done.text);
+        assert_eq!(done.code, None, "{script}");
+        early.push(!done.text.trim().is_empty());
+    }
+    assert!(early.iter().all(|e| *e), "said nothing: {early:?}");
 }
 
 #[test]

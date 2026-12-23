@@ -228,7 +228,7 @@ fn a_command_ends_with_its_time_and_leaves_nothing() {
         .text
         .lines()
         .find(|l| l.contains("happy-bot-command-"))
-        .unwrap();
+        .unwrap_or_else(|| panic!("{used:?}"));
     assert!(
         !std::path::Path::new(temporary.trim()).exists(),
         "{temporary}"
