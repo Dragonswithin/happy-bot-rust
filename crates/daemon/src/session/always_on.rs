@@ -8,6 +8,9 @@
 //! - nothing is started that watches or serves a desktop (`session::serve`);
 //! - a call of the computer's own clients that needs a screen or a desktop's services
 //!   answers `no_desktop` with a sentence (`refuses`);
+//! - the assistant is not offered the tools that need a desktop (`tools::desktop_only`);
+//! - an approval that the asking phone may not give is declined at once, because nobody
+//!   can be asked at the computer (`permissions`);
 //! - notifications and sounds of this computer are left out, and paired phones are told
 //!   instead (`notify`, `sounds`).
 //!

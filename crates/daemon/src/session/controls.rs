@@ -5,11 +5,13 @@
 //! device and settings kinds to `system_tools::reverse`; `danger` also applies
 //! that owner's rules. A paired phone comes through `for_phone`, which refuses
 //! everything that is `danger`, or with a signature through `confirmed_for_phone`.
+//! Without a desktop (`always_on`) a control or command whose tool needs one says so
+//! and is not suggested.
 mod change;
 mod commands;
 mod state;
 use super::{
-    Session,
+    Session, always_on,
     api::{Fault, Input, Result},
     bus, notify, permissions, process, reminders, tools,
     turns::Client,
@@ -208,6 +210,9 @@ async fn direct(
             "The tools for this are switched off in Happy Bot's settings.",
         ));
     }
+    if always_on::on() && tools::needs_desktop(name) {
+        return Err(always_on::no_desktop("it cannot do that."));
+    }
     let result = if name == "set_reminder" {
         reminders::run(name, &args)
     } else {
@@ -299,7 +304,9 @@ pub(super) async fn confirmed_for_phone(
 /// What a typed command would do, when it is one that a phone may run.
 pub(super) fn command_title(s: &Session, text: &str) -> Option<String> {
     let c = commands::parse(text)?;
-    (!danger(c.tool, &c.args) && tools::enabled(&s.settings().value, c.tool)).then_some(c.title)
+    let possible = !(always_on::on() && tools::needs_desktop(c.tool));
+    (possible && !danger(c.tool, &c.args) && tools::enabled(&s.settings().value, c.tool))
+        .then_some(c.title)
 }
 /// Runs a typed command for a phone. The words are read again here.
 pub(super) async fn command_for_phone(s: &Session, client: &Client, text: &str) -> Result {
@@ -338,6 +345,10 @@ pub(super) async fn route(s: &Session, r: &Input) -> Result {
 
 pub(super) fn row(text: &str) -> Option<Value> {
     let c = commands::parse(text)?;
+    // A command that needs a desktop is not offered where there is none.
+    if always_on::on() && tools::needs_desktop(c.tool) {
+        return None;
+    }
     Some(
         json!({"kind":"quick","title":c.title,"icon":c.icon,"subtitle":"Command · Press Enter to do it","action":{"type":"command","target":text.split_whitespace().collect::<Vec<_>>().join(" ")}}),
     )

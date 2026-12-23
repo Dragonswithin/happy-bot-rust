@@ -3,7 +3,9 @@
 //! journaling and the events a turn emits (`dispatch`, the reference
 //! `agent_loop.run_turn` rules for repeated, finished, malformed and
 //! separate calls, withheld approval and answer buttons), and the same path
-//! for programs the user lends tools to (`serve`).
+//! for programs the user lends tools to (`serve`). An approval that nobody
+//! could be asked for, on a computer without a desktop, ends the turn like a
+//! withheld one and says why (`permissions`).
 use super::operations::invoke;
 use super::*;
 use crate::session::undo;
@@ -92,6 +94,8 @@ pub(in crate::session) async fn dispatch(
     let mut next = Next::Continue;
     let mut handed_back = false;
     let mut denied: Option<String> = None;
+    // Why, when nobody could be asked (`permissions::check_with` without a desktop).
+    let mut unasked: Option<String> = None;
     let warned = (turn.repeats.count >= 3)
         .then(|| turn.repeats.key.clone())
         .flatten();
@@ -235,9 +239,12 @@ pub(in crate::session) async fn dispatch(
                 if let Err(e) =
                     permissions::check_with(turn, call, risk, approval, reason, force).await
                 {
-                    if e.code == "denied" {
+                    if matches!(e.code, "denied" | "nobody_to_ask") {
                         outcome = "declined";
                         denied = Some(label.clone());
+                    }
+                    if e.code == "nobody_to_ask" {
+                        unasked = Some(e.message.clone());
                     }
                     return Err(e);
                 }
@@ -365,17 +372,28 @@ pub(in crate::session) async fn dispatch(
             .filter(|a| a["outcome"] == "done")
             .filter_map(|a| a["summary"].as_str())
             .collect::<Vec<_>>();
+        let (so, nothing_ran) = match &unasked {
+            Some(why) => (
+                format!("{why} So"),
+                format!("{why} The requested action did not run."),
+            ),
+            None => (
+                "I stopped when approval was withheld, so".to_owned(),
+                "I stopped when approval was withheld. The requested action did not run."
+                    .to_owned(),
+            ),
+        };
         let message = if !done.is_empty() {
             format!(
-                "I stopped when approval was withheld, so this step did not run: {step}. Already done in this request: {}.",
+                "{so} this step did not run: {step}. Already done in this request: {}.",
                 done.join("; ")
             )
         } else if !turn.succeeded.is_empty() {
             format!(
-                "I stopped when approval was withheld, so this step did not run: {step}. Earlier steps in this request were already done."
+                "{so} this step did not run: {step}. Earlier steps in this request were already done."
             )
         } else {
-            "I stopped when approval was withheld. The requested action did not run.".into()
+            nothing_ran
         };
         turn.chat
             .messages

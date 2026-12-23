@@ -2,10 +2,27 @@
 //!
 //! The daemon of these tests gets no display, no session bus and no desktop program, as
 //! every contract test does, and the mode on top.
-use super::{phone_fixture::*, *};
+use super::{
+    phone_fixture::*,
+    turns::{answer, mock, request, tool},
+    *,
+};
+use std::path::PathBuf;
 
 const MODE: &[&str] = &["--always-on"];
 const STARTS: &str = "This Happy Bot runs without a desktop, so ";
+
+/// A daemon in the always-on mode with a scripted model and a Downloads folder.
+fn started(change: Value) -> (std::net::TcpListener, Daemon, PathBuf) {
+    let (server, root, mut config) = mock();
+    let downloads = root.path().join("home/Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    config["folders"] = json!({"Downloads":downloads});
+    for (key, value) in change.as_object().unwrap() {
+        config[key] = value.clone();
+    }
+    (server, phone_daemon_with(root, config, MODE), downloads)
+}
 
 #[test]
 fn the_session_starts_without_a_desktop_and_says_what_it_is() {
@@ -66,4 +83,119 @@ fn the_session_starts_without_a_desktop_and_says_what_it_is() {
     let checks = d.get("/check")["checks"].to_string();
     assert!(checks.contains("Typing into other apps") && !checks.contains("\"Desktop\""));
     assert!(checks.contains("notify-send"), "{checks}");
+}
+
+#[test]
+fn the_assistant_is_offered_nothing_that_needs_a_desktop() {
+    let (server, d, _) = started(json!({}));
+    switch_on(&d);
+    let phone = paired(&d, json!({}));
+    let turn = phone.post(
+        "/v1/ask",
+        json!({"request_id":"ask-0001","message":"What can you do?"}),
+    );
+    let (peer, body) = request(&server);
+    let told = body["messages"][0]["content"].to_string();
+    assert!(
+        told.contains("has no desktop") && !told.contains("KDE Plasma desktop"),
+        "{told}"
+    );
+    let offered: Vec<_> = body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap().to_owned())
+        .collect();
+    for name in [
+        "read_text_file",
+        "write_text_file",
+        "set_reminder",
+        "add_todo",
+        "run_command",
+    ] {
+        assert!(
+            offered.iter().any(|n| n == name),
+            "{name} is missing: {offered:?}"
+        );
+    }
+    for name in [
+        "set_volume",
+        "list_windows",
+        "ui_press",
+        "clipboard_text",
+        "open_location",
+        "send_notification",
+        "session_action",
+        "take_screenshot",
+        "recent_notifications",
+    ] {
+        assert!(!offered.iter().any(|n| n == name), "{name} is offered");
+    }
+    answer(peer, "Plenty");
+    let events = format!("/v1/turns/{}/events", turn["turn"].as_str().unwrap());
+    assert_eq!(phone.stream(&events).last().unwrap().1["stop"], "answered");
+    // A typed command is judged by its tool, and one that needs a desktop is not offered.
+    let volume = json!({"action":{"type":"command","target":"volume 30"}});
+    assert_eq!(d.post("/quick/activate", volume, 409)["code"], "no_desktop");
+    assert!(phone.get("/v1/search?q=volume%2030")["command"].is_null());
+    let timer = phone.get("/v1/search?q=timer%205%20minutes");
+    assert!(timer["command"]["title"].is_string(), "{timer}");
+}
+
+#[test]
+fn what_the_phone_may_not_approve_is_declined_at_once() {
+    let (server, d, _) = started(json!({}));
+    switch_on(&d);
+    let phone = paired(&d, json!({"approve":false,"tools":false}));
+    let folder = d.root.path().join("home/Documents/From the phone");
+    let turn = phone.post(
+        "/v1/ask",
+        json!({"request_id":"ask-0001","message":"Make a folder"}),
+    );
+    let (mut peer, _) = request(&server);
+    tool(&mut peer, "make_directory", json!({"path":folder}));
+    drop(peer);
+    let started = Instant::now();
+    let events = format!("/v1/turns/{}/events", turn["turn"].as_str().unwrap());
+    let all: Vec<_> = phone.stream(&events).map(|(_, event)| event).collect();
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "it waited for an answer"
+    );
+    assert!(
+        !all.iter().any(|e| e["type"] == "approval_required"),
+        "nobody was asked: {all:?}"
+    );
+    let said: String = all
+        .iter()
+        .filter(|e| e["type"] == "text_delta")
+        .filter_map(|e| e["text"].as_str())
+        .collect();
+    assert_eq!(
+        said,
+        "Test phone may not approve this, and nobody can be asked at the computer, because this Happy Bot runs without a desktop. The requested action did not run."
+    );
+    let end = all.last().unwrap();
+    assert_eq!(end["stop"], "answered", "{end}");
+    assert_eq!(end["actions"][0]["outcome"], "declined", "{end}");
+    assert!(!folder.exists());
+    let log = fs::read_to_string(d.root.path().join("runtime/happy-bot/actions.jsonl")).unwrap();
+    assert!(
+        log.contains("declined, nobody at the computer") && log.contains("Test phone"),
+        "{log}"
+    );
+    // A phone that may approve changes does it without anybody at the computer.
+    let other = paired(&d, json!({}));
+    let turn = other.post(
+        "/v1/ask",
+        json!({"request_id":"ask-0002","message":"Make a folder"}),
+    );
+    let (mut peer, _) = request(&server);
+    tool(&mut peer, "make_directory", json!({"path":folder}));
+    drop(peer);
+    let (peer, _) = request(&server);
+    answer(peer, "Done");
+    let events = format!("/v1/turns/{}/events", turn["turn"].as_str().unwrap());
+    assert_eq!(other.stream(&events).last().unwrap().1["stop"], "answered");
+    assert!(folder.is_dir());
 }

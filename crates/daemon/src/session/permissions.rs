@@ -3,7 +3,9 @@
 //! mode and grants remembered on the computer do not reach a phone's turn, and a
 //! phone that may not approve something leaves the answer to the computer. The
 //! journal names the phone that asked and the phone that answered. A run of like
-//! changes can stay one row of it (`audit_step`).
+//! changes can stay one row of it (`audit_step`). A Happy Bot without a desktop
+//! (`always_on`) has nobody at the computer: what the asking phone may not approve
+//! is declined at once (`nobody_to_ask`).
 //! The approval card's detail is the call's arguments, preceded by the reason a
 //! per-call assessment gave (`tools::gate`), such as a complete rename preview.
 use super::{
@@ -205,6 +207,26 @@ pub(super) fn audit_step(
     data.push(b'\n');
     store::replace(&path, &data)
 }
+/// Whether the client that asked can answer a prompt of this risk itself. A phone
+/// needs the right to approve changes for every answer, also for one about reading.
+fn can_answer(session: &super::Session, client: &Client, risk: &str) -> bool {
+    may(
+        session,
+        client,
+        if risk == "read" { "change" } else { risk },
+    )
+}
+/// Why an action is declined that the asking phone may not approve, on a computer
+/// where nobody can be asked. `tools::dispatch` repeats the sentence to the person.
+fn nobody_to_ask(client: &Client) -> Fault {
+    Fault::new(
+        "nobody_to_ask",
+        format!(
+            "{} may not approve this, and nobody can be asked at the computer, because this Happy Bot runs without a desktop.",
+            client.phone().unwrap_or("This phone")
+        ),
+    )
+}
 pub(super) fn needs_approval(policy: &Approval, risk: &str) -> bool {
     risk == "danger"
         || *policy == Approval::Everything
@@ -243,6 +265,16 @@ pub(super) async fn check_with(
             || !danger && gate.granted(&client, tool));
     if !force && (!ask || trusted) {
         return audit_for(call, risk, "ran without asking", &client, None);
+    }
+    if super::always_on::on() && !can_answer(&turn.session, &client, risk) {
+        audit_for(
+            call,
+            risk,
+            "declined, nobody at the computer",
+            &client,
+            None,
+        )?;
+        return Err(nobody_to_ask(&client));
     }
     let id = store::random_id()?;
     let (tx, rx) = oneshot::channel();

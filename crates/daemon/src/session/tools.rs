@@ -7,6 +7,7 @@
 //! This module owns the catalog, the per-request registry and argument
 //! validation; `operations` routes a call to its owner and `approval` runs
 //! calls through the permission gate for chat turns and lent tools.
+//! A Happy Bot without a desktop offers no tool that needs one (`desktop_only`).
 #[cfg(windows)]
 mod absent;
 #[cfg(target_os = "linux")]
@@ -23,6 +24,7 @@ mod conversions;
 mod defaults;
 #[cfg(target_os = "linux")]
 mod desktop;
+mod desktop_only;
 mod developer;
 #[cfg(any(windows, test))]
 mod differences;
@@ -135,6 +137,7 @@ pub(super) use apps::expand;
 pub(super) use connected::{Connected, alias as bridged_name};
 #[cfg(target_os = "linux")]
 pub(super) use desktop::undo as undo_desktop;
+pub(super) use desktop_only::needs_desktop;
 pub(super) use gui::window_controls;
 use happy_bot_core::{
     schema::{Config, Model},
@@ -178,8 +181,12 @@ pub(super) fn registry(
     candidates: &[String],
 ) -> Vec<Value> {
     let mut items = vec![];
+    let no_desktop = super::always_on::on();
     for (name, info) in CATALOG.as_object().unwrap() {
         if !enabled(c, name) || dry && info["risk"] != "read" {
+            continue;
+        }
+        if no_desktop && needs_desktop(name) {
             continue;
         }
         let mut args = info["parameters"].clone();
