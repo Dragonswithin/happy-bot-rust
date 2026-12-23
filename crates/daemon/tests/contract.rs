@@ -1245,6 +1245,8 @@ mod mail;
 mod office;
 #[path = "contract/phone_access.rs"]
 mod phone_access;
+#[path = "contract/phone_always_on.rs"]
+mod phone_always_on;
 #[path = "contract/phone_calls.rs"]
 mod phone_calls;
 #[path = "contract/phone_carry.rs"]

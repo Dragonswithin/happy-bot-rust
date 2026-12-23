@@ -6,7 +6,7 @@ Ken selected the Rust build for his live Happy Bot on 2026-12-12. At working che
 
 Exercise compatibility on synthetic inputs or temporary copies in isolated HOME and XDG directories. Use tests/bus-session.sh for private D-Bus and nested Plasma runs. Limit live checks to the installed Happy Bot and test files you create. Keep logs, screenshots and transcripts outside the repository.
 
-Keep the daemon a per-user logged-in session service. Prefer user-local install paths when packaging is scheduled. Keep privileged actions behind an external broker. Preserve private conversation storage, permissions and configured retention.
+Keep the daemon a per-user logged-in session service. Ken allowed one change to that on 2026-12-22, the always-on mode in docs/INSTALL.md: the same service may start with the computer for one user with lingering and no desktop login, as that user's own service, never as a root or system-wide one, and with Phone access off by default. Prefer user-local install paths when packaging is scheduled. Keep privileged actions behind an external broker. Preserve private conversation storage, permissions and configured retention.
 
 Happy Bot KDE, the Python original, was deleted on 2026-12-21. Keep the interface consistent with the design carried over from it, including layout, icons, spacing and keyboard behavior. All UI surfaces, nested dialogs and loaded controls inherit Native mode and mascot accent. Verify keyboard focus, contrast, checked and disabled states, including live theme switching. Exercise the actual entry point and nested forms with a non-default mascot and Native. Extend focused QML coverage and run tests/plasma/ui.sh, which includes the theme coverage check, for UI changes.
 

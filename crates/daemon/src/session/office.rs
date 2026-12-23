@@ -18,7 +18,8 @@
 //! (`documents::destination`). Each new file is saved atomically and
 //! recorded for undo (`documents::commit`, kind `file_created`). The file
 //! then opens in the chosen suite or with `xdg-open`; the receipt says which
-//! was asked. With the Craft suite chosen and all three of its command lines
+//! was asked. On a computer without a desktop (`always_on`) nothing is opened
+//! and the receipt says so. With the Craft suite chosen and all three of its command lines
 //! running, the Craft app makes the file (`craft`); if it fails, Happy Bot
 //! writes the file itself and the receipt says so, as for every other suite
 //! (`files`, `document`, `slides`).
@@ -213,6 +214,9 @@ fn target(c: &Config, workspace: &str, a: &Value, extension: &str) -> Result<Pat
     documents::destination(&path)
 }
 async fn open(c: &Config, path: &Path, kind: &str) -> String {
+    if super::always_on::on() {
+        return " It was not opened, because this computer has no desktop.".into();
+    }
     let suite = c.office.suite.as_str();
     let flatpaks = if suite.is_empty() {
         vec![]

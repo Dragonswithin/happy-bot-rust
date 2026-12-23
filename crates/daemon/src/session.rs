@@ -11,10 +11,14 @@
 //! Tokio's blocking pool. Startup errors propagate to main. When `stop` reports a request to end, the server
 //! drains requests, stops reading aloud, listening and the wake word listener (`speech::close`),
 //! then drops the runtime guard to remove matching files owned by this run.
+//!
+//! `--always-on` (Linux) runs the same session on a computer without a desktop: `always_on`
+//! says what that changes, and `serve` then starts nothing that watches or serves a desktop.
 #[cfg(windows)]
 mod absent;
 mod accounting;
 mod actions;
+mod always_on;
 mod answers;
 mod api;
 #[cfg(target_os = "linux")]
@@ -222,7 +226,7 @@ fn problem(issue: api::Fault) -> Response<Body> {
     let status = match issue.code {
         "unknown" => return reply(StatusCode::NOT_FOUND, error("unknown endpoint")),
         "invalid" => StatusCode::BAD_REQUEST,
-        "disabled" | "not_configured" => StatusCode::CONFLICT,
+        "disabled" | "not_configured" | "no_desktop" => StatusCode::CONFLICT,
         "not_allowed" | "denied" | "local_only" | "private" => StatusCode::FORBIDDEN,
         "timeout" => StatusCode::GATEWAY_TIMEOUT,
         "busy" | "unavailable" => StatusCode::SERVICE_UNAVAILABLE,
@@ -250,6 +254,9 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
                 "ok":false, "code":"invalid_settings", "error":reason
             }),
         );
+    }
+    if let Some(no_desktop) = always_on::refuses(req.uri().path()) {
+        return no_desktop.response();
     }
     // An update holds the exclusive lock through restart. In-flight changes
     // must finish first. Streaming turns acquire their own longer-lived lock.
@@ -334,14 +341,18 @@ fn make_token() -> Result<String> {
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
-fn port() -> Result<Option<u16>> {
+/// The port that was asked for, and whether this is the always-on mode.
+fn options() -> Result<(Option<u16>, bool)> {
     let mut host = env::var("HAPPY_BOT_DAEMON_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let mut value = env::var("HAPPY_BOT_DAEMON_PORT").ok();
     let mut foreground = false;
+    let mut always_on = false;
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--foreground" => foreground = true,
+            // A computer without a desktop. Windows always has one.
+            "--always-on" if cfg!(target_os = "linux") => always_on = true,
             "--host" => host = args.next().ok_or("missing host")?,
             "--port" => value = Some(args.next().ok_or("missing port")?),
             _ => return Err(format!("unknown option: {arg}").into()),
@@ -354,8 +365,8 @@ fn port() -> Result<Option<u16>> {
         return Err("only 127.0.0.1 is supported".into());
     }
     match value {
-        Some(s) => Ok(Some(s.parse()?)),
-        None => Ok(None),
+        Some(s) => Ok((Some(s.parse()?), always_on)),
+        None => Ok((None, always_on)),
     }
 }
 pub fn run() -> Result<()> {
@@ -373,7 +384,8 @@ pub fn run() -> Result<()> {
     result
 }
 async fn serve() -> Result<()> {
-    let requested = port()?;
+    let (requested, without_desktop) = options()?;
+    always_on::choose(without_desktop);
     let preferred = requested.unwrap_or_else(platform::default_port);
     let listener = match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, preferred)).await {
         Err(e) if requested.is_none() && e.kind() == std::io::ErrorKind::AddrInUse => {
@@ -440,7 +452,9 @@ async fn serve() -> Result<()> {
     {
         eprintln!("Some conversations could not be checked for retention.");
     }
-    desktop::repair_login();
+    if !always_on::on() {
+        desktop::repair_login();
+    }
     runtime.write("token", session.token.as_bytes())?;
     runtime.write("daemon.json", &serde_json::to_vec_pretty(&session.state)?)?;
     let session = Arc::new(session);
@@ -457,18 +471,24 @@ async fn serve() -> Result<()> {
             tokio::spawn(routines::events::watch(session.clone()));
             tokio::spawn(search::searxng::update_loop(session.clone()));
             tokio::spawn(pictures::update_loop(session.clone()));
-            tokio::spawn(speech::start(session.clone()));
             tokio::spawn(library::start(session.clone()));
-            tokio::spawn(notices::start());
             tokio::spawn(phone::run(session.clone()));
+            // Listening for the wake word and reading the desktop's notifications
+            // belong to a desktop.
+            if !always_on::on() {
+                tokio::spawn(speech::start(session.clone()));
+                tokio::spawn(notices::start());
+            }
         }
         let routine_session = session.clone();
         tokio::task::spawn_blocking(move || routine_session.reconcile());
     }
+    // The readings are for the System page and for alerts. Without a desktop the page
+    // and the alerts are a phone's.
     #[cfg(target_os = "linux")]
-    if session.settings.is_ok() && env::var_os("WAYLAND_DISPLAY").is_some() {
+    if session.settings.is_ok() && (always_on::on() || env::var_os("WAYLAND_DISPLAY").is_some()) {
         tokio::spawn(system::sample(session.clone()));
-        if bus::desktop("KDE") {
+        if !always_on::on() && bus::desktop("KDE") {
             tokio::spawn(runner::start(session.clone()));
         }
     }

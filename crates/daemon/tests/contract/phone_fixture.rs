@@ -347,6 +347,10 @@ pub fn phone_daemon(config: Value) -> Daemon {
 }
 /// The same on a root that already holds what the test needs.
 pub fn phone_daemon_in(root: TempDir, config: Value) -> Daemon {
+    phone_daemon_with(root, config, &[])
+}
+/// The same with more arguments for the daemon, such as `--always-on`.
+pub fn phone_daemon_with(root: TempDir, config: Value, more: &[&str]) -> Daemon {
     let home = root.path().join("home");
     fs::create_dir_all(home.join("Documents")).unwrap();
     fs::write(home.join("Documents/Harbour plan.pdf"), "fixture").unwrap();
@@ -367,12 +371,17 @@ pub fn phone_daemon_in(root: TempDir, config: Value) -> Daemon {
         settings.to_string(),
     )
     .unwrap();
-    start_again(root)
+    start_with(root, more)
 }
 /// Starts a daemon on a root that a phone fixture used before.
 pub fn start_again(root: TempDir) -> Daemon {
+    start_with(root, &[])
+}
+/// The same with more arguments for the daemon.
+pub fn start_with(root: TempDir, more: &[&str]) -> Daemon {
     let mut cmd = command(root.path(), "0");
-    cmd.env("HOME", root.path().join("home"))
+    cmd.args(more)
+        .env("HOME", root.path().join("home"))
         .env("XDG_DATA_DIRS", root.path().join("empty"))
         .env(
             "DBUS_SYSTEM_BUS_ADDRESS",

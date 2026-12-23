@@ -1,5 +1,8 @@
 //! Read-only system observations for the System info page and mascot.
 //! Reads are bounded and incomplete sources leave an unavailable field.
+//! `sample` also raises the hardware alerts: as a notification on the desktop
+//! and as news for paired phones, which are the only ones to tell on a
+//! computer without a desktop (`always_on`).
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -163,7 +166,8 @@ pub(super) async fn sample(s: Arc<Session>) {
                 text: n.message.clone(),
                 ..Default::default()
             });
-            if notify(n.title, &n.message, n.urgency).await {
+            // Without a desktop the phones were the only ones to tell.
+            if super::always_on::on() || notify(n.title, &n.message, n.urgency).await {
                 alerts.sent(&n)
             }
         }
