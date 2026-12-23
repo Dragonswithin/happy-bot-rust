@@ -1,0 +1,22 @@
+{
+  "code": "https://wake.example.org:8444/#v=1&w=RdNT6H2JwWQnsEMTZWeKfLQy0ZZwpVkMEaXYIFcKAQg&p=D4gTot1CtK7NazHIhWHBGq-W4GQvP0VunLhZ93S4KNo",
+  "key": "RdNT6H2JwWQnsEMTZWeKfLQy0ZZwpVkMEaXYIFcKAQg",
+  "helper_pin": "D4gTot1CtK7NazHIhWHBGq-W4GQvP0VunLhZ93S4KNo",
+  "phone_pin": "OhE6MS7j82zH7eVUslaaNeYy_5Ft-G-wh0foI5W39uc",
+  "epoch": 3,
+  "status": {
+    "address": "wake.example.org:8444",
+    "pin": "D4gTot1CtK7NazHIhWHBGq-W4GQvP0VunLhZ93S4KNo",
+    "token": "yZWqKn9iDgVAjxDjE5tkI388wn92LfDmHjJN_aZoNeE",
+    "epoch": 3
+  },
+  "request": {
+    "phone": "OhE6MS7j82zH7eVUslaaNeYy_5Ft-G-wh0foI5W39uc",
+    "time": "1798000000",
+    "nonce": "r_IlbfhN2Ky1qk5gWyvupw",
+    "proof": "p0WyD3b9FNVUSo0WH5nD-A7uo84cfW22mDBz7lV6LP0"
+  },
+  "relay_key": "XoMKVJ7Yj6ef6P-JWoQjBLMjgAsURR8qj-uOugX2WWI",
+  "helper_ticket": "IAG-jVzZdqLSZN_h2N5JP0ed30Ucd3NljoesdHhX7Nk",
+  "helper_hash": "k7dpJ8qL5ccZXfVjIFOZpQqk5DTLncBXMlnuqK1-QyE"
+}
