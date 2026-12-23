@@ -5,7 +5,7 @@
 //! it. `applications` lists the Start menu, `index` asks
 //! Windows Search, `recent` reads the documents opened lately, `recycle` uses the
 //! Recycle Bin, `usage` measures drives and folders, `origin` reads the mark of a
-//! download, `notice` shows notifications, `sound` plays a cue, `surroundings`
+//! download, `documents` reads PDF files and pictures, `notice` shows notifications, `sound` plays a cue, `surroundings`
 //! tells what is connected, and `com` holds what these share. `protection` runs
 //! commands inside Windows' isolation, in builds that offer them. The user is identified by the
 //! security identifier (SID) of this process. `Native` reports no desktop
@@ -34,6 +34,7 @@ pub mod applications;
 pub(crate) mod catalog;
 mod com;
 pub mod disk;
+pub mod documents;
 mod index;
 pub(crate) mod launch;
 pub mod login;
