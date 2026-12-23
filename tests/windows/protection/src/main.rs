@@ -1,12 +1,14 @@
 //! Small stand-in programs that the protection checks run inside the isolation.
 //!
 //! The executable is the starter of the checks as well, like the daemon in Happy
-//! Bot: `main` calls `protection::serve` first. `tests/protection/place.rs` also
-//! copies it into its project folder and starts it in one role per run: `echo` answers each input line until input
-//! ends, like a stdio tool server; `beat FILE` appends to a file every 100 ms
-//! until something ends it; `connect HOST:PORT` tries one TCP connection and
-//! exits 0 only when it opened; `arguments ...` prints each of its arguments;
-//! `window TITLE` and `spy TITLE` are in `desktop.rs`. It has no other effect.
+//! Bot: `main` calls `protection::serve` first. The workflow asks it with `offered`
+//! whether this Windows has the isolation. `tests/protection/place.rs` also copies
+//! it into its project folder and starts it in one role per run: `echo` answers
+//! each input line until input ends, like a stdio tool server; `beat FILE` appends
+//! to a file every 100 ms until something ends it; `connect HOST:PORT` tries one
+//! TCP connection and exits 0 only when it opened; `arguments ...` prints each of
+//! its arguments; `window TITLE` and `spy TITLE` are in `desktop.rs`. It has no
+//! other effect.
 mod desktop;
 
 use std::{
@@ -23,6 +25,11 @@ fn main() -> ExitCode {
         std::process::exit(code);
     }
     let args: Vec<String> = env::args().skip(1).collect();
+    if args == ["offered"] {
+        // Three answers: 0 is yes, 3 is no, and anything else is a failure.
+        let offered = happy_bot_platform::protection::offered();
+        return ExitCode::from(if offered { 0 } else { 3 });
+    }
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["echo"] => echo(),
         ["beat", file] => beat(file),

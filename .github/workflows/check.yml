@@ -169,7 +169,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm]
+        include:
+          - os: windows-2025
+            expected: false
+          - os: windows-11-arm
+            expected: true
     runs-on: ${{ matrix.os }}
     continue-on-error: true
     timeout-minutes: 45
@@ -187,14 +191,23 @@ jobs:
         id: protection
         shell: bash
         run: |
-          if cargo test --locked --manifest-path tests/windows/protection/Cargo.toml windows_enforces_the_rules_itself -- --nocapture; then
-            echo "offered=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "::warning title=Protection checks did not run::This Windows does not offer the process isolation Happy Bot needs. The other hostile checks were skipped, not passed."
-          fi
+          code=0
+          cargo run --locked --manifest-path tests/windows/protection/Cargo.toml -- offered || code=$?
+          case "$code" in
+            0) echo "offered=true" >>"$GITHUB_OUTPUT" ;;
+            3)
+              echo "::warning title=Protection checks did not run::This Windows does not offer the process isolation Happy Bot needs. The other hostile checks were skipped, not passed."
+              # A computer that offered it before and stops doing so is a failure.
+              test "${{ matrix.expected }}" = false
+              ;;
+            *) exit "$code" ;;
+          esac
       - name: Every command is refused without it
-        if: steps.protection.outputs.offered != 'true'
+        if: ${{ !cancelled() && steps.protection.outputs.offered != 'true' }}
         run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml a_rule_that_cannot_be_enforced_is_refused -- --nocapture
+      - name: How long a start takes
+        if: steps.protection.outputs.offered == 'true'
+        run: cargo test --locked --manifest-path tests/windows/protection/Cargo.toml what_a_start_waits_for -- --ignored --nocapture
       - name: Protection checks as an ordinary user
         if: steps.protection.outputs.offered == 'true'
         run: tests/windows/protection/as-user.ps1
