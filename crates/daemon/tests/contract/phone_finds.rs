@@ -88,6 +88,38 @@ fn applications_sums_and_folders_are_found_and_opened_on_the_computer() {
 }
 
 #[test]
+fn a_visited_site_leaves_the_recent_list_when_the_phone_says_so() {
+    let root = make_root();
+    let folder = root.path().join("data/kactivitymanagerd/resources");
+    fs::create_dir_all(&folder).unwrap();
+    let site = "https://harbour.example/tides";
+    let used = chrono::Utc::now().timestamp() - 3600;
+    let db = rusqlite::Connection::open(folder.join("database")).unwrap();
+    db.execute_batch(&format!(
+        "CREATE TABLE ResourceScoreCache(targettedResource TEXT, lastUpdate INTEGER);
+         CREATE TABLE ResourceInfo(targettedResource TEXT, title TEXT);
+         INSERT INTO ResourceScoreCache VALUES('{site}',{used});
+         INSERT INTO ResourceInfo VALUES('{site}','Tide tables');"
+    ))
+    .unwrap();
+    let d = phone_daemon_in(root, json!({"ui":{"search_history":true}}));
+    switch_on(&d);
+    let phone = paired(&d, json!({}));
+    let hits = || phone.get("/v1/find/recent")["hits"].clone();
+    assert_eq!(hits()[0]["title"], "Tide tables", "{}", hits());
+    let remove = json!({"kind":"website","target":site});
+    phone.post("/v1/find/recent/remove", remove.clone());
+    assert_eq!(hits(), json!([]));
+    let odd = json!({"kind":"command","target":"Lock"});
+    assert_eq!(code(&phone, "/v1/find/recent/remove", &odd), "invalid");
+    change(&d, json!({"approve":false}));
+    assert_eq!(
+        code(&phone, "/v1/find/recent/remove", &remove),
+        "not_allowed"
+    );
+}
+
+#[test]
 fn chats_are_found_by_what_was_said() {
     let (server, root, config) = mock();
     let d = phone_daemon_in(root, config);

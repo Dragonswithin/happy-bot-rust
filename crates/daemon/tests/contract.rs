@@ -304,6 +304,11 @@ fn golden_case(name: &str, f: &Value, reference: &Value, clean: bool) {
         health.as_object_mut().unwrap().remove("active_turns"),
         Some(json!(0))
     );
+    // No phone is paired before the person pairs one.
+    assert_eq!(
+        health.as_object_mut().unwrap().remove("phones"),
+        Some(json!(false))
+    );
     assert!(
         health
             .as_object_mut()

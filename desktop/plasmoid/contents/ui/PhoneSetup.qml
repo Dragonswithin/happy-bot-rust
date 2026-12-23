@@ -142,31 +142,10 @@ ColumnLayout {
             wrapMode: Text.Wrap
             text: Messages.i18n("Open Happy Bot on your phone and scan this code. It works once, for five minutes.")
         }
-        // Dark on white whatever the theme is, because cameras need the contrast.
-        Rectangle {
-            id: code
+        PhoneCode {
             objectName: "phonesPicture"
-            readonly property var rows: phones.pairing?.qr ?? []
-            readonly property int cell: Math.max(3, Math.floor(Kirigami.Units.gridUnit * 14 / (rows.length + 8)))
-            color: "white"
-            implicitWidth: cell * (rows.length + 8)
-            implicitHeight: implicitWidth
-            Accessible.role: Accessible.Graphic
+            rows: phones.pairing?.qr ?? []
             Accessible.name: Messages.i18n("Pairing code as a picture. The same code in letters follows.")
-            onRowsChanged: canvas.requestPaint()
-            Canvas {
-                id: canvas
-                anchors.fill: parent
-                onPaint: {
-                    const draw = getContext("2d");
-                    draw.reset();
-                    draw.fillStyle = "black";
-                    code.rows.forEach((row, y) => {
-                        for (let x = 0; x < row.length; x++)
-                            if (row[x] === "1") draw.fillRect((x + 4) * code.cell, (y + 4) * code.cell, code.cell, code.cell);
-                    });
-                }
-            }
         }
         QQC2.Label { text: Messages.i18n("Or type this code on the phone:") }
         QQC2.Label {
@@ -289,6 +268,15 @@ ColumnLayout {
                 none: Messages.i18n("None yet, so it cannot save files on this computer.")
                 folders: row.modelData.write_folders
                 onChanged: folders => phones.send("/phones/update", {id: row.modelData.id, write_folders: folders})
+            }
+            PhoneFolders {
+                objectName: "phoneReads"
+                Layout.fillWidth: true
+                enabled: !phones.busy
+                title: Messages.i18n("It may open files in these folders and the ones inside them, on the phone and in a chat. Hidden files stay hidden.")
+                none: Messages.i18n("None yet, so it gets only what answers show and what Happy Bot makes for it.")
+                folders: row.modelData.read_folders
+                onChanged: folders => phones.send("/phones/update", {id: row.modelData.id, read_folders: folders})
             }
             Flow {
                 Layout.fillWidth: true

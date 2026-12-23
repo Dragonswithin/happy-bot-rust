@@ -73,6 +73,17 @@ that can do nearly the same. The boundary is in the code:
 | `phone/uploads.rs` | Files on their way from a phone: pieces, checksums, limits, clean-up |
 | `phone/saves.rs` | Saving such a file into a folder that was opened for the phone |
 | `phone/direct.rs` | What needs no conversation: notes, tasks, links, rewriting, being heard |
+| `phone/fetch.rs` | Files on their way to a phone: the folders it may read, checksums, resuming |
+| `phone/shown.rs` | References to files that one phone may read, in place of paths |
+| `phone/signed.rs` | Dangerous actions outside a chat: the question, its challenge and its one use |
+| `phone/computer.rs` | The calls about the computer itself and the permission each one needs |
+| `phone/finds.rs` | Searching beyond file names, and opening a result on the computer |
+| `phone/glance.rs` | System info, programs, background work, the self-check, spending, notifications, the history and Undo |
+| `phone/remote.rs` | The power buttons and the media remote |
+| `phone/house.rs` | Home Assistant devices and routines |
+| `phone/people.rs` | Calendar, contacts, mail and remembered facts |
+| `phone/drawing.rs` | Making and changing pictures |
+| `phone/window.rs` | A picture of the open window for a question |
 | `phone/everyday.rs` | Tasks, notes, reminders and timers, typed commands and the quick controls |
 | `phone/news.rs` | What phones are told, in words |
 | `phone/outbox.rs` | `outbox.json`: what waits for each phone |
@@ -85,6 +96,40 @@ phone can come back after a lost connection and carry on where it was. The state
 feed says "still here" every 15 seconds, or as seldom as every five minutes for an
 app that only stays connected, because each line wakes the phone. A desktop
 turn still ends when its reader hangs up. A phone's turn runs to its end.
+
+## Seeing and controlling the computer
+
+Every call goes to the owner that the desktop itself uses, so tool switches, Local
+Only, the spending limit and Undo hold as they do there. The phone layer adds the
+permission, leaves out what a phone has no use for, and writes the phone's name into
+the action history.
+
+- **To look** needs no further permission: system info, programs, work in progress,
+  the self-check, spending, what is playing, devices at home, and applications found
+  by name.
+- **What people wrote or are told** needs `chat`: notifications, the history,
+  calendar, contacts, mail, facts, routines, photos, documents by content, visited
+  sites, saved chats and made pictures.
+- **A change** needs `approve`. That includes opening something on the computer's
+  screen and taking a picture of its window.
+- **A dangerous one** needs `danger` and a signature: log out, restart, shut down,
+  locks and doors, and an Undo that removes a file. The first call only answers with
+  a question. The signature counts for that phone and that exact action, once, for two
+  minutes.
+
+A phone never reads a file by its path alone. Settings lists the folders it may read,
+and a new phone has none. A link that leads out of such a folder, a hidden file and
+Happy Bot's own data stay closed. Beyond that a phone can fetch what an answer showed
+it and what Happy Bot made at its own request, by a reference that is good for that
+phone and that version of the file.
+
+The picture of the open window follows `agent.app_context`: nothing is taken when that
+is off, when no model may see it, or while the screen is locked. The person sees it on
+the phone before a question takes it along.
+
+A chat moves both ways. "Continue on the computer" opens it in Happy Bot's window. In
+the conversation list, the open chat has a code that the phone scans. The code holds
+this computer's fingerprint and the chat's id and is of no use to an unpaired phone.
 
 ## Away from home
 
@@ -131,6 +176,8 @@ minute. Settings and the self-check show its state.
 - A phone saves only inside the folders listed for it in Settings, with `approve`.
   A new phone gets the Downloads folder. A save never replaces a file, happens once
   however often it is asked for, and can be undone, which moves the file to the trash.
+- A file that a phone fetches is at most 4 GB. A broken transfer continues with the same
+  version only, and the phone checks the SHA-256.
 - Speech from a phone is held in memory, or in a private file while a program on this
   computer reads it, and never kept. Approvals cannot be spoken.
 - A push goes to a public `https` address only, encrypted for the phone

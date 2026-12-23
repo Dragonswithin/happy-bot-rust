@@ -302,6 +302,10 @@ async fn dispatch(State(s): State<Arc<Session>>, req: Request<Body>) -> impl Int
             {
                 body["missing"] = absent::MISSING.into();
             }
+            #[cfg(target_os = "linux")]
+            {
+                body["phones"] = s.phones.paired().into();
+            }
             body["active_turns"] = active.into();
             body["pending_work"] =
                 (s.jobs.any_working() || s.applying_settings() || pictures::working()).into();

@@ -54,6 +54,8 @@ fn a_chat_moves_to_the_computer_and_back() {
     });
     // Without a window or a desktop to open one in, it says so.
     assert_eq!(code(&phone, &show, &json!({})), "unavailable");
+    // The computer offers its code only while a phone is there to read it.
+    assert_eq!(d.get("/health")["phones"], true);
     let back = d.get(&format!("/phones/chat?id={id}"));
     assert!(back["qr"].as_array().unwrap().len() > 20);
     let uri = back["uri"].as_str().unwrap();

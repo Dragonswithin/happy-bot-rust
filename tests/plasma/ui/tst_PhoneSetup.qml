@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // PhoneSetup.qml, the "Phone access" settings page: the switch, the pairing from the code to the
-// confirmed words, permissions that rest on each other, the folders a phone may save into, removal
+// confirmed words, permissions that rest on each other, the folders a phone may save into and read, removal
 // in two presses, and the two ways in from outside (PhoneAway.qml). Runs in a mascot
 // look and in Native. The daemon is a fake `client` whose long poll answers when the test says so.
 import QtQuick
@@ -100,6 +100,12 @@ Item {
             compare(store.sent.length, before);
             mouseClick(findChild(saves, "phoneFolderRemove"));
             compare(last().body, {id: "ab", write_folders: []});
+
+            // Reading is a list of its own, and empty for a new phone.
+            const reads = part("phoneReads");
+            verify(findChild(reads, "phoneNoFolders").visible);
+            reads.add("/home/user/Scans");
+            compare(last(), {path: "/phones/update", body: {id: "ab", read_folders: ["/home/user/Scans"]}});
 
             const asked = store.sent.length;
             mouseClick(part("phoneRemove"));

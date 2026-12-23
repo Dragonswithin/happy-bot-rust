@@ -3,7 +3,7 @@
 // press held on the panel icon or the panel bar's logo opens Happy Bot's menu (a right-click still does, and a
 // held press is not also a click), and says it was a finger's, for main.qml to show the menu inside the popup
 // (a popup window cannot open from a touch); every saved row in the conversation list shows Pin and Delete, and Delete
-// asks in the row ("Delete" or "Keep") before deleting. Touch is simulated with TestCase.touchEvent; the
+// asks in the row ("Delete" or "Keep") before deleting; with a paired phone the open chat's row shows its code. Touch is simulated with TestCase.touchEvent; the
 // daemon is a fake that records what was asked.
 import QtQuick
 import QtTest
@@ -28,6 +28,9 @@ Item {
         property string conversationId: "c1"
         property string pictureSession: ""
         property var chatDrafts: ({})
+        property bool phonePaired: false
+        property var carryAnswer: ({ok: true, qr: ["101", "010", "111"]})
+        function carryToPhone(id, done) { done(carryAnswer); }
         property var deleted: []
         property var pinned: []
         function deleteConversation(id) { deleted = deleted.concat([id]); }
@@ -100,6 +103,26 @@ Item {
             waitForRendering(drawer);  // the row lays out its two answers before one is pressed
             mouseClick(inRow("c2", "conversationDeleteYes"));
             compare(daemon.deleted, ["c2"]);
+        }
+
+        function test_the_open_chat_shows_a_code_for_a_paired_phone() {
+            tryVerify(() => row("c1") && row("c1").width > 0);
+            verify(!inRow("c1", "conversationCarry").visible);
+            daemon.phonePaired = true;
+            tryVerify(() => inRow("c1", "conversationCarry").visible);
+            verify(!inRow("c2", "conversationCarry").visible, "only the open chat");
+            waitForRendering(drawer);
+            mouseClick(inRow("c1", "conversationCarry"));
+            tryVerify(() => inRow("c1", "conversationCarryCode").visible);
+            verify(inRow("c1", "conversationCarryCode").width >= 30);
+            mouseClick(inRow("c1", "conversationCarry"));
+            verify(!inRow("c1", "conversationCarryText").visible);
+            daemon.carryAnswer = {error: "Pair a phone first."};
+            waitForRendering(drawer);
+            mouseClick(inRow("c1", "conversationCarry"));
+            tryVerify(() => inRow("c1", "conversationCarryText").text === "Pair a phone first.");
+            verify(!inRow("c1", "conversationCarryCode").visible);
+            daemon.phonePaired = false;
         }
     }
 }

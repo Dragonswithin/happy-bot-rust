@@ -13,7 +13,7 @@ use super::{
     super::{
         Session, actions,
         api::{self, Fault, Input, Result},
-        history, library, meaning, photos, search,
+        history, library, meaning, photos, search, web,
     },
     direct, pictures,
     routes::{Call, allowed},
@@ -104,6 +104,13 @@ pub(super) async fn find(session: &Arc<Session>, phone: &Phone, kind: &str, call
         }
         _ => Err(Fault::new("unknown", "unknown endpoint")),
     }
+}
+/// `POST /v1/find/recent/remove` `{kind, target}`: takes a file or a website out of the
+/// recent list. The file itself stays.
+pub(super) async fn forget(session: &Arc<Session>, call: &Call) -> Result {
+    let body = json!({"kind":call.arg("kind"),"target":call.arg("target")});
+    let (session, request) = (session.clone(), super::input("/quick/recent/remove", body));
+    api::blocking(move || web::route(&session, &request)).await
 }
 /// `GET /v1/find/photos/ID`: a large preview of a photo in the person's photo server.
 pub(super) async fn photo(

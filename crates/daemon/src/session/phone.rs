@@ -269,6 +269,10 @@ impl Hub {
             Ok(name)
         })
     }
+    /// Whether a phone is paired and phone access is on.
+    pub fn paired(&self) -> bool {
+        self.book().is_ok_and(|b| b.enabled && !b.phones.is_empty())
+    }
     /// Whether a phone may let an action of this risk happen without the computer.
     pub fn may(&self, id: &str, risk: &str) -> bool {
         let Ok(mut book) = self.book() else {

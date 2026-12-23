@@ -93,6 +93,11 @@ pub(super) async fn answer(
             personal()?;
             house::run(session, phone, call).await
         }
+        ("POST", ["find", "recent", "remove"]) => {
+            personal()?;
+            change()?;
+            finds::forget(session, call).await
+        }
         ("POST", ["programs", "stop"]) => {
             change()?;
             glance::stop(phone, call).await
